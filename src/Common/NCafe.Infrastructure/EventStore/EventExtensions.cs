@@ -38,8 +38,8 @@ internal static class EventExtensions
         {
             using var document = JsonDocument.Parse(metadata.ToArray());
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty(TraceIdHeader, out var traceIdElement) || traceIdElement.ValueKind != JsonValueKind.String
+            // A root that is not an object makes TryGetProperty throw InvalidOperationException, caught below.
+            if (!root.TryGetProperty(TraceIdHeader, out var traceIdElement) || traceIdElement.ValueKind != JsonValueKind.String
                 || !root.TryGetProperty(SpanIdHeader, out var spanIdElement) || spanIdElement.ValueKind != JsonValueKind.String)
             {
                 return default;
