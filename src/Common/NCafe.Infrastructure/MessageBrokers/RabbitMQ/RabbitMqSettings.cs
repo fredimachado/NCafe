@@ -16,4 +16,6 @@ internal class ConsumerRetrySettings
     public int MaxAttempts { get; set; } = 4;
 
     public TimeSpan InitialDelay { get; set; } = TimeSpan.FromMilliseconds(200);
+
+    public TimeSpan DelayBefore(int nextAttempt) => InitialDelay * Math.Pow(2, nextAttempt - 2);
 }
