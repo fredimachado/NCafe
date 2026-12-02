@@ -25,6 +25,7 @@ builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 builder.Services.AddScoped<OrderPlacedSubscriber>();
 
 builder.Services.AddMediatR<PlaceOrder>();
+builder.Services.AddExceptionProblemDetails();
 
 builder.Services.AddEndpointsApiExplorer()
                 .AddSwaggerGen();
@@ -49,6 +50,7 @@ builder.Services.AddResponseCompression(opts =>
 });
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
 app.UseMessageSubscriber()
    .Subscribe<OrderPlacedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<OrderPlacedSubscriber>().Handle(message));
