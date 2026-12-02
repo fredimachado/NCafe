@@ -64,37 +64,53 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         var first = Incremented(widget.Id);
         var second = Incremented(widget.Id);
         var sentinel = Created();
-        var bReadFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gates = new Gates();
+        var releaseA = gates.Create();
+        var bReadFirst = gates.Create();
+        var releaseB = gates.Create();
+        var bReleased = gates.Create();
         var bCalls = 0;
 
+        // A holds the first increment until B has read the widget for it, so both read it at the same checkpoint.
         await using var a = await StartProjection(_keyPrefix, onIncrement: increment =>
         {
             if (increment.IncrementId == first.IncrementId)
             {
-                bReadFirst.Task.Wait(Timeout);
+                gates.Wait(releaseA);
             }
         });
+        await Append(widget, first, second, sentinel);
         await using var b = await StartProjection(_keyPrefix, onIncrement: increment =>
         {
             if (increment.IncrementId == first.IncrementId && Interlocked.Increment(ref bCalls) == 1)
             {
                 bReadFirst.TrySetResult();
-                releaseB.Task.Wait(Timeout);
+                gates.Wait(releaseB);
+                bReleased.TrySetResult();
             }
         });
 
-        await Append(widget, first, second, sentinel);
-        await a.Log.Committed(sentinel.Id);
-        await a.StopAsync();
-        releaseB.TrySetResult();
-        var secondSentinel = Created();
-        await Append(secondSentinel);
-        var committed = await b.Log.Committed(secondSentinel.Id);
-        await b.StopAsync();
+        try
+        {
+            await bReadFirst.Task.WaitAsync(Timeout);
+            releaseA.TrySetResult();
+            await a.Log.Committed(sentinel.Id);
+            bReleased.Task.IsCompleted.ShouldBeFalse("B must still hold its read while A commits.");
+            await a.StopAsync();
+            releaseB.TrySetResult();
+            var secondSentinel = Created();
+            await Append(secondSentinel);
+            var committed = await b.Log.Committed(secondSentinel.Id);
+            await b.StopAsync();
 
-        (await b.Repository.GetById(widget.Id)).ShouldNotBeNull().Count.ShouldBe(2);
-        (await b.Store.GetCheckpoint()).ShouldBe(committed.Position);
+            (await b.Repository.GetById(widget.Id)).ShouldNotBeNull().Count.ShouldBe(2);
+            (await b.Store.GetCheckpoint()).ShouldBe(committed.Position);
+            gates.TimedOut.ShouldBe(0);
+        }
+        finally
+        {
+            gates.ReleaseAll();
+        }
     }
 
     [Fact]
@@ -500,6 +516,43 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         }
 
         return builder.Build();
+    }
+
+    // Gates that a handler blocks a projection on. A handler that throws only makes the projection retry, so Wait counts
+    // a timeout instead and the test asserts TimedOut is zero. ReleaseAll, in cleanup, unblocks every handler.
+    private sealed class Gates
+    {
+        private readonly List<TaskCompletionSource> _all = [];
+        private int _timedOut;
+
+        public int TimedOut => Volatile.Read(ref _timedOut);
+
+        public TaskCompletionSource Create()
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_all)
+            {
+                _all.Add(gate);
+            }
+
+            return gate;
+        }
+
+        public void Wait(TaskCompletionSource gate)
+        {
+            if (!gate.Task.Wait(Timeout))
+            {
+                Interlocked.Increment(ref _timedOut);
+            }
+        }
+
+        public void ReleaseAll()
+        {
+            lock (_all)
+            {
+                _all.ForEach(gate => gate.TrySetResult());
+            }
+        }
     }
 
     private sealed class ProjectionRun(IHost host, ProjectionLog log, CancellationTokenSource stopping, Task run)
