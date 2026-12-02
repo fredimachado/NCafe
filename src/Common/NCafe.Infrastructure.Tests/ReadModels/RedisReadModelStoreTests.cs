@@ -219,7 +219,7 @@ public sealed class RedisReadModelStoreTests(RedisFixture redis) : IClassFixture
     }
 }
 
-public sealed class Widget : ReadModel
+public sealed class Widget : AggregateReadModel
 {
     public string Name { get; set; } = "";
     public int Count { get; set; }
