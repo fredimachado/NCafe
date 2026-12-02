@@ -22,11 +22,12 @@ public sealed class OrderPlacedSubscriberTests
         var clients = A.Fake<IClientProxy>();
         A.CallTo(() => hubContext.Clients.All).Returns(clients);
         var subscriber = new OrderPlacedSubscriber(mediator, hubContext);
+        var receiveOrder = A.CallTo(() => clients.SendCoreAsync("ReceiveOrder", A<object?[]>._, CancellationToken.None));
 
         await subscriber.Handle(message);
-        await subscriber.Handle(message);
+        receiveOrder.MustHaveHappenedOnceExactly();
 
-        A.CallTo(() => clients.SendCoreAsync("ReceiveOrder", A<object?[]>._, CancellationToken.None))
-            .MustHaveHappenedOnceExactly();
+        await subscriber.Handle(message);
+        receiveOrder.MustHaveHappenedOnceExactly();
     }
 }
