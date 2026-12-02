@@ -93,7 +93,8 @@ abstractions used by other layers. This project doesn't have any microservice sp
 There is a shared project (`NCafe.Shared`), that contains code that don't require any core
 abstraction or logic. For example, types that define SignalR objects for real-time functionality.
 
-The Web UI project doesn't really need a reference to `NCafe.Core` (`NCafe.Shared` is enough).
+`NCafe.Barista.Api` uses it for the SignalR hub contract. The React Web UI is not a .NET project, so it mirrors
+those types in TypeScript.
 
 ### Application Domain
 
@@ -123,9 +124,11 @@ since it contains use cases. The APIs also have a reference to the Infrastructur
 
 Projection services can also be in the Web API project (Find more about projections below).
 
-In case the microservice needs to consume integration events, a Consumer service can be created
-(see `OrdersConsumerService` in `Barista.Api`). Basically, this service implements .NET's `IHostedService`, subscribes
-to a RabbitMQ stream specifying a queue, a topic and a callback, which in case will use `MediatR` to invoke a domain command.
+In case the microservice needs to consume integration events, register the RabbitMQ consumer with
+`AddRabbitMqConsumerService` and subscribe to a message type with `app.UseMessageSubscriber().Subscribe<T>(...)`
+(see `Program.cs` in `Barista.Api`). The consumer (`RabbitMqConsumerService` in the Infrastructure project) is a hosted
+service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
+notifies the Web UI through SignalR.
 
 ### Web UI
 
@@ -207,16 +210,21 @@ that we only care about events from a specific position in the stream. Saving th
 
 .NET Aspire is an opinionated, cloud ready stack for building observable, production ready, distributed applications.
 
-Make sure to set `NCafe.AppHost` as Startup Project in the IDE and run. If you prefer CLI, just run the `NCafe.AppHost` project.
-If you run through the CLI, you will see a link to the dashboard.
+You need the .NET 11 SDK, Node.js 24 and Docker. Set `NCafe.AppHost` as the startup project in your IDE and run it,
+or run it from the repo's root folder with the Aspire CLI:
 
-![image](https://github.com/fredimachado/NCafe/assets/29800/a2899e7d-b52f-4e93-ae91-e6c2215cce51)
+    aspire run
+
+Aspire starts EventStore, RabbitMQ, the three APIs and the Web UI (`web-ui`, a Vite dev server), and prints a link
+to the dashboard.
+
+![Aspire dashboard](images/aspire-dashboard.png?raw=true)
 
 ## Run with docker
 
 In order to run the solution, you need the following:
 
-- .NET 8 SDK
+- .NET 11 SDK
 - Docker
 
 ### Starting the infrastructure containers
@@ -264,8 +272,7 @@ Follow the standalone development commands in [Web UI](#web-ui).
 3. Place an order in the Cashier page
 4. Complete the order in the Barista page
 
-![ncafe](https://github.com/fredimachado/NCafe/assets/29800/16f01fb9-15ef-445c-afd8-0883c0e53775)
-
+![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
 Or, you can use Swagger for example:
 
