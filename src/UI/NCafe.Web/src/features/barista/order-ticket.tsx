@@ -1,0 +1,53 @@
+import { useId } from 'react'
+import { Check, LoaderCircle } from 'lucide-react'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { formatRelativeTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import type { BaristaOrder } from './orders'
+
+export function OrderTicket({ order, now, pending, onComplete }: {
+  order: BaristaOrder
+  now: Date
+  pending: boolean
+  onComplete(): void
+}) {
+  const heading = useId()
+  const initials = order.customerName.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join('').toUpperCase()
+  const age = (now.getTime() - Date.parse(order.orderPlacedAt)) / 60_000
+  const ageTint = age > 10 ? 'text-red-700 dark:text-red-300'
+    : age > 5 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
+
+  return (
+    <Card role="article" aria-labelledby={heading} className="shadow-sm [--card-spacing:--spacing(5)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
+      <CardHeader className="flex items-center gap-3">
+        <Avatar size="lg" aria-hidden className="size-10">
+          <AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials}</AvatarFallback>
+        </Avatar>
+        <div className="min-w-0">
+          <h2 id={heading} className="text-base leading-tight font-semibold wrap-break-word">{order.customerName}</h2>
+          <time dateTime={order.orderPlacedAt} className={cn('mt-1 block font-mono text-xs tabular-nums', ageTint)}>
+            {formatRelativeTime(order.orderPlacedAt, now)}
+          </time>
+        </div>
+      </CardHeader>
+      <CardContent className="flex-1">
+        <ul className="divide-y divide-border border-t">
+          {order.items.map((item, index) => (
+            <li key={index} className="flex items-baseline gap-2 py-2">
+              <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{item.quantity} ×</span>
+              <span className="wrap-anywhere">{item.name}</span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+      <CardFooter>
+        <Button type="button" className="h-10 w-full" disabled={pending} aria-busy={pending} onClick={onComplete}>
+          {pending ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Check aria-hidden />}
+          Complete
+        </Button>
+      </CardFooter>
+    </Card>
+  )
+}
