@@ -16,6 +16,7 @@ builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
                 .AddHostedService<ProductProjectionService>();
 
 builder.Services.AddMediatR<CreateProduct>();
+builder.Services.AddExceptionProblemDetails();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -33,6 +34,7 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
 app.MapDefaultEndpoints();
 
