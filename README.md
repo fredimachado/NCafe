@@ -17,7 +17,6 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 - **YARP reverse proxy**
 - **.NET Aspire**
 - **Docker**
-- **Kubernetes**
 - **EventStore**: Database for Event Sourcing where we store events as the source of truth instead of current state
 - **RabbitMQ**: Message broker used for asynchronous messaging
 - **Redis**: Read model (query) database and projection checkpoints
@@ -25,14 +24,13 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 ### Warning
 
 This code should be treated as sample code. It's a sandbox for practicing microservice ideas,
-CQRS, Event Sourcing, Kubernetes/helm deployment and related things.
+CQRS, Event Sourcing, and related things.
 
 I wrote some documentation below for those who are starting on this journey. I hope it helps! :smile:
 
 ### TODO
 
 - [x] Use SignalR to update the Barista page in real time as new orders are placed
-- [x] Kubernetes/helm/helmfile deployment to my internal K3S cluster
 - [x] Add observability with OpenTelemetry (Thanks to .NET Aspire)
 - [x] Cashier should be able to add the customer name to the order
 - [x] Cashier should be able to add multiple products to the same order
@@ -297,7 +295,7 @@ using the gateway address from Aspire service discovery.
 
 The Docker image builds the SPA and serves it with nginx. Its entrypoint writes `config.json` at container startup
 from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Docker Compose reads the gateway URLs
-on `http://localhost:5050` from `.env-local`. The Kubernetes deployment sets the gateway URLs in `appspec.yaml`.
+on `http://localhost:5050` from `.env-local`.
 
 For standalone development, run the three APIs with their default profiles and start the gateway with
 `dotnet run --project src/Gateway/NCafe.Gateway` from the repo root. The default `public/config.json` uses the
@@ -327,7 +325,6 @@ The gateway owns CORS. Set `Cors:AllowedOrigins` to the exact origins that serve
 | Aspire | The `web-ui` endpoint from Aspire |
 | Standalone development | `http://localhost:5173` |
 | Docker Compose | `http://localhost:5000` and `http://localhost:5173` |
-| Dev deploy | `https://ncafe-ui-dev.fredi.au` |
 
 Open Swagger on the APIs' own addresses. Swagger UI and API `Location` headers use paths at the API root.
 

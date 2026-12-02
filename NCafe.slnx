@@ -58,15 +58,10 @@
     <File Path="contracts/PactFiles.cs" />
     <File Path="contracts/pacts/Barista-Cashier.json" />
   </Folder>
-  <Folder Name="/Solution Items/scripts/">
-    <File Path="scripts/generate-artifacts" />
-    <File Path="scripts/update-nginx" />
-  </Folder>
   <Folder Name="/Solution Items/workflows/">
     <File Path=".github/workflows/admin-api.yml" />
     <File Path=".github/workflows/barista-api.yml" />
     <File Path=".github/workflows/cashier-api.yml" />
-    <File Path=".github/workflows/deploy_template.yml" />
     <File Path=".github/workflows/gateway.yml" />
     <File Path=".github/workflows/pr.yml" />
     <File Path=".github/workflows/web-ui.yml" />

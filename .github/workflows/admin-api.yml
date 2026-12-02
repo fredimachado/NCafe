@@ -100,32 +100,3 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
-
-    - name: Install Helm
-      uses: azure/setup-helm@v4.2.0
-      with:
-        version: v3.11.1
-
-    - name: Generate release artifacts
-      run: |
-        chmod +x $GITHUB_WORKSPACE/scripts/generate-artifacts
-        $GITHUB_WORKSPACE/scripts/generate-artifacts -a appspec.yaml -i ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }} -t ${{ steps.meta.outputs.version }} -r https://fredimachado.github.io/helm-charts
-
-    - name: Archive release artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: release-artifacts
-        path: src/Admin/NCafe.Admin.Api/deploy/
-  
-  release-dev:
-    needs: build
-    uses: ./.github/workflows/deploy_template.yml
-    with:
-      environment: admin-dev
-      namespace: dev
-      project_folder: src/Admin/NCafe.Admin.Api
-    secrets:
-      CONNECTIONSTRINGS__EVENTSTORE: ${{ secrets.CONNECTIONSTRINGS__EVENTSTORE }}
-      CONNECTIONSTRINGS__RABBITMQ: ${{ secrets.CONNECTIONSTRINGS__RABBITMQ }}
-      CONNECTIONSTRINGS__REDIS: ${{ secrets.CONNECTIONSTRINGS__REDIS }}
-      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
