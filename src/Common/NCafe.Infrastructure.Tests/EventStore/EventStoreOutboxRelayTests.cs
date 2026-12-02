@@ -299,6 +299,29 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         await WaitForParkedAsync(0);
     }
 
+    [Fact]
+    public async Task ExistingGroupWithShortMessageTimeout_IsNotConsumed()
+    {
+        await eventStore.Subscriptions.CreateToStreamAsync(Stream, _group, new PersistentSubscriptionSettings(
+            resolveLinkTos: true, startFrom: StreamPosition.Start, messageTimeout: TimeSpan.FromSeconds(5),
+            maxRetryCount: 60, consumerStrategyName: SystemConsumerStrategies.DispatchToSingle));
+        var queue = await BindQueueAsync();
+        var log = new RelayLog();
+        await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+
+        await StartRelayAsync(log);
+
+        var error = await log.WaitForAsync(e => e.Level == LogLevel.Error);
+        error.Get("Stored").ShouldBe(TimeSpan.FromSeconds(5));
+        // PublishTimeout 10 s + the test's MaxRetryDelay 200 ms + SettlementMargin 20 s.
+        error.Get("Required").ShouldBe(TimeSpan.FromSeconds(30.2));
+        // A second Error means a whole backoff cycle passed without subscribing.
+        await log.WaitForAsync(e => e.Level == LogLevel.Error && !ReferenceEquals(e, error));
+        (await eventStore.Subscriptions.GetInfoToStreamAsync(Stream, _group)).Connections.ShouldBeEmpty();
+        await queue.DrainAsync();
+        queue.Received.ShouldBeEmpty();
+    }
+
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()

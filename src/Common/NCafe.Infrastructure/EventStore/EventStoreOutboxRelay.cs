@@ -38,27 +38,30 @@ internal sealed class EventStoreOutboxRelay(
         {
             try
             {
-                var maxRetryCount = await EnsureGroupAsync(stoppingToken);
-                // bufferSize 1: one event in flight, so a held event never ages other events past MessageTimeout.
-                await using var subscription = _subscriptions.SubscribeToStream(_settings.Stream, _settings.GroupName,
-                    bufferSize: 1, cancellationToken: stoppingToken);
-                await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
+                // Null when the stored group cannot be used safely; the backoff below retries until it is fixed.
+                if (await EnsureGroupAsync(stoppingToken) is int maxRetryCount)
                 {
-                    if (message is PersistentSubscriptionMessage.SubscriptionConfirmation)
+                    // bufferSize 1: one event in flight, so a held event never ages other events past MessageTimeout.
+                    await using var subscription = _subscriptions.SubscribeToStream(_settings.Stream, _settings.GroupName,
+                        bufferSize: 1, cancellationToken: stoppingToken);
+                    await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
                     {
-                        failures = 0;
-                        _logger.LogInformation("Outbox relay subscribed to {Stream} as {GroupName}.",
-                            _settings.Stream, _settings.GroupName);
-                    }
-                    else if (message is PersistentSubscriptionMessage.Event(var resolved, var retryCount))
-                    {
-                        await RelayAsync(subscription, resolved, retryCount ?? 0, maxRetryCount, stoppingToken);
-                    }
-                    else if (message is PersistentSubscriptionMessage.NotFound)
-                    {
-                        _logger.LogWarning("Outbox relay group {GroupName} on {Stream} was not found; recreating it.",
-                            _settings.GroupName, _settings.Stream);
-                        break;
+                        if (message is PersistentSubscriptionMessage.SubscriptionConfirmation)
+                        {
+                            failures = 0;
+                            _logger.LogInformation("Outbox relay subscribed to {Stream} as {GroupName}.",
+                                _settings.Stream, _settings.GroupName);
+                        }
+                        else if (message is PersistentSubscriptionMessage.Event(var resolved, var retryCount))
+                        {
+                            await RelayAsync(subscription, resolved, retryCount ?? 0, maxRetryCount, stoppingToken);
+                        }
+                        else if (message is PersistentSubscriptionMessage.NotFound)
+                        {
+                            _logger.LogWarning("Outbox relay group {GroupName} on {Stream} was not found; recreating it.",
+                                _settings.GroupName, _settings.Stream);
+                            break;
+                        }
                     }
                 }
             }
@@ -85,7 +88,8 @@ internal sealed class EventStoreOutboxRelay(
     }
 
     // Returns the group's stored maxRetryCount: KurrentDB enforces that value, whatever this relay is configured with.
-    private async Task<int> EnsureGroupAsync(CancellationToken cancellationToken)
+    // Returns null when the stored messageTimeout is too short for the relay's timing budget.
+    private async Task<int?> EnsureGroupAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -102,23 +106,36 @@ internal sealed class EventStoreOutboxRelay(
 
         var info = await _subscriptions.GetInfoToStreamAsync(_settings.Stream, _settings.GroupName,
             cancellationToken: cancellationToken);
-        var stored = info.Settings?.MaxRetryCount;
-        if (stored is null)
+        var settings = info.Settings;
+        if (settings is null)
         {
             _logger.LogWarning("Group {GroupName} on {Stream} reported no settings; assuming MaxRetryCount {Configured}.",
                 _settings.GroupName, _settings.Stream, _settings.MaxRetryCount);
             return _settings.MaxRetryCount;
         }
 
+        // KurrentDB enforces the stored messageTimeout too. Shorter than one delivery's budget, it would redeliver an
+        // event the relay still holds and park the last delivery before the relay could.
+        var required = OutboxRelaySettings.PublishTimeout + _settings.MaxRetryDelay + OutboxRelaySettings.SettlementMargin;
+        if (settings.MessageTimeout < required)
+        {
+            _logger.LogError("Group {GroupName} on {Stream} has MessageTimeout {Stored}, but the relay needs at least {Required} "
+                + "(publish timeout, EventStore:OutboxRelay:MaxRetryDelay and settlement margin). The relay does not consume "
+                + "the group until it is recreated with a longer timeout. See README, \"Outbox relay\".",
+                _settings.GroupName, _settings.Stream, settings.MessageTimeout, required);
+            return null;
+        }
+
+        var stored = settings.MaxRetryCount;
         if (stored != _settings.MaxRetryCount)
         {
             _logger.LogWarning("Group {GroupName} on {Stream} has MaxRetryCount {Stored}, but EventStore:OutboxRelay:MaxRetryCount is "
                 + "{Configured}. Group settings apply only when the group is created; the relay uses the stored value. "
                 + "See README, \"Outbox relay\".",
-                _settings.GroupName, _settings.Stream, stored.Value, _settings.MaxRetryCount);
+                _settings.GroupName, _settings.Stream, stored, _settings.MaxRetryCount);
         }
 
-        return stored.Value;
+        return stored;
     }
 
     private async Task RelayAsync(KurrentDBPersistentSubscriptionsClient.PersistentSubscriptionResult subscription,

@@ -209,8 +209,10 @@ one relay at a time (buffer size 1), so with two Cashier instances the events al
 standing by.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
-`maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. To
-change a setting, update the group in the KurrentDB UI or delete it; a deleted group is recreated from the start of
+`maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
+also reads the stored `messageTimeout`: if it is shorter than the publish timeout plus `MaxRetryDelay` plus a 20 s
+margin (60 s with the defaults), KurrentDB would redeliver events the relay still holds, so the relay logs an Error
+and does not consume the group, retrying with backoff until the group is fixed. To change a setting, update the group in the KurrentDB UI or delete it; a deleted group is recreated from the start of
 the stream and republishes every order, which Barista ignores as duplicates.
 
 `OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
