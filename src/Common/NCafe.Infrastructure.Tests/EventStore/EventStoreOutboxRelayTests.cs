@@ -114,6 +114,8 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         // The relay logs "Relayed" after Ack returns. An event received but not yet acked would go to the other
         // relay on stop and be published twice, so wait for every ack before stopping.
         await WaitUntilAsync(() => logs.SelectMany(log => log.Relayed()).Order().SequenceEqual(appended.Order()));
+        // Ack returns once it is written to the request stream; wait until the server has applied every ack.
+        await WaitForGroupAsync(info => info.Stats.TotalInFlightMessages == 0 && info.Stats.OutstandingMessagesCount == 0);
         await first.StopAsync();
         await second.StopAsync();
         await queue.DrainAsync();
