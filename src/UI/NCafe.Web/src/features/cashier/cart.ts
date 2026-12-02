@@ -52,6 +52,8 @@ export function cartTotal(cart: Cart): number {
   return cart.lines.reduce((total, line) => total + line.quantity * line.unitPrice, 0)
 }
 
-export function cartItemCount(cart: Cart): number {
-  return cart.lines.reduce((count, line) => count + line.quantity, 0)
+/** "1 item", "3 items": the number of units in the cart, not the number of lines. */
+export function cartItemsLabel(cart: Cart): string {
+  const count = cart.lines.reduce((sum, line) => sum + line.quantity, 0)
+  return `${count} ${count === 1 ? 'item' : 'items'}`
 }
