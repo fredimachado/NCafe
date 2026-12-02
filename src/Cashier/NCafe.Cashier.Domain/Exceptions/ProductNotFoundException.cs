@@ -3,7 +3,7 @@
 namespace NCafe.Cashier.Domain.Exceptions;
 
 public class ProductNotFoundException(Guid productId)
-    : DomainException($"Product '{productId}' was not found.")
+    : NotFoundException($"Product '{productId}' was not found.")
 {
     public Guid ProductId { get; } = productId;
 }

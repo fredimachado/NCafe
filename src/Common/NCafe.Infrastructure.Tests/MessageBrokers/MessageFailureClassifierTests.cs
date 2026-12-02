@@ -28,4 +28,4 @@ public sealed class MessageFailureClassifierTests
         => MessageFailureClassifier.Classify(new InvalidOperationException()).ShouldBe(MessageFailure.Transient);
 }
 
-internal sealed class TestDomainException() : DomainException("Test domain failure.");
+internal sealed class TestDomainException() : ConflictException("Test domain failure.");

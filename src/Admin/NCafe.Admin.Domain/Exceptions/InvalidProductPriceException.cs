@@ -3,6 +3,6 @@
 namespace NCafe.Admin.Domain.Exceptions;
 
 public class InvalidProductPriceException(decimal price)
-    : DomainException($"The price '{price}' must be greater than zero.")
+    : InvalidInputException($"The price '{price}' must be greater than zero.")
 {
 }
