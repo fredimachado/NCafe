@@ -1,11 +1,17 @@
 ﻿using FakeItEasy;
+using KurrentDB.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using NCafe.Cashier.Domain.ReadModels;
-using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
 using NCafe.Core.Repositories;
+using NCafe.Infrastructure.EventStore;
+using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using RabbitMQ.Client;
 
 namespace NCafe.Cashier.Api.Tests;
@@ -15,10 +21,10 @@ public class CashierWebApplicationFactory<TProgram>
 {
     private readonly IRepository _repository;
     private readonly IReadModelRepository<Product> _productRepository;
-    private readonly IProjectionService<Product> _productProjectionService;
 
     public IRepository FakeRepository => _repository;
     public IReadModelRepository<Product> FakeProductRepository => _productRepository;
+    public IReadModelWriter<Product> FakeProductWriter { get; } = A.Fake<IReadModelWriter<Product>>();
 
     // Any call to any member throws, so a broker call anywhere in a request fails that request.
     public IConnection UnreachableBroker { get; } = A.Fake<IConnection>(options => options.Strict());
@@ -27,14 +33,18 @@ public class CashierWebApplicationFactory<TProgram>
     {
         _repository = A.Fake<IRepository>();
         _productRepository = A.Fake<IReadModelRepository<Product>>();
-        _productProjectionService = A.Fake<IProjectionService<Product>>();
     }
+
+    // Runs inside WebApplication.CreateBuilder, before Program.cs reads this flag. It belongs to this host only;
+    // an environment variable would stay set for every later host in the test process.
+    protected override void ConfigureWebApplicationBuilder(IHostApplicationBuilder builder) =>
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["EventStore:EnableOutboxRelay"] = "false",
+        });
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        Environment.SetEnvironmentVariable("EventStore__EnableProjections", "false");
-        Environment.SetEnvironmentVariable("EventStore__EnableOutboxRelay", "false");
-
         builder.ConfigureServices(services =>
         {
             var repositoryDescriptor = services.SingleOrDefault(
@@ -45,15 +55,29 @@ public class CashierWebApplicationFactory<TProgram>
                 d => d.ServiceType == typeof(IConnection));
             services.Remove(connectionDescriptor!);
 
-            var productProjectionServiceDescriptor = services.SingleOrDefault(
-                d => d.ServiceType == typeof(IProjectionService<Product>));
-            services.Remove(productProjectionServiceDescriptor!);
+            // The strict broker fails any call, and the consumer's StartAsync opens channels.
+            services.Remove(services.Single(
+                d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(RabbitMqConsumerService)));
+
+            services.RemoveAll<IReadModelWriter<Product>>();
 
             services.AddSingleton(_repository);
             services.AddSingleton(_productRepository);
-            services.AddSingleton(_productProjectionService);
+            services.AddSingleton(FakeProductWriter);
             // Registered as an instance, so the container never calls Dispose on the strict fake.
             services.AddSingleton(UnreachableBroker);
+        });
+
+        // ConfigureTestServices runs after Program.cs has registered its services and before the host starts. A registered
+        // relay fails the test here, before it could create or consume a group on the developer's KurrentDB.
+        builder.ConfigureTestServices(services =>
+        {
+            if (services.Any(d => d.ImplementationType == typeof(EventStoreOutboxRelay)
+                               || d.ServiceType == typeof(KurrentDBPersistentSubscriptionsClient)))
+            {
+                throw new InvalidOperationException(
+                    "The test host registered the outbox relay. Set EventStore:EnableOutboxRelay to false in ConfigureWebApplicationBuilder.");
+            }
         });
 
         builder.UseEnvironment("Tests");
