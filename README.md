@@ -229,7 +229,12 @@ In order to run the solution, you need the following:
 
 ### Starting the infrastructure containers
 
-If you have an existing compose setup, run `docker compose -f infrastructure-compose.yaml down -v` once to remove the old volumes because RabbitMQ cannot upgrade a 3.9 data directory directly to 4.x.
+If you're upgrading an existing Compose setup from RabbitMQ 3.9, reset the RabbitMQ volumes once. RabbitMQ 4.x cannot use the 3.9 data directory. This discards queued messages and broker definitions and preserves EventStore's stored orders.
+
+The commands below assume the Compose project is named `ncafe`. Replace the `ncafe_` volume prefix with your project's prefix if it differs. If you started Compose with `-p`, pass the same option to the Compose command.
+
+    docker compose -f infrastructure-compose.yaml rm --stop --force rabbitmq
+    docker volume rm ncafe_rabbitmq-volume-etc ncafe_rabbitmq-volume-data ncafe_rabbitmq-volume-logs
 
 Run the following command (repo's root folder):
 

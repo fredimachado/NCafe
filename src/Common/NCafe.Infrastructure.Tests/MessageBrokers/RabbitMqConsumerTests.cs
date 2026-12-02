@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NCafe.Core.MessageBus;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
 using Shouldly;
 using Testcontainers.RabbitMq;
@@ -57,11 +58,19 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         var queue = await channel.QueueDeclareAsync("", durable: false, exclusive: true, autoDelete: true);
         await channel.QueueBindAsync(queue.QueueName, _exchange, RoutingKey);
 
+        var received = new TaskCompletionSource<DeliveryModes>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += (_, delivery) =>
+        {
+            received.TrySetResult(delivery.BasicProperties.DeliveryMode);
+            return Task.CompletedTask;
+        };
+        await channel.BasicConsumeAsync(queue.QueueName, autoAck: true, consumer);
+
         await publisher.Services.GetRequiredService<IBusPublisher>().Publish(new TestMessage(Guid.NewGuid()));
 
-        var delivery = await channel.BasicGetAsync(queue.QueueName, autoAck: true);
-        delivery.ShouldNotBeNull();
-        delivery.BasicProperties.DeliveryMode.ShouldBe(DeliveryModes.Persistent);
+        var deliveryMode = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        deliveryMode.ShouldBe(DeliveryModes.Persistent);
         await publisher.StopAsync();
     }
 
