@@ -1,0 +1,76 @@
+using NCafe.Cashier.Domain.Entities;
+using NCafe.Cashier.Domain.Events;
+using NCafe.Cashier.Domain.Messages;
+using NCafe.Cashier.Domain.ValueObjects;
+using NCafe.Core.Domain;
+using NCafe.Core.MessageBus;
+using System.Text.Json;
+
+namespace NCafe.Cashier.Domain.Tests.Messages;
+
+public class CashierOutboxMapperTests
+{
+    private readonly CashierOutboxMapper _sut = new();
+
+    [Fact]
+    public void PlacedOrder_RoundTripsThroughJson_MapsToOrderPlacedMessage()
+    {
+        // Arrange
+        var latte = Guid.NewGuid();
+        var mocha = Guid.NewGuid();
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new ValueObjects.OrderItem(latte, "Latte", 2, 4m));
+        order.AddItem(new ValueObjects.OrderItem(mocha, "Mocha", 1, 5m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        var placed = order.GetPendingEvents().Last().ShouldBeOfType<OrderPlaced>();
+
+        // Act
+        var mapping = _sut.Map(RoundTrip(placed));
+
+        // Assert
+        var message = mapping.ShouldBeOfType<OutboxMapping.Publish>().Message.ShouldBeOfType<OrderPlacedMessage>();
+        message.Id.ShouldBe(order.Id);
+        message.CustomerName.ShouldBe("John Doe");
+        message.OrderItems.ShouldBe(
+        [
+            new Domain.Messages.OrderItem(latte, "Latte", 2, 4m),
+            new Domain.Messages.OrderItem(mocha, "Mocha", 1, 5m),
+        ]);
+    }
+
+    [Fact]
+    public void LegacyOrderPlacedJson_IsSkipped()
+    {
+        // Arrange: an OrderPlaced stored before the event carried its items.
+        var json = $$"""{"Customer":{"Name":"John Doe"},"PlacedAt":"2026-01-01T10:00:00+00:00","Id":"{{Guid.NewGuid()}}","Version":3}""";
+        // Deserialized as EventExtensions.AsAggregateEvent does (default JsonSerializerOptions).
+        var legacy = (Event)JsonSerializer.Deserialize(json, typeof(OrderPlaced));
+
+        // Act
+        var mapping = _sut.Map(legacy);
+
+        // Assert
+        mapping.ShouldBeOfType<OutboxMapping.Skip>();
+    }
+
+    public static TheoryData<Event> OtherCashierEvents => new()
+    {
+        new OrderCreated(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow),
+        new OrderItemAdded(Guid.NewGuid(), Guid.NewGuid(), 1, "Latte", 4m),
+        new OrderItemRemoved(Guid.NewGuid(), Guid.NewGuid(), 1),
+    };
+
+    [Theory]
+    [MemberData(nameof(OtherCashierEvents))]
+    public void OtherCashierEvents_AreIgnored(Event @event)
+    {
+        _sut.Map(@event).ShouldBeOfType<OutboxMapping.Ignore>();
+    }
+
+    // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).
+    private static Event RoundTrip(Event @event)
+    {
+        var data = JsonSerializer.SerializeToUtf8Bytes(@event, @event.GetType());
+        return (Event)JsonSerializer.Deserialize(data, @event.GetType());
+    }
+}
