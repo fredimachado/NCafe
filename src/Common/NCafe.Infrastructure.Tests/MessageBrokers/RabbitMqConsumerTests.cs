@@ -272,7 +272,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         {
             firstAttempt.TrySetResult();
             throw new TimeoutException();
-        }, initialDelay: "00:00:01", consumerLog: new ConsumerLog((level, exception) =>
+        }, maxAttempts: 10, initialDelay: "00:00:01", consumerLog: new ConsumerLog((level, exception) =>
         {
             if (level == LogLevel.Warning && exception is TimeoutException)
             {
