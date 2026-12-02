@@ -246,6 +246,46 @@ A replay can publish an order twice, and Barista ignores the duplicate.
 - **Parked event**: an event the relay gave up on. It is in `$persistentsubscription-<stream>::<group>-parked`, and an
   operator replays it.
 - **Legacy `OrderPlaced`**: an `OrderPlaced` stored before the event carried `Items`. The relay skips it.
+- **Message contract (pact)** is a file that records what a consumer expects a provider to publish.
+- **Consumer test** handles the example message and checks that the generated pact matches the committed one.
+- **Provider verification** checks the provider's actual publish against the committed pact.
+
+#### Message contracts
+
+Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`. Each pair
+uses `contracts/pacts/{Consumer}-{Provider}.json` with PactNet 5 message pacts (Pact V4). The tests are in each
+service's `*.Api.Tests/Contracts` directory and run without a RabbitMQ or Pact broker.
+
+The contract requires every property in Barista's message record by name and JSON type, hyphenated GUIDs, and
+at least one element per array. Other values can vary, and the provider can send extra properties. The pact also
+checks the exchange and routing key against the real `RabbitMqPublisher` call. Shared infrastructure supplies
+AMQP properties and tracing separately from the pact. The provider and infrastructure tests check `MessageId`
+and `CorrelationId`, and RabbitMQ.Client supplies `traceparent`.
+
+When changing the consumer, update its record and run the consumer tests. If the expectations changed, regenerate
+the pact and run the provider tests from the repository root.
+
+```sh
+dotnet test src/Barista/NCafe.Barista.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
+dotnet test src/Cashier/NCafe.Cashier.Api.Tests
+```
+
+The update flag applies only to that consumer run. Commit the record and pact together. If the provider fails on
+a new field, it must start sending that field first.
+
+When changing the provider, run its tests against the committed pact. If a field rename would break Barista,
+keep sending the old field while adding the new one, or change the consumer first.
+
+For another message between the same services, add an `ExpectsToReceive` block to the pair's consumer test and a
+provider scenario with the same description. For a new pair, add a consumer test and a provider test in the
+respective API test projects. Phase 4 product messages will use `Cashier-Admin.json` and `Barista-Admin.json`,
+with verification in `NCafe.Admin.Api.Tests`. Add `contracts/**` to the paths in `admin-api.yml`. If a test
+project is added, have that workflow iterate test projects as `barista-api.yml` does. Phase 6.5's order-prepared
+message will use `Cashier-Barista.json`.
+
+PactNet 5.0.1 needs `WithHttpEndpoint` before `WithMessages` to verify message interactions.
+Both test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
+environment before it starts, so PactNet's native library disables anonymous usage reporting.
 
 ### Web UI
 

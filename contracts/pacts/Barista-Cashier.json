@@ -1,0 +1,83 @@
+{
+  "consumer": {
+    "name": "Barista"
+  },
+  "interactions": [
+    {
+      "contents": {
+        "content": {
+          "CustomerName": "Ada",
+          "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+          "OrderItems": [
+            {
+              "Name": "Latte",
+              "Price": 3.5,
+              "ProductId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+              "Quantity": 2
+            }
+          ]
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an order placed message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          },
+          "$.OrderItems": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type",
+                "min": 1
+              }
+            ]
+          },
+          "$.OrderItems[*].ProductId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "cashier",
+        "routingKey": "order_placed_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "ffi": "0.4.27",
+      "models": "1.2.8"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "Cashier"
+  }
+}

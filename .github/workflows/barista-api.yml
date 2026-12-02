@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Barista/**'
+      - 'contracts/**'
       - '.github/workflows/barista-api.yml'
       - 'Directory.*.props'
   workflow_dispatch:
@@ -56,7 +57,8 @@ jobs:
       run: |
         echo "## Test results" >> $GITHUB_STEP_SUMMARY
         for project in ../*.Tests/*.csproj; do
-          dotnet test "$project" \
+          dotnet build "$project" -c Release /p:CopyLocalLockFileAssemblies=true
+          dotnet test "$project" -c Release --no-build \
             --results-directory "${{github.workspace}}/TestResults" --blame \
             --logger console --logger trx --logger html \
             --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true" \
