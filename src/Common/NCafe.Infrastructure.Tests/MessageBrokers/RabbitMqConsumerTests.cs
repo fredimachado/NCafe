@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -42,7 +43,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         }
 
         var received = new TaskCompletionSource<TestMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var restarted = CreateConsumerHost(message =>
+        using var restarted = CreateConsumerHost((_, message) =>
         {
             received.TrySetResult(message);
             return Task.CompletedTask;
@@ -130,50 +131,62 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     {
         var first = new TestMessage(Guid.NewGuid());
         var second = new TestMessage(Guid.NewGuid());
+        var sentinel = new TestMessage(Guid.NewGuid());
         var firstSucceeded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondReceived = new TaskCompletionSource<TestMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var secondAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempts = 0;
-        var acknowledgements = 0;
+        var sentinelReceived = new TaskCompletionSource<TestMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishSentinel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sentinelFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scopes = new List<AttemptScopeMarker>();
+        var finishedDeliveries = 0;
+        using var deliveries = ObserveFinishedDeliveries(() =>
+        {
+            if (++finishedDeliveries == 3)
+            {
+                sentinelFinished.TrySetResult();
+            }
+        });
 
-        using (var host = CreateConsumerHost(message =>
+        using (var host = CreateConsumerHost(async (services, message) =>
         {
             if (message == first)
             {
-                if (++attempts < 3)
+                scopes.Add(services.GetRequiredService<AttemptScopeMarker>());
+                if (scopes.Count < 3)
                 {
                     throw new TimeoutException();
                 }
 
                 firstSucceeded.TrySetResult();
             }
-            else
+            else if (message == second)
             {
                 secondReceived.TrySetResult(message);
             }
-
-            return Task.CompletedTask;
-        }, consumerLog: new ConsumerLog((_, message, _) =>
-        {
-            if (message == "Finished processing message." && ++acknowledgements == 2)
+            else
             {
-                secondAcknowledged.TrySetResult();
+                sentinelReceived.TrySetResult(message);
+                await finishSentinel.Task.WaitAsync(TimeSpan.FromSeconds(30));
             }
-        })))
+        }))
         {
             await host.StartAsync();
             var publisher = host.Services.GetRequiredService<IBusPublisher>();
 
             await publisher.Publish(first);
             await firstSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            attempts.ShouldBe(3);
+            scopes.Count.ShouldBe(3);
+            scopes.Distinct().Count().ShouldBe(3);
 
             await publisher.Publish(second);
             var delivered = await secondReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
             delivered.ShouldBe(second);
-            // Disposing the host can close the channel before the second acknowledgement is sent.
-            await secondAcknowledged.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            // At prefetch 1 the broker delivers the sentinel only after the second message is settled.
+            await publisher.Publish(sentinel);
+            (await sentinelReceived.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(sentinel);
             await host.StopAsync();
+            finishSentinel.SetResult();
+            await sentinelFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         await using var connection = await broker.ConnectAsync();
@@ -187,7 +200,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     {
         var attempts = 0;
         const int maxAttempts = 3;
-        using var host = CreateConsumerHost(_ =>
+        using var host = CreateConsumerHost((_, _) =>
         {
             attempts++;
             throw new TimeoutException();
@@ -207,7 +220,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     public async Task PermanentFailure_IsDeadLetteredWithoutRetry()
     {
         var attempts = 0;
-        using var host = CreateConsumerHost(_ =>
+        using var host = CreateConsumerHost((_, _) =>
         {
             attempts++;
             throw new TestDomainException();
@@ -229,7 +242,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     public async Task MalformedBody_IsDeadLetteredWithoutCallingHandler(string payload)
     {
         var attempts = 0;
-        using var host = CreateConsumerHost(_ =>
+        using var host = CreateConsumerHost((_, _) =>
         {
             attempts++;
             return Task.CompletedTask;
@@ -255,11 +268,11 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         var backoffStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var backoffCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var message = new TestMessage(Guid.NewGuid());
-        using (var host = CreateConsumerHost(_ =>
+        using (var host = CreateConsumerHost((_, _) =>
         {
             firstAttempt.TrySetResult();
             throw new TimeoutException();
-        }, initialDelay: "00:00:10", consumerLog: new ConsumerLog((level, _, exception) =>
+        }, initialDelay: "00:00:01", consumerLog: new ConsumerLog((level, exception) =>
         {
             if (level == LogLevel.Warning && exception is TimeoutException)
             {
@@ -288,14 +301,63 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         (await channel.MessageCountAsync(DeadLetterQueue)).ShouldBe(0u);
     }
 
+    [Fact]
+    public async Task InFlightFailureDuringShutdown_LeavesMessageForRedelivery()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deliveryFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var message = new TestMessage(Guid.NewGuid());
+        using (var deliveries = ObserveFinishedDeliveries(() => deliveryFinished.TrySetResult()))
+        using (var host = CreateConsumerHost((_, _) =>
+        {
+            started.TrySetResult();
+            return failAttempt.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }, maxAttempts: 1))
+        {
+            await host.StartAsync();
+            await host.Services.GetRequiredService<IBusPublisher>().Publish(message);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await host.StopAsync();
+            failAttempt.SetException(new TimeoutException());
+            // Wait for the callback to settle or leave the delivery before closing its channel.
+            await deliveryFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        var body = await ReceiveBodyAsync(Queue);
+        body.ShouldBe(JsonSerializer.SerializeToUtf8Bytes(message));
+        await using var connection = await broker.ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync();
+        (await channel.MessageCountAsync(DeadLetterQueue)).ShouldBe(0u);
+    }
+
     [Theory]
     [InlineData(0, "00:00:00.010")]
+    [InlineData(3, "00:00:02")]
     [InlineData(3, "50.00:00:00")]
     public async Task InvalidRetrySettings_StopMessageConsumerStartup(int maxAttempts, string initialDelay)
     {
         using var host = CreateConsumerHost(maxAttempts: maxAttempts, initialDelay: initialDelay);
 
         await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+    }
+
+    private ActivityListener ObserveFinishedDeliveries(Action onFinished)
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == RabbitMQActivitySource.SubscriberSourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (Equals(activity.GetTagItem("messaging.destination.name"), _exchange))
+                {
+                    onFinished();
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
     }
 
     private async Task<byte[]> ReceiveBodyAsync(string queue)
@@ -314,13 +376,13 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     }
 
     private IHost CreateConsumerHost(
-        Func<TestMessage, Task>? handler = null, bool includeQueuePrefix = true,
+        Func<IServiceProvider, TestMessage, Task>? handler = null, bool includeQueuePrefix = true,
         int maxAttempts = 3, string initialDelay = "00:00:00.010", ConsumerLog? consumerLog = null)
     {
         var host = CreateHost(consume: true, queuePrefix: includeQueuePrefix ? _queuePrefix : null,
             maxAttempts: maxAttempts, initialDelay: initialDelay, consumerLog: consumerLog);
         host.Services.GetRequiredService<IMessageSubscriber>()
-            .Subscribe<TestMessage>((_, message) => handler?.Invoke(message) ?? Task.CompletedTask);
+            .Subscribe<TestMessage>(handler ?? ((_, _) => Task.CompletedTask));
         return host;
     }
 
@@ -348,6 +410,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         if (consume)
         {
             builder.Services.AddRabbitMqConsumerService(builder.Configuration);
+            builder.Services.AddScoped<AttemptScopeMarker>();
         }
 
         if (consumerLog is not null)
@@ -358,15 +421,17 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         return builder.Build();
     }
 
-    private sealed class ConsumerLog(Action<LogLevel, string, Exception?> onLog) : ILogger<RabbitMqConsumerService>
+    private sealed class ConsumerLog(Action<LogLevel, Exception?> onLog) : ILogger<RabbitMqConsumerService>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => onLog(logLevel, formatter(state, exception), exception);
+            Func<TState, Exception?, string> formatter) => onLog(logLevel, exception);
     }
+
+    private sealed class AttemptScopeMarker;
 
     private sealed record TestMessage(Guid Id) : IBusMessage;
 }

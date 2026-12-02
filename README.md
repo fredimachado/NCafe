@@ -135,16 +135,16 @@ notifies the Web UI through SignalR.
 (default 200 ms) and each subsequent retry doubles the delay. The consumer acknowledges a successful attempt.
 It dead-letters the message immediately if the body cannot be deserialized, including JSON `null`, or the handler
 throws `DomainException`, `ArgumentException` or `JsonException`. It also dead-letters transient failures that use
-up all attempts. If the consumer stops during backoff, RabbitMQ returns the unacknowledged message for redelivery
-when the channel closes.
+up all attempts. If shutdown interrupts backoff or an attempt fails after shutdown starts, RabbitMQ returns the
+unacknowledged message for redelivery when the channel closes.
 
-The `{queue}.dead-letter` queue is the article's write-off. It parks messages for an operator to inspect or replay.
+Operators can inspect or replay failed messages from the `{queue}.dead-letter` queue.
 RabbitMQ 4.4 quorum queues also dead-letter a message to this queue if repeated failures such as consumer crashes
 take its broker-side delivery count above the default limit of 20. Changing the arguments declared for these
 queues requires a new queue name or manual deletion of the old queue.
 
-Handlers must be idempotent because RabbitMQ can deliver a message more than once. Phase 1 slice T3 adds
-Barista's check for orders it has already stored. Compensation is still pending (backlog 6.3).
+Handlers must be idempotent because RabbitMQ can deliver a message more than once.
+Compensation is still pending (backlog 6.3).
 
 ### Web UI
 

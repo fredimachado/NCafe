@@ -104,8 +104,21 @@ internal class RabbitMqConsumerService(
                     await handler(scope.ServiceProvider, message);
                     break;
                 }
-                catch (Exception ex) when (MessageFailureClassifier.Classify(ex) == MessageFailure.Transient && attempt < maxAttempts)
+                catch (Exception ex)
                 {
+                    if (_stopping.IsCancellationRequested)
+                    {
+                        _logger.LogDebug(ex, "Leaving message {MessageId} unacknowledged during shutdown.", messageId);
+                        return;
+                    }
+
+                    if (attempt >= maxAttempts || MessageFailureClassifier.Classify(ex) == MessageFailure.Permanent)
+                    {
+                        _logger.LogError(ex, "Dead-lettering message {MessageId} after {Attempt} attempt(s).", messageId, attempt);
+                        await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
+                        return;
+                    }
+
                     var delay = _settings.Retry.DelayBefore(attempt + 1);
                     _logger.LogWarning(ex, "Attempt {Attempt} of {MaxAttempts} failed for message {MessageId}. Retrying in {Delay}.",
                         attempt, maxAttempts, messageId, delay);
@@ -119,12 +132,6 @@ internal class RabbitMqConsumerService(
                         _logger.LogDebug(exOnStop, "Leaving message {MessageId} unacknowledged during shutdown.", messageId);
                         return;
                     }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Dead-lettering message {MessageId} after {Attempt} attempt(s).", messageId, attempt);
-                    await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
-                    return;
                 }
             }
 
