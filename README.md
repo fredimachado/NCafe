@@ -334,19 +334,18 @@ Run the following command (repo's root folder):
 
 This starts EventStore, RabbitMQ and Redis. Redis has no password, so it listens on `127.0.0.1:6379` only.
 
-To start over with empty data, reset EventStore and Redis together (see [Projections](#projections)). Compose prefixes
-each volume name with the project name: the `-p` option or `COMPOSE_PROJECT_NAME` when set, otherwise the lowercased name
-of the folder that holds the compose file (a clone in `NCafe` gives `ncafe_`). The commands below read the project name
-from `docker compose config`, so they remove only this project's EventStore and Redis volumes and leave RabbitMQ's alone.
-If you started Compose with `-p`, pass the same option to every Compose command here.
+To start over with empty data, remove the containers together with this Compose project's volumes. This resets EventStore
+and Redis together, as they must be (see [Projections](#projections)), and also empties RabbitMQ's queues, which is fine
+for a local reset. Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
+to every Compose command here. The commands are the same in bash and PowerShell.
 
-    docker compose -f infrastructure-compose.yaml rm --stop --force eventstore redis
-    project=$(docker compose -f infrastructure-compose.yaml config | sed -n 's/^name: //p')
-    docker volume rm "${project}_eventstore-volume-data" "${project}_eventstore-volume-logs" "${project}_redis-volume-data"
+    docker compose -f infrastructure-compose.yaml down -v
+    docker compose -f infrastructure-compose.yaml up -d
 
-In PowerShell, set the project name with:
+To rebuild only the read side and keep EventStore's data, empty Redis (it holds only the read models) and restart the
+APIs. They then project every event again from the start.
 
-    $project = (docker compose -f infrastructure-compose.yaml config | Select-String '^name: (.+)').Matches[0].Groups[1].Value
+    docker compose -f infrastructure-compose.yaml exec redis redis-cli FLUSHALL
 
 The first start of Redis with the append-only file on a volume that only has the older snapshot (`dump.rdb`) starts with an
 empty read side. The projections then rebuild it from EventStore once, so nothing needs doing.
