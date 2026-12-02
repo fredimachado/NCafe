@@ -1,6 +1,7 @@
 using MediatR;
 using NCafe.Admin.Api.Projections;
 using NCafe.Admin.Domain.Commands;
+using NCafe.Admin.Domain.Messages;
 using NCafe.Admin.Domain.Queries;
 using NCafe.Admin.Domain.ReadModels;
 using NCafe.Infrastructure;
@@ -9,11 +10,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
+builder.AddRabbitMQClient("rabbitmq");
+
 // Add services to the container.
 builder.AddEventStore("eventstore");
 builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
                 .AddHostedService<ProductProjectionService>();
+
+builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore");
 
 builder.Services.AddMediatR<CreateProduct>();
 builder.Services.AddExceptionProblemDetails();
