@@ -2,7 +2,6 @@ $projectPaths = @(
     '.\src\Admin\NCafe.Admin.Api'
     '.\src\Barista\NCafe.Barista.Api'
     '.\src\Cashier\NCafe.Cashier.Api'
-    '.\src\UI\NCafe.Web'
 )
 
 Write-Host "Restoring packages for all projects..."

@@ -8,22 +8,25 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq")
     .WithDataVolume()
     .WithManagementPlugin();
 
-builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
+var adminApi = builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
     .WithReference(eventStore)
     .WaitFor(eventStore);
 
-var cashierProject = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj")
+var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj")
     .WithReference(eventStore)
     .WithReference(rabbitMq)
     .WaitFor(eventStore)
     .WaitFor(rabbitMq);
 
-builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
+var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
     .WithReference(eventStore)
     .WithReference(rabbitMq)
-    .WaitFor(cashierProject);
+    .WaitFor(cashierApi);
 
-builder.AddDotnetProject("web-ui", "../../UI/NCafe.Web/NCafe.Web.csproj")
+builder.AddViteApp("web-ui", "../../UI/NCafe.Web")
+    .WithReference(adminApi)
+    .WithReference(cashierApi)
+    .WithReference(baristaApi)
     .WithExternalHttpEndpoints();
 
 builder.Build().Run();
