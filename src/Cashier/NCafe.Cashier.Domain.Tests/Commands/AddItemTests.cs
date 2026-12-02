@@ -85,6 +85,29 @@ public class AddItemTests
     }
 
     [Fact]
+    public async Task GivenDeletedProduct_ShouldThrow()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var command = new AddItemToOrder(orderId, productId, 1, 0);
+
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
+            .Returns(Task.FromResult(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow)));
+
+        // A tombstone: the catalog keeps only the id of a deleted product.
+        A.CallTo(() => _productRepository.GetById(command.ProductId))
+            .Returns(new Product { Id = productId, IsDeleted = true });
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
+
+        // Assert
+        exception.ShouldBeOfType<ProductNotFoundException>();
+        A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task GivenNotNewOrder_ShouldThrow()
     {
         // Arrange
