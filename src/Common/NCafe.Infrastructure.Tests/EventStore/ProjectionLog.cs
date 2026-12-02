@@ -82,13 +82,18 @@ internal sealed class ProjectionLog : ILogger<EventStoreProjectionService<Widget
 
     public bool IsEnabled(LogLevel logLevel) => true;
 
+    // Runs on the projection's own thread for every entry, after waiters complete, so a test can hold the projection
+    // at a point it logs. Set it only while the projection is held, so it never changes mid-entry.
+    public Action<Entry>? OnEntry { get; set; }
+
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
         var values = state as IEnumerable<KeyValuePair<string, object?>> ?? [];
+        Entry entry;
         lock (_gate)
         {
-            var entry = new Entry(_entries.Count, logLevel, exception, values.ToDictionary(),
+            entry = new Entry(_entries.Count, logLevel, exception, values.ToDictionary(),
                 formatter(state, exception), TimeProvider.System.GetTimestamp());
             _entries.Add(entry);
             foreach (var waiter in _waiters.ToList())
@@ -100,6 +105,8 @@ internal sealed class ProjectionLog : ILogger<EventStoreProjectionService<Widget
                 }
             }
         }
+
+        OnEntry?.Invoke(entry);
     }
 
     internal sealed record Entry(int Index, LogLevel Level, Exception? Exception, Dictionary<string, object?> State,

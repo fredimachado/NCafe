@@ -100,9 +100,13 @@ internal sealed class EventStoreProjectionService<T>(
             eventType, position, streamName);
         if (known >= position)
         {
+            // Only an adopted checkpoint (another instance's progress) is ahead of a delivered event. The store may have
+            // moved since it was adopted, so skip only what the stored checkpoint still includes.
+            var stored = await _store.GetCheckpoint();
+            var current = stored == known ? known : ReadSideMoved(streamName, stored, known, position);
             _logger.LogDebug("Skipping {EventType} at position {Position}: checkpoint {Checkpoint} already includes it.",
-                eventType, position, known);
-            return known;
+                eventType, position, current);
+            return current;
         }
 
         if (!_handlersMap.TryGetValue(eventType, out var handler))

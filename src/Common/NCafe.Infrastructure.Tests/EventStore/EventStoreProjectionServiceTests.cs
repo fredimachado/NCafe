@@ -328,6 +328,78 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
     }
 
     [Fact]
+    public async Task ReadSideDeletedAfterAdoptingAnotherInstancesCheckpoint_IsRebuilt()
+    {
+        var widget = Created();
+        var increment = Incremented(widget.Id);
+        var later = Created();
+        var sentinel = Created();
+        var gates = new Gates();
+        var releaseA = gates.Create();
+        var bRead = gates.Create();
+        var releaseB = gates.Create();
+        var bAdopted = gates.Create();
+        var releaseAdopted = gates.Create();
+        var bCalls = 0;
+
+        await using var a = await StartProjection(_keyPrefix, onIncrement: incremented =>
+        {
+            if (incremented.IncrementId == increment.IncrementId)
+            {
+                gates.Wait(releaseA);
+            }
+        });
+        await Append(widget, increment, later, sentinel);
+        await using var b = await StartProjection(_keyPrefix, onIncrement: incremented =>
+        {
+            if (incremented.IncrementId == increment.IncrementId && Interlocked.Increment(ref bCalls) == 1)
+            {
+                bRead.TrySetResult();
+                gates.Wait(releaseB);
+            }
+        });
+
+        try
+        {
+            await bRead.Task.WaitAsync(Timeout);
+            var incrementPosition = b.Log.ReceivedFrom(0).Last().Position;
+            // B's commit of the increment finds A's checkpoint ahead and adopts it. Hold B at its next delivery.
+            b.Log.OnEntry = entry =>
+            {
+                if (entry.Template.StartsWith("Received ", StringComparison.Ordinal) && entry.Position > incrementPosition &&
+                    bAdopted.TrySetResult())
+                {
+                    gates.Wait(releaseAdopted);
+                }
+            };
+            releaseA.TrySetResult();
+            var aCommitted = await a.Log.Committed(sentinel.Id);
+            await a.StopAsync();
+            releaseB.TrySetResult();
+            await bAdopted.Task.WaitAsync(Timeout);
+            await using (var connection = await redis.ConnectAsync())
+            {
+                await connection.GetDatabase().KeyDeleteAsync(ReadModelKeys.For<Widget>(_keyPrefix));
+            }
+
+            releaseAdopted.TrySetResult();
+            var rebuilt = await b.Log.Committed(sentinel.Id);
+            await b.StopAsync();
+
+            rebuilt.Position.ShouldBe(aCommitted.Position);
+            (await b.Repository.GetById(widget.Id)).ShouldNotBeNull().Count.ShouldBe(1);
+            (await b.Repository.GetById(later.Id)).ShouldNotBeNull();
+            (await b.Store.GetCheckpoint()).ShouldBe(rebuilt.Position);
+            b.Log.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && IsReadSideChanged(entry));
+            gates.TimedOut.ShouldBe(0);
+        }
+        finally
+        {
+            gates.ReleaseAll();
+        }
+    }
+
+    [Fact]
     public async Task UpdateReadsOnlyAtTheKnownCheckpoint()
     {
         var widget = Created();
