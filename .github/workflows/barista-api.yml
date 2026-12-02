@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Barista/**'
+      - 'contracts/**'
       - '.github/workflows/barista-api.yml'
       - 'Directory.*.props'
   workflow_dispatch:

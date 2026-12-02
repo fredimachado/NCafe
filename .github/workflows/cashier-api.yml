@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Cashier/**'
+      - 'contracts/**'
       - '.github/workflows/cashier-api.yml'
       - 'Directory.*.props'
   workflow_dispatch:
