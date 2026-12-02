@@ -41,7 +41,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Cashier should be able to remove products from the order
 - [x] Admin should be able to delete products
 - [ ] Cashier should be able to cancel order
-- [ ] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
+- [x] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
 - [x] Use a database for the read models (projections)
 - [ ] Move projection services to their own microservice so reads and writes are separate
 - [ ] Admin should be able to edit products
@@ -82,7 +82,7 @@ All common interfaces and abstractions are here. For example:
 - **AggregateRoot**: Abstract base class for our domain entities
 - **IEvent and Event**: Base for events that represent domain entity state changes
 - **IRepository**: Contract used to fetch and save domain entities
-- **IBusPublisher**: Contract used for publishing integration events
+- **IOutboxMessageMapper**: Contract that tells the outbox relay which stored events become integration messages
 - **MessageBus Events**: Integration events used to communicate between microservices
 - **IProjectionService**: Contract used for building projections based on domain entity events
 - **Read Model**: Contract used to fetch and save read models (projections)
@@ -314,6 +314,9 @@ re-build the current state of the entity based on the events.
 
 The Save method in the repository sends pending events to EventStore, for example, the `OrderPrepared` event
 after `CompletePreparation` is called (see the Barista.Domain project).
+
+Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
+stored events, so placing an order succeeds even while the broker is down.
 
 ### Query
 

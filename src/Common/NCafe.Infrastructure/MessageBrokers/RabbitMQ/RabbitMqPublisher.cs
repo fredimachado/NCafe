@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 
-internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettings> options, ILogger<RabbitMqPublisher> logger) : IBusPublisher
+internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettings> options, ILogger<RabbitMqPublisher> logger)
 {
     private readonly IConnection _connection = connection;
     private readonly RabbitMqSettings _settings = options.Value;
@@ -47,10 +47,6 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
             throw new TimeoutException($"Message {identity.MessageId} was not confirmed within {timeout}.", ex);
         }
     }
-
-    // Temporary until IBusPublisher is deleted: today's behaviour (random ids).
-    Task IBusPublisher.Publish<T>(T message)
-        => Publish(message, new MessageIdentity(Guid.NewGuid(), Guid.NewGuid()), TimeSpan.FromSeconds(10), CancellationToken.None);
 
     private async Task PublishOnNewChannel(IBusMessage message, MessageIdentity identity, CancellationToken cancellationToken)
     {

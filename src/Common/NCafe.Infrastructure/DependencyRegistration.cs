@@ -136,7 +136,6 @@ public static class DependencyRegistration
                 .Bind(configuration.GetSection(RabbitMqSettings.SectionName));
 
         services.AddSingleton<RabbitMqPublisher>();
-        services.AddSingleton<IBusPublisher>(sp => sp.GetRequiredService<RabbitMqPublisher>());
 
         return services;
     }
