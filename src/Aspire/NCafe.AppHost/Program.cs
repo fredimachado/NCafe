@@ -23,10 +23,18 @@ var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Ba
     .WithReference(rabbitMq)
     .WaitFor(cashierApi);
 
-builder.AddViteApp("web-ui", "../../UI/NCafe.Web")
+// These API resource names match the service-discovery destinations in the gateway configuration.
+var gateway = builder.AddDotnetProject("gateway", "../../Gateway/NCafe.Gateway/NCafe.Gateway.csproj",
+        options => options.LaunchProfileName = "aspire")
     .WithReference(adminApi)
     .WithReference(cashierApi)
     .WithReference(baristaApi)
     .WithExternalHttpEndpoints();
+
+var webUi = builder.AddViteApp("web-ui", "../../UI/NCafe.Web")
+    .WithReference(gateway)
+    .WithExternalHttpEndpoints();
+
+gateway.WithEnvironment("Cors__AllowedOrigins__0", webUi.GetEndpoint("http"));
 
 builder.Build().Run();

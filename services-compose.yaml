@@ -43,6 +43,23 @@ services:
     networks:
       - ncafe
 
+  gateway:
+    build:
+      context: src/Gateway/NCafe.Gateway/
+    container_name: ncafe-gateway
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      services__admin-api__http__0: http://admin:8080
+      services__cashier-api__http__0: http://cashier:8080
+      services__barista-api__http__0: http://barista:8080
+      Cors__AllowedOrigins__0: http://localhost:5000
+      Cors__AllowedOrigins__1: http://localhost:5173
+    ports:
+      - 5050:8080
+    networks:
+      - ncafe
+
 networks:
   ncafe:
     name: ncafe

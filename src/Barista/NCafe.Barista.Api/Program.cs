@@ -30,18 +30,6 @@ builder.Services.AddExceptionProblemDetails();
 builder.Services.AddEndpointsApiExplorer()
                 .AddSwaggerGen();
 
-var corsPolicyName = "AllowAll";
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy(corsPolicyName,
-        builder =>
-        {
-            builder.AllowAnyOrigin()
-                   .AllowAnyMethod()
-                   .AllowAnyHeader();
-        });
-});
-
 builder.Services.AddSignalR();
 builder.Services.AddResponseCompression(opts =>
 {
@@ -65,8 +53,6 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-
-app.UseCors(corsPolicyName);
 
 app.MapGet("/orders", async (IMediator mediator) =>
 {
