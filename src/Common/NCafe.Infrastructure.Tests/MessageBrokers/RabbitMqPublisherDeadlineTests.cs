@@ -48,6 +48,24 @@ public sealed class RabbitMqPublisherDeadlineTests
             .WaitAsync(Guard);
     }
 
+    [Fact]
+    public async Task Publish_AttemptCompletesImmediately_Succeeds()
+    {
+        // Every broker call returns a completed task, so the attempt ends before Publish awaits it and the
+        // cleanup continuation races the await. Many concurrent publishes make that race certain to be run.
+        var connection = A.Fake<IConnection>();
+        var channel = A.Fake<IChannel>();
+        A.CallTo(() => connection.CreateChannelAsync(A<CreateChannelOptions?>._, A<CancellationToken>._))
+            .Returns(Task.FromResult(channel));
+        var publisher = new RabbitMqPublisher(connection, Options.Create(new RabbitMqSettings { ExchangeName = "test" }),
+            NullLogger<RabbitMqPublisher>.Instance);
+
+        var publishes = Enumerable.Range(0, 20_000)
+            .Select(_ => Task.Run(() => publisher.Publish(new TestMessage(), NewIdentity(), TimeSpan.FromSeconds(30), CancellationToken.None)));
+
+        await Task.WhenAll(publishes).WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
     private static MessageIdentity NewIdentity() => new(Guid.NewGuid(), Guid.NewGuid());
 
     private sealed record TestMessage : IBusMessage;

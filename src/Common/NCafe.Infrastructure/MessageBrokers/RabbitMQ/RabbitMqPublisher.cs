@@ -24,7 +24,10 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
         // always reported as a TimeoutException, whichever of them notices it first.
         var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
-        var attempt = PublishOnNewChannel(message, identity, deadline.Token);
+        // Read once, before the attempt starts: a fast attempt can end, and its continuation dispose the source,
+        // before the wait below runs, and reading Token from a disposed source throws.
+        var deadlineToken = deadline.Token;
+        var attempt = PublishOnNewChannel(message, identity, deadlineToken);
         // Dispose the source only when the attempt has ended; an abandoned attempt still holds its token.
         _ = attempt.ContinueWith(task =>
         {
@@ -40,7 +43,7 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
             // RabbitMQ.Client ignores the token in CreateChannelAsync and channel disposal (up to its 20 s continuation
             // timeout), so the wait, not the token, bounds the attempt. An abandoned attempt may still publish later;
             // the same MessageId makes that a harmless duplicate.
-            await attempt.WaitAsync(deadline.Token);
+            await attempt.WaitAsync(deadlineToken);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
