@@ -1,4 +1,5 @@
 ﻿using Ardalis.GuardClauses;
+using NCafe.Cashier.Domain.Exceptions;
 
 namespace NCafe.Cashier.Domain.ValueObjects;
 
@@ -8,7 +9,7 @@ public record OrderItem
     {
         ProductId = Guard.Against.Default(productId);
         Name = Guard.Against.NullOrWhiteSpace(name);
-        Quantity = Guard.Against.NegativeOrZero(quantity);
+        Quantity = Guard.Against.NegativeOrZero(quantity, exceptionCreator: () => new InvalidOrderItemQuantityException(quantity));
         Price = Guard.Against.NegativeOrZero(price);
     }
 

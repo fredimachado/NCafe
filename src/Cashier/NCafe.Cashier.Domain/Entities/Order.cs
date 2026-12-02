@@ -26,7 +26,7 @@ internal sealed class Order : AggregateRoot
     public Order(Guid id, string createdBy, DateTimeOffset createdAt)
     {
         Guard.Against.Default(id);
-        Guard.Against.NullOrEmpty(createdBy);
+        Guard.Against.NullOrEmpty(createdBy, exceptionCreator: () => new InvalidOrderCreatorException());
         Guard.Against.Default(createdAt);
 
         RaiseEvent(new OrderCreated(id, createdBy, createdAt));
@@ -76,7 +76,7 @@ internal sealed class Order : AggregateRoot
 
     public void PlaceOrder(Customer customer, DateTimeOffset placedAt)
     {
-        Guard.Against.Null(customer);
+        Guard.Against.Null(customer, exceptionCreator: () => new InvalidCustomerNameException());
 
         if (Status != OrderStatus.New)
         {

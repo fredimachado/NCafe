@@ -1,4 +1,5 @@
 using FakeItEasy;
+using Microsoft.AspNetCore.Mvc;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.ReadModels;
 using Shouldly;
@@ -32,5 +33,32 @@ public class AddItemToOrderTests(CashierWebApplicationFactory<Program> factory) 
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+    }
+
+    [Fact]
+    public async Task AddItemToOrder_ZeroQuantity_ReturnsBadRequestProblem()
+    {
+        var orderId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId))
+            .Returns(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow));
+        A.CallTo(() => _factory.FakeProductRepository.GetById(productId))
+            .Returns(new Product { Name = "Latte", Price = 5 });
+
+        var response = await _client.PostAsJsonAsync(
+            "/orders/add-item",
+            new { OrderId = orderId, ProductId = productId, Quantity = 0 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await ReadProblem(response);
+        problem.Detail.ShouldBe("The quantity '0' must be greater than zero.");
+    }
+
+    private static async Task<ProblemDetails> ReadProblem(HttpResponseMessage response)
+    {
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull();
+        return problem;
     }
 }

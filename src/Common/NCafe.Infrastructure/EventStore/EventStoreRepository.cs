@@ -17,13 +17,19 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
 
         var streamName = ToStreamName(id, typeof(TAggregate));
 
-        var aggregate = (TAggregate)Activator.CreateInstance(typeof(TAggregate), nonPublic: true);
-
         var result = _eventStoreClient.ReadStreamAsync(
             Direction.Forwards,
             streamName,
             StreamPosition.Start);
 
+        // Enumerating a missing stream throws StreamNotFoundException.
+        if (await result.ReadState == ReadState.StreamNotFound)
+        {
+            _logger.LogInformation("Aggregate {AggregateType} with ID {AggregateId} does not exist", typeof(TAggregate).Name, id);
+            return null;
+        }
+
+        var aggregate = (TAggregate)Activator.CreateInstance(typeof(TAggregate), nonPublic: true);
         var events = await result.ToListAsync();
         _logger.LogTrace("Applying {EventCount} events for aggregate {AggregateType} with ID {AggregateId}",
             events.Count, typeof(TAggregate).Name, id);

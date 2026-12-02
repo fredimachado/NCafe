@@ -4,6 +4,7 @@
     <Project Path="src/Admin/NCafe.Admin.Domain/NCafe.Admin.Domain.csproj" />
   </Folder>
   <Folder Name="/Admin/tests/">
+    <Project Path="src/Admin/NCafe.Admin.Api.Tests/NCafe.Admin.Api.Tests.csproj" />
     <Project Path="src/Admin/NCafe.Admin.Domain.Tests/NCafe.Admin.Domain.Tests.csproj" />
   </Folder>
   <Folder Name="/Aspire/">

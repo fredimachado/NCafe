@@ -142,6 +142,24 @@ test('removing a line asks first and restores the whole line when the server ref
   expect(within(latteLine()).getByText('3')).toBeInTheDocument()
 })
 
+test("shows the server's reason when placing the order is refused", async () => {
+  const detail = 'The customer name must have at least 2 characters.'
+  const api = stubApi({
+    'POST /orders/place': () => Response.json({ title: 'Bad Request', status: 400, detail }, {
+      status: 400,
+      headers: { 'Content-Type': 'application/problem+json' },
+    }),
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  await user.keyboard('A{Enter}')
+
+  expect(await screen.findByText('Couldn’t place the order')).toBeInTheDocument()
+  expect(await screen.findByText(detail)).toBeInTheDocument()
+})
+
 test('shows an empty state linking to Admin when there are no products', async () => {
   stubApi({ 'GET /products': () => new Response('[]') })
   renderPage()

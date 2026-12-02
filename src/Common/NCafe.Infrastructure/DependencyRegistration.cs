@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -9,6 +10,7 @@ using NCafe.Core.ReadModels;
 using NCafe.Core.Repositories;
 using NCafe.Infrastructure.Behaviors;
 using NCafe.Infrastructure.EventStore;
+using NCafe.Infrastructure.Http;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using NCafe.Infrastructure.ReadModels;
 using RabbitMQ.Client;
@@ -25,6 +27,16 @@ public static class DependencyRegistration
             config.AddOpenBehavior(typeof(RequestHandlerLoggingBehavior<,>));
         });
 
+        return services;
+    }
+
+    public static IServiceCollection AddExceptionProblemDetails(this IServiceCollection services)
+    {
+        services.AddProblemDetails()
+                .AddExceptionHandler<ProblemDetailsExceptionHandler>();
+
+        // Route and body binding failures must reach the handler outside Development too.
+        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         return services;
     }
 

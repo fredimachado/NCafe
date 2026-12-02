@@ -86,13 +86,13 @@ export function BaristaPage() {
       queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) => removeOrder(list, order.id))
       toast.success(`${order.customerName}'s order is ready`)
     },
-    onError: (_error, order, snapshot) => {
+    onError: (error, order, snapshot) => {
       if (snapshot) {
         queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) =>
           list.some(({ id }) => id === snapshot.id) ? list : upsertOrder(list, snapshot),
         )
       }
-      toast.error(`Could not complete ${order.customerName}'s order`)
+      toast.error(`Could not complete ${order.customerName}'s order`, { description: error.message })
     },
   })
   const pendingOrderIds = useMutationState({

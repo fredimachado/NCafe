@@ -1,3 +1,15 @@
+import { z } from 'zod'
+
+const problemText = z.string().optional().catch(undefined)
+const problemSchema = z.object({ title: problemText, detail: problemText })
+
+async function problemMessage(response: Response): Promise<string | undefined> {
+  if (!response.headers.get('content-type')?.includes('json')) return undefined
+
+  const problem = problemSchema.safeParse(await response.json().catch(() => undefined))
+  return problem.success ? problem.data.detail ?? problem.data.title : undefined
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -25,7 +37,10 @@ export async function apiFetch<T>(
     }),
   })
 
-  if (!response.ok) throw new ApiError(response.status, `${method} ${endpoint} failed (${response.status})`)
+  if (!response.ok) {
+    const message = await problemMessage(response) ?? `${method} ${endpoint} failed (${response.status})`
+    throw new ApiError(response.status, message)
+  }
   if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T
 
   const text = await response.text()
