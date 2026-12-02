@@ -369,10 +369,13 @@ subscribes again from the stored checkpoint (from the start if the key is gone) 
 event, an idle projection does not notice and the API serves the older read side. To rebuild a read side on purpose, delete
 its key (ex.: `DEL admin:product`) and create or change something of that type.
 
-**Reset EventStore and Redis together.** The checkpoints are positions in EventStore's streams. If you delete EventStore's data
-but keep Redis, the projections skip new events up to their old positions. Delete both volumes together (see
-[Run with docker](#run-with-docker); under Aspire they are `ncafe.apphost-<hash>-eventstore-data` and
-`ncafe.apphost-<hash>-redis-data`).
+**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's streams: if you delete
+KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores are linked in two
+more ways: the outbox relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's
+queue holds messages for orders that live in KurrentDB. So never reset one or two of them. With Docker Compose, use the
+[full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
+`ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
+Rebuilding only the read side (above, `DEL <key>`) is safe, because it keeps the source events.
 
 Glossary:
 
@@ -407,12 +410,11 @@ In order to run the solution, you need the following:
 
 ### Starting the infrastructure containers
 
-If you're upgrading an existing Compose setup from RabbitMQ 3.9, reset the RabbitMQ volumes once. RabbitMQ 4.x cannot use the 3.9 data directory. This discards queued messages and broker definitions and preserves EventStore's stored orders.
+The infrastructure Compose file runs KurrentDB 26.1.1 (the event store), RabbitMQ 4.4 and Redis.
 
-The commands below assume the Compose project is named `ncafe`. Replace the `ncafe_` volume prefix with your project's prefix if it differs. If you started Compose with `-p`, pass the same option to the Compose command.
-
-    docker compose -f infrastructure-compose.yaml rm --stop --force rabbitmq
-    docker volume rm ncafe_rabbitmq-volume-etc ncafe_rabbitmq-volume-data ncafe_rabbitmq-volume-logs
+If you're upgrading an existing Compose setup from RabbitMQ 3.9 or EventStoreDB 20.10, do the [full reset](#full-reset)
+below once. Reset all three stores, never one: they hold linked state (see [Projections](#projections)). The full reset
+discards stored products and orders.
 
 Run the following command (repo's root folder):
 
@@ -420,9 +422,12 @@ Run the following command (repo's root folder):
 
 This starts EventStore, RabbitMQ and Redis. Redis has no password, so it listens on `127.0.0.1:6379` only.
 
-To start over with empty data, remove the containers together with this Compose project's volumes. This resets EventStore
-and Redis together, as they must be (see [Projections](#projections)), and also empties RabbitMQ's queues, which is fine
-for a local reset. Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
+<a id="full-reset"></a>To start over with empty data, remove the containers together with this Compose project's volumes. This resets
+KurrentDB, RabbitMQ and Redis together, as they must be: Redis's checkpoints are positions in KurrentDB, the outbox
+relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's queue holds messages for
+orders that live in KurrentDB. A partial reset either loses orders (RabbitMQ alone: orders the relay already published but
+Barista never received) or creates orders without a Cashier history (KurrentDB and Redis alone: Barista still receives the
+queued messages). Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
 to every Compose command here. The commands are the same in bash and PowerShell.
 
     docker compose -f infrastructure-compose.yaml down -v
@@ -490,7 +495,7 @@ Or, you can use Swagger for example:
 
 ### EventStore
 
-You can check all the events in EventStore by going to the `Stream Browser`
+You can check all the events in KurrentDB by going to the `Stream Browser`
 in [http://localhost:2113/](http://localhost:2113/).
 
 ![EventStore Screenshot](images/eventstore.png?raw=true)
