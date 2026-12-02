@@ -8,7 +8,6 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq")
     .WithDataVolume()
     .WithManagementPlugin();
 
-#pragma warning disable ASPIREDOTNETPROJECT001
 builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
     .WithReference(eventStore)
     .WaitFor(eventStore);
@@ -26,6 +25,5 @@ builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.B
 
 builder.AddDotnetProject("web-ui", "../../UI/NCafe.Web/NCafe.Web.csproj")
     .WithExternalHttpEndpoints();
-#pragma warning restore ASPIREDOTNETPROJECT001
 
 builder.Build().Run();
