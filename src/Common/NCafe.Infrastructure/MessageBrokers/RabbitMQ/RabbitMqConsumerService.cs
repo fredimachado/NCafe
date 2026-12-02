@@ -7,8 +7,6 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Reflection;
-using System.Text.Json;
 
 namespace NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 internal class RabbitMqConsumerService(
@@ -39,8 +37,8 @@ internal class RabbitMqConsumerService(
 
     private async Task Subscribe(Type type, Func<IServiceProvider, object, Task> handler, CancellationToken cancellationToken)
     {
-        var exchange = GeAttribute(type)?.ExchangeName ?? ExchangeNameProvider.Get(_settings.ExchangeName);
-        var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(type.Name);
+        var exchange = RabbitMqWireFormat.SubscribeExchange(type, _settings.ExchangeName);
+        var routingKey = RabbitMqWireFormat.RoutingKey(type);
         var queue = $"{_settings.QueuePrefix}.{exchange}.{routingKey}";
         var deadLetterQueue = $"{queue}.dead-letter";
 
@@ -92,8 +90,7 @@ internal class RabbitMqConsumerService(
             object message;
             try
             {
-                message = JsonSerializer.Deserialize(args.Body.Span, type)
-                    ?? throw new JsonException($"Message body for {type.Name} is null.");
+                message = RabbitMqWireFormat.Deserialize(args.Body.Span, type);
             }
             catch (Exception ex)
             {
@@ -174,9 +171,6 @@ internal class RabbitMqConsumerService(
         {
         }
     }
-
-    private static MessageAttribute GeAttribute(MemberInfo type)
-        => type.GetCustomAttribute<MessageAttribute>();
 
     private static Dictionary<string, object> MainQueueArguments(string deadLetterQueue) => new()
     {

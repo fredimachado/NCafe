@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using NCafe.Core.MessageBus;
 using RabbitMQ.Client;
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 
@@ -53,10 +52,9 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
 
     private async Task PublishOnNewChannel(IBusMessage message, MessageIdentity identity, CancellationToken cancellationToken)
     {
-        // The runtime type, not the static one: serializing through IBusMessage gives "{}".
         var messageType = message.GetType();
-        var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(messageType.Name);
-        var exchange = ExchangeNameProvider.Get(_settings.ExchangeName);
+        var routingKey = RabbitMqWireFormat.RoutingKey(messageType);
+        var exchange = RabbitMqWireFormat.PublishExchange(_settings.ExchangeName);
 
         await using var channel = await _connection.CreateChannelAsync(
             new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true),
@@ -65,7 +63,7 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
 
         RabbitMqHelper.AddMessagingTags(Activity.Current, message, ExchangeType.Topic, exchange, routingKey);
 
-        var body = JsonSerializer.SerializeToUtf8Bytes(message, messageType);
+        var body = RabbitMqWireFormat.Serialize(message);
 
         var basicProperties = new BasicProperties
         {

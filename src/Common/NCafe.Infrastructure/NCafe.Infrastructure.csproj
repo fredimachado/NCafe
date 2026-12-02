@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+    <InternalsVisibleTo Include="NCafe.Cashier.Api.Tests" />
+    <InternalsVisibleTo Include="NCafe.Barista.Api.Tests" />
   </ItemGroup>
 
 </Project>
