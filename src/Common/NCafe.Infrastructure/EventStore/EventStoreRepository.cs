@@ -11,7 +11,7 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
     private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
     private readonly ILogger _logger = logger;
 
-    public async Task<TAggregate> GetById<TAggregate>(Guid id) where TAggregate : AggregateRoot
+    private async Task<TAggregate> Load<TAggregate>(Guid id) where TAggregate : AggregateRoot
     {
         _logger.LogInformation("Loading aggregate {AggregateType} with ID {AggregateId}", typeof(TAggregate).Name, id);
 
@@ -47,7 +47,22 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
         return aggregate;
     }
 
-    public async Task Save(AggregateRoot aggregate)
+    // Compared at load, so a stale screen is rejected before any domain rule runs. Save's append-time check rejects a
+    // write that raced in between.
+    public async Task<TAggregate> GetById<TAggregate>(Guid id, long expectedVersion) where TAggregate : AggregateRoot
+    {
+        var aggregate = await Load<TAggregate>(id);
+        if (aggregate is not null && aggregate.Version != expectedVersion)
+        {
+            _logger.LogInformation("Aggregate {AggregateType} with ID {AggregateId} is at version {Version}, not {ExpectedVersion}",
+                typeof(TAggregate).Name, id, aggregate.Version, expectedVersion);
+            throw new AggregateConflictException(typeof(TAggregate), id);
+        }
+
+        return aggregate;
+    }
+
+    public async Task<long> Save(AggregateRoot aggregate)
     {
         _logger.LogInformation("Saving aggregate {AggregateType} with ID {AggregateId}", aggregate.GetType().Name, aggregate.Id);
 
@@ -74,10 +89,12 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
             throw new AggregateConflictException(aggregate.GetType(), aggregate.Id, ex);
         }
 
+        var version = result.NextExpectedStreamState.ToInt64();
         _logger.LogInformation("Saved aggregate {AggregateType} with ID {AggregateId}. Version: {Version}",
-            aggregate.GetType().Name, aggregate.Id, result.NextExpectedStreamState.ToInt64());
+            aggregate.GetType().Name, aggregate.Id, version);
 
         aggregate.ClearPendingEvents();
+        return version;
     }
 
     private static string ToStreamName(Guid id, Type type)

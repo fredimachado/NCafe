@@ -22,10 +22,10 @@ public class DeleteProductTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        A.CallTo(() => _repository.GetById<Product>(id)).Returns((Product)null);
+        A.CallTo(() => _repository.GetById<Product>(id, 0)).Returns((Product)null);
 
         // Act
-        var exception = await Record.ExceptionAsync(() => _sut.Handle(new DeleteProduct(id), CancellationToken.None));
+        var exception = await Record.ExceptionAsync(() => _sut.Handle(new DeleteProduct(id, 0), CancellationToken.None));
 
         // Assert
         exception.ShouldBeOfType<ProductNotFound>();
@@ -37,13 +37,28 @@ public class DeleteProductTests
         // Arrange
         var id = Guid.NewGuid();
         var product = new Product(id, "Latte", 3);
-        A.CallTo(() => _repository.GetById<Product>(id)).Returns(product);
+        A.CallTo(() => _repository.GetById<Product>(id, 0)).Returns(product);
 
         // Act
-        await _sut.Handle(new DeleteProduct(id), CancellationToken.None);
+        await _sut.Handle(new DeleteProduct(id, 0), CancellationToken.None);
 
         // Assert
         A.CallTo(() => _repository.Save(A<Product>.That.Matches(p => p.Id == id && p.IsDeleted == true)))
             .MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task Delete_LoadsAtTheCommandVersion()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        A.CallTo(() => _repository.GetById<Product>(id, 4)).Returns(new Product(id, "Latte", 3));
+
+        // Act
+        await _sut.Handle(new DeleteProduct(id, 4), CancellationToken.None);
+
+        // Assert
+        A.CallTo(() => _repository.GetById<Product>(id, 4)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _repository.Save(A<Product>.That.Matches(p => p.Id == id && p.IsDeleted))).MustHaveHappenedOnceExactly();
     }
 }

@@ -143,6 +143,12 @@ internal sealed class EventStoreProjectionService<T>(
                 throw new UnreachableException();
         }
 
+        // Event is the event in the aggregate's own stream; OriginalEventNumber is the link's position in the category.
+        if (model is AggregateReadModel aggregateModel)
+        {
+            aggregateModel.Version = resolvedEvent.Event.EventNumber.ToInt64();
+        }
+
         // Redis errors and timeouts throw to Run, which resolves them by resubscribing from the stored checkpoint.
         switch (await _store.TryCommit(model, position, known))
         {

@@ -27,12 +27,13 @@ public class PlaceOrderTests
         var orderItem = new OrderItem(productId, "Cappuccino", 1, 3.99m);
         var customer = "John Doe";
         var command = new PlaceOrder(orderId, [orderItem], customer);
+        A.CallTo(() => _repository.Save(A<BaristaOrder>._)).Returns(7L);
 
         // Act
         var result = await _sut.Handle(command, CancellationToken.None);
 
         // Assert
-        result.ShouldBe(PlaceOrderResult.Placed);
+        result.ShouldBe(new PlaceOrderResult.Placed(7));
         A.CallTo(() => _repository.Save(A<BaristaOrder>.That.Matches(o => o.Id == orderId && o.Customer == customer)))
             .MustHaveHappenedOnceExactly();
     }
@@ -46,7 +47,7 @@ public class PlaceOrderTests
 
         var result = await _sut.Handle(command, CancellationToken.None);
 
-        result.ShouldBe(PlaceOrderResult.AlreadyPlaced);
+        result.ShouldBeOfType<PlaceOrderResult.AlreadyPlaced>();
     }
 
     [Fact]

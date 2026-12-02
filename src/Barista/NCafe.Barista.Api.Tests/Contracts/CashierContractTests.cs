@@ -33,7 +33,7 @@ public sealed class CashierContractTests(ITestOutputHelper output)
                 [new OrderItem(Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301"), "Latte", 2, 3.5m)], "Ada");
             var exampleBody = JsonSerializer.Deserialize<JsonElement>(RabbitMqWireFormat.Serialize(example));
             var mediator = A.Fake<IMediator>();
-            A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(PlaceOrderResult.Placed);
+            A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Placed(0));
             var hub = A.Fake<IHubContext<OrderHub>>();
             A.CallTo(() => hub.Clients.All).Returns(A.Fake<IClientProxy>());
             var subscriber = new OrderPlacedSubscriber(mediator, hub);

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -38,13 +39,16 @@ const ana = {
   customerName: 'Ana',
   items: [{ name: 'Latte', quantity: 2 }],
   orderPlacedAt: '2026-12-02T00:00:00Z',
+  version: 4,
 }
 const ben: HubOrder = {
   id: 'ben-order',
   customer: 'Ben',
   orderItems: [{ name: 'Mocha', quantity: 1 }],
   orderPlacedAt: '2026-12-02T00:01:00Z',
+  version: 0,
 }
+const cleo = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z', version: 1 }
 const baristaBaseAddress = 'http://c'
 
 function renderBarista() {
@@ -75,6 +79,8 @@ function deferResponse(makeResponse: () => Response) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // Sonner replays active toasts to the next test's Toaster.
+  toast.dismiss()
   hub.on.mockClear()
   hub.onreconnected.mockClear()
   hub.start.mockClear()
@@ -104,7 +110,7 @@ test('shows live orders without fetching again and completes a ticket', async ()
   await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(
     `${baristaBaseAddress}/orders/prepared`,
-    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order"}' }),
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":4}' }),
   ))
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
@@ -129,6 +135,39 @@ test('restores a failed completion and keeps orders that arrived while it was pe
 
   expect(await screen.findByRole('article', { name: 'Ana' })).toBeInTheDocument()
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('a version conflict reloads the orders, says so, and does not retry', async () => {
+  // Cleo is only in the reload after the POST, so seeing her proves the orders were reloaded. The reload is held
+  // so the test can see that the stale ticket does not come back while it is pending.
+  const reload = deferResponse(() => Response.json([cleo]))
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return posted() ? reload.respond() : Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) {
+      return Response.json(
+        { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "BaristaOrder 'ana-order' was changed by someone else." },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+  reload.release()
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+  const urls = fetch.mock.calls.map(([url]) => url)
+  expect(urls.filter((url) => url === `${baristaBaseAddress}/orders/prepared`)).toHaveLength(1)
+  expect(urls.lastIndexOf(`${baristaBaseAddress}/orders`))
+    .toBeGreaterThan(urls.indexOf(`${baristaBaseAddress}/orders/prepared`))
 })
 
 test("shows the server's reason when completing an order fails", async () => {
@@ -172,6 +211,7 @@ test('keeps a completed ticket out of an older reconnect response', async () => 
     customerName: ben.customer,
     items: ben.orderItems,
     orderPlacedAt: ben.orderPlacedAt,
+    version: ben.version,
   }]))
   let isReconnecting = false
   const getOrders = vi.fn(() => isReconnecting ? reconnectOrders.respond() : Response.json([ana]))

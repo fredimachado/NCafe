@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { ApiError, apiFetch } from './api'
+import { ApiError, apiFetch, isVersionConflict, versionConflictType } from './api'
 
 const baseAddress = 'http://localhost:5010'
 
@@ -56,4 +56,43 @@ test('posts a JSON body when the caller supplies a body', async () => {
     body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json' },
   }))
+})
+
+function problemResponse(status: number, problem: object) {
+  return Response.json({ status, ...problem }, { status, headers: { 'Content-Type': 'application/problem+json' } })
+}
+
+async function failure(response: Response) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+  return apiFetch(baseAddress, '/orders/place', { body: {} }).catch((error: unknown) => error)
+}
+
+test('marks a version conflict', async () => {
+  const detail = "Order 'o-1' was changed by someone else."
+  const error = await failure(problemResponse(409, { type: versionConflictType, title: 'Conflict', detail }))
+
+  expect(isVersionConflict(error)).toBe(true)
+  expect(error).toHaveProperty('message', detail)
+})
+
+test('does not treat a domain conflict as a version conflict', async () => {
+  const detail = "Cannot place order 'o-1' when item list is empty."
+  const error = await failure(problemResponse(409, {
+    type: 'https://tools.ietf.org/html/rfc9110#section-15.5.10', title: 'Conflict', detail,
+  }))
+
+  expect(isVersionConflict(error)).toBe(false)
+  expect(error).toHaveProperty('message', detail)
+})
+
+test.each([
+  ['a 400 problem', () => problemResponse(400, { type: versionConflictType, title: 'Bad Request' })],
+  ['a 500 problem', () => problemResponse(500, { type: versionConflictType, title: 'Internal Server Error' })],
+  ['a 409 without a body', () => new Response(null, { status: 409 })],
+])('does not treat %s as a version conflict', async (_, response) => {
+  expect(isVersionConflict(await failure(response()))).toBe(false)
+})
+
+test('does not treat an error that is not from the API as a version conflict', () => {
+  expect(isVersionConflict(new Error(versionConflictType))).toBe(false)
 })

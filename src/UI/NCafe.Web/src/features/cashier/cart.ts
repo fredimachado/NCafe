@@ -1,21 +1,18 @@
 export type Product = { id: string; name: string; price: number }
 export type CartLine = { productId: string; name: string; unitPrice: number; quantity: number }
-export type Cart = { orderId: string | null; lines: CartLine[] }
+export type Cart = { lines: CartLine[] }
 
 export type CartAction =
-  | { type: 'orderCreated'; orderId: string }
   | { type: 'add'; product: Product }
   | { type: 'decrement'; productId: string }
   | { type: 'remove'; productId: string }
   | { type: 'restoreLine'; line: CartLine; index: number }
   | { type: 'reset' }
 
-export const emptyCart: Cart = { orderId: null, lines: [] }
+export const emptyCart: Cart = { lines: [] }
 
 export function cartReducer(cart: Cart, action: CartAction): Cart {
   switch (action.type) {
-    case 'orderCreated':
-      return { ...cart, orderId: action.orderId }
     case 'add': {
       const { id, name, price } = action.product
       const inCart = cart.lines.some((line) => line.productId === id)

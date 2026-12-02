@@ -1,23 +1,38 @@
 import { z } from 'zod'
 
-const problemText = z.string().optional().catch(undefined)
-const problemSchema = z.object({ title: problemText, detail: problemText })
+// Contract with ProblemDetailsExceptionHandler.VersionConflictType in NCafe.Infrastructure.
+export const versionConflictType = '/problems/version-conflict'
 
-async function problemMessage(response: Response): Promise<string | undefined> {
-  if (!response.headers.get('content-type')?.includes('json')) return undefined
+const problemText = z.string().optional().catch(undefined)
+const problemSchema = z.object({ type: problemText, title: problemText, detail: problemText })
+
+type Problem = { message: string | undefined; type: string | undefined }
+
+async function readProblem(response: Response): Promise<Problem> {
+  if (!response.headers.get('content-type')?.includes('json')) return { message: undefined, type: undefined }
 
   const problem = problemSchema.safeParse(await response.json().catch(() => undefined))
-  return problem.success ? problem.data.detail ?? problem.data.title : undefined
+  return problem.success
+    ? { message: problem.data.detail ?? problem.data.title, type: problem.data.type }
+    : { message: undefined, type: undefined }
 }
 
 export class ApiError extends Error {
   readonly status: number
+  /** The problem's `type`, when the body is a problem. */
+  readonly problemType: string | undefined
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, problemType?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.problemType = problemType
   }
+}
+
+/** What the screen shows is out of date. Screens reload or abandon; they never re-send the write. */
+export function isVersionConflict(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409 && error.problemType === versionConflictType
 }
 
 export async function apiFetch<T>(
@@ -38,8 +53,8 @@ export async function apiFetch<T>(
   })
 
   if (!response.ok) {
-    const message = await problemMessage(response) ?? `${method} ${endpoint} failed (${response.status})`
-    throw new ApiError(response.status, message)
+    const problem = await readProblem(response)
+    throw new ApiError(response.status, problem.message ?? `${method} ${endpoint} failed (${response.status})`, problem.type)
   }
   if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T
 

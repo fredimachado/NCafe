@@ -29,9 +29,9 @@ public class AddItemTests
         var orderId = Guid.NewGuid();
         var productId = Guid.NewGuid();
         var quantity = 1;
-        var command = new AddItemToOrder(orderId, productId, quantity);
+        var command = new AddItemToOrder(orderId, productId, quantity, 0);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow)));
 
         A.CallTo(() => _productRepository.GetById(command.ProductId))
@@ -53,7 +53,7 @@ public class AddItemTests
         var orderId = Guid.NewGuid();
         var productId = Guid.NewGuid();
         var quantity = 1;
-        var command = new AddItemToOrder(orderId, productId, quantity);
+        var command = new AddItemToOrder(orderId, productId, quantity, 0);
 
         // Act
         var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
@@ -69,9 +69,9 @@ public class AddItemTests
         var orderId = Guid.NewGuid();
         var productId = Guid.NewGuid();
         var quantity = 1;
-        var command = new AddItemToOrder(orderId, productId, quantity);
+        var command = new AddItemToOrder(orderId, productId, quantity, 0);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow)));
 
         A.CallTo(() => _productRepository.GetById(command.ProductId))
@@ -92,12 +92,12 @@ public class AddItemTests
         var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
         var productId = Guid.NewGuid();
         var quantity = 1;
-        var command = new AddItemToOrder(orderId, productId, quantity);
+        var command = new AddItemToOrder(orderId, productId, quantity, 0);
 
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 5));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(order));
 
         A.CallTo(() => _productRepository.GetById(command.ProductId))
@@ -108,5 +108,25 @@ public class AddItemTests
 
         // Assert
         exception.ShouldBeOfType<CannotAddItemToOrderException>();
+    }
+
+    [Fact]
+    public async Task LoadsAtTheCommandVersionAndReturnsTheNewOne()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        A.CallTo(() => _repository.GetById<Order>(orderId, 3))
+            .Returns(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow));
+        A.CallTo(() => _productRepository.GetById(productId))
+            .Returns(new Product { Name = "Latte", Price = 5 });
+        A.CallTo(() => _repository.Save(A<Order>._)).Returns(4L);
+
+        // Act
+        var result = await _sut.Handle(new AddItemToOrder(orderId, productId, 1, 3), CancellationToken.None);
+
+        // Assert
+        result.ShouldBe(new OrderVersion(4));
+        A.CallTo(() => _repository.GetById<Order>(orderId, 3)).MustHaveHappenedOnceExactly();
     }
 }

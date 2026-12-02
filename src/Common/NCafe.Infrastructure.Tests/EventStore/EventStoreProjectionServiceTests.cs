@@ -58,6 +58,21 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
     }
 
     [Fact]
+    public async Task ReadModel_CarriesTheRevisionOfTheLastEventItApplied()
+    {
+        var widget = Created();
+        var createdOnly = Created();
+        var sentinel = Created();
+        await using var run = await StartProjection(_keyPrefix);
+
+        await Append(widget, Incremented(widget.Id), createdOnly, Incremented(widget.Id), sentinel);
+        await run.Log.Committed(sentinel.Id);
+
+        (await run.Repository.GetById(widget.Id)).ShouldNotBeNull().Version.ShouldBe(2);
+        (await run.Repository.GetById(createdOnly.Id)).ShouldNotBeNull().Version.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task TwoInstances_ApplyEachEventOnce()
     {
         var widget = Created();

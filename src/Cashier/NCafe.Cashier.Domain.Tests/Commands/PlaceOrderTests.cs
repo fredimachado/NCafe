@@ -29,11 +29,11 @@ public class PlaceOrderTests
         var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
         var placedAt = DateTimeOffset.UtcNow;
         var customer = new Customer("John Doe");
-        var command = new PlaceOrder(orderId, customer);
+        var command = new PlaceOrder(orderId, customer, 0);
 
         _timeProvider.SetUtcNow(placedAt);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(order));
 
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 5));
@@ -55,12 +55,12 @@ public class PlaceOrderTests
         var orderId = Guid.NewGuid();
         var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
         var customer = new Customer("John Doe");
-        var command = new PlaceOrder(orderId, customer);
+        var command = new PlaceOrder(orderId, customer, 0);
 
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 5));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(order));
 
         // Act
@@ -77,9 +77,9 @@ public class PlaceOrderTests
         var orderId = Guid.NewGuid();
         var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
         var customer = new Customer("John Doe");
-        var command = new PlaceOrder(orderId, customer);
+        var command = new PlaceOrder(orderId, customer, 0);
 
-        A.CallTo(() => _repository.GetById<Order>(orderId))
+        A.CallTo(() => _repository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(order));
 
         // Act
@@ -87,5 +87,21 @@ public class PlaceOrderTests
 
         // Assert
         exception.ShouldBeOfType<CannotPlaceEmptyOrderException>();
+    }
+
+    [Fact]
+    public async Task LoadsAtTheCommandVersion()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 5));
+        A.CallTo(() => _repository.GetById<Order>(orderId, 2)).Returns(order);
+
+        // Act
+        await _sut.Handle(new PlaceOrder(orderId, new Customer("John Doe"), 2), CancellationToken.None);
+
+        // Assert
+        A.CallTo(() => _repository.GetById<Order>(orderId, 2)).MustHaveHappenedOnceExactly();
     }
 }

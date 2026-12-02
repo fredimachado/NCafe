@@ -22,10 +22,10 @@ public class CompleteOrderTests
     {
         // Arrange
         var orderId = Guid.NewGuid();
-        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId))
+        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId, 0))
             .Returns((BaristaOrder)null);
 
-        var command = new CompleteOrder(orderId);
+        var command = new CompleteOrder(orderId, 0);
 
         // Act
         var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
@@ -39,9 +39,9 @@ public class CompleteOrderTests
     {
         // Arrange
         var orderId = Guid.NewGuid();
-        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId))
+        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId, 0))
             .Returns(new BaristaOrder(orderId, [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe"));
-        var command = new CompleteOrder(orderId);
+        var command = new CompleteOrder(orderId, 0);
 
         // Act
         await _sut.Handle(command, CancellationToken.None);
@@ -49,5 +49,20 @@ public class CompleteOrderTests
         // Assert
         A.CallTo(() => _repository.Save(A<BaristaOrder>.That.Matches(o => o.Id == orderId && o.IsCompleted == true)))
             .MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task LoadsAtTheCommandVersion()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId, 2))
+            .Returns(new BaristaOrder(orderId, [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe"));
+
+        // Act
+        await _sut.Handle(new CompleteOrder(orderId, 2), CancellationToken.None);
+
+        // Assert
+        A.CallTo(() => _repository.GetById<BaristaOrder>(orderId, 2)).MustHaveHappenedOnceExactly();
     }
 }
