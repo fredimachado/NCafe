@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using NCafe.Core.MessageBus;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
@@ -13,7 +12,6 @@ using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.Http;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using NCafe.Infrastructure.ReadModels;
-using RabbitMQ.Client;
 
 namespace NCafe.Infrastructure;
 
@@ -89,7 +87,44 @@ public static class DependencyRegistration
         return services;
     }
 
-    public static IServiceCollection AddRabbitMqPublisher(this IServiceCollection services, IConfiguration configuration)
+    public static IHostApplicationBuilder AddEventStoreOutboxRelay<TMapper>(this IHostApplicationBuilder builder, string connectionName)
+        where TMapper : class, IOutboxMessageMapper
+    {
+        if (!builder.Configuration.GetValue("EventStore:EnableOutboxRelay", false))
+        {
+            return builder;
+        }
+
+        var connectionString = builder.Configuration.GetConnectionString(connectionName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            // Fail fast. Service shouldn't be able to start with invalid configuration.
+            throw new InvalidOperationException($"Invalid EventStore configuration: ConnectionStrings:{connectionName} is required.");
+        }
+
+        builder.Services.AddKurrentDBPersistentSubscriptionsClient(connectionString);
+        builder.Services.AddRabbitMqPublisher(builder.Configuration);
+        builder.Services.AddSingleton<IOutboxMessageMapper, TMapper>();
+        builder.Services.AddOptions<OutboxRelaySettings>()
+                        .Bind(builder.Configuration.GetSection(OutboxRelaySettings.SectionName))
+                        .Validate(settings => !string.IsNullOrWhiteSpace(settings.Stream),
+                            "EventStore:OutboxRelay:Stream is required.")
+                        .Validate(settings => !string.IsNullOrWhiteSpace(settings.GroupName),
+                            "EventStore:OutboxRelay:GroupName is required.")
+                        .Validate(settings => settings.InitialRetryDelay > TimeSpan.Zero && settings.InitialRetryDelay <= settings.MaxRetryDelay,
+                            "EventStore:OutboxRelay:InitialRetryDelay must be greater than zero and at most MaxRetryDelay.")
+                        // MessageTimeout is sized for this limit (OutboxRelaySettings).
+                        .Validate(settings => settings.MaxRetryDelay <= OutboxRelaySettings.MaxRetryDelayLimit,
+                            "EventStore:OutboxRelay:MaxRetryDelay must be at most 30 seconds.")
+                        .Validate(settings => settings.MaxRetryCount is >= 1 and <= 100,
+                            "EventStore:OutboxRelay:MaxRetryCount must be between 1 and 100.")
+                        .ValidateOnStart();
+        builder.Services.AddHostedService<EventStoreOutboxRelay>();
+
+        return builder;
+    }
+
+    internal static IServiceCollection AddRabbitMqPublisher(this IServiceCollection services, IConfiguration configuration)
     {
         if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("RabbitMq")))
         {
@@ -100,12 +135,7 @@ public static class DependencyRegistration
         services.AddOptions<RabbitMqSettings>()
                 .Bind(configuration.GetSection(RabbitMqSettings.SectionName));
 
-        services.AddSingleton<IBusPublisher, RabbitMqPublisher>();
-
-        if (configuration.GetValue("RabbitMq:InitializeExchange", false))
-        {
-            InitializeRabbitMqExchange(services);
-        }
+        services.AddSingleton<RabbitMqPublisher>();
 
         return services;
     }
@@ -134,19 +164,6 @@ public static class DependencyRegistration
 
         return messageSubscriber ??
             throw new InvalidOperationException("Message Subscriber is not registered. Make sure to call Services.AddRabbitMqConsumerService.");
-    }
-
-    private static void InitializeRabbitMqExchange(IServiceCollection services)
-    {
-        using var scope = services.BuildServiceProvider().CreateScope();
-        var connection = scope.ServiceProvider.GetRequiredService<IConnection>();
-        var settings = scope.ServiceProvider.GetRequiredService<IOptions<RabbitMqSettings>>();
-
-        using var channel = connection.CreateChannelAsync().GetAwaiter().GetResult();
-        channel.ExchangeDeclareAsync(exchange: ExchangeNameProvider.Get(settings.Value.ExchangeName),
-                                     type: ExchangeType.Topic,
-                                     durable: true,
-                                     autoDelete: false).GetAwaiter().GetResult();
     }
 
 }

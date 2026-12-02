@@ -88,7 +88,8 @@ internal sealed class Order : AggregateRoot
             throw new CannotPlaceEmptyOrderException(Id);
         }
 
-        RaiseEvent(new OrderPlaced(Id, customer, placedAt));
+        var items = _items.Select(i => new OrderPlacedItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray();
+        RaiseEvent(new OrderPlaced(Id, customer, placedAt, items));
     }
 
     private void Apply(OrderCreated @event)

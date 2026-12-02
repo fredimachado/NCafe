@@ -41,7 +41,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Cashier should be able to remove products from the order
 - [x] Admin should be able to delete products
 - [ ] Cashier should be able to cancel order
-- [ ] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
+- [x] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
 - [x] Use a database for the read models (projections)
 - [ ] Move projection services to their own microservice so reads and writes are separate
 - [ ] Admin should be able to edit products
@@ -82,7 +82,7 @@ All common interfaces and abstractions are here. For example:
 - **AggregateRoot**: Abstract base class for our domain entities
 - **IEvent and Event**: Base for events that represent domain entity state changes
 - **IRepository**: Contract used to fetch and save domain entities
-- **IBusPublisher**: Contract used for publishing integration events
+- **IOutboxMessageMapper**: Contract that tells the outbox relay which stored events become integration messages
 - **MessageBus Events**: Integration events used to communicate between microservices
 - **IProjectionService**: Contract used for building projections based on domain entity events
 - **Read Model**: Contract used to fetch and save read models (projections)
@@ -140,6 +140,13 @@ In case the microservice needs to consume integration events, register the Rabbi
 service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
 notifies the Web UI through SignalR.
 
+**Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
+before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
+returns only after RabbitMQ confirms it, and throws when the message is unroutable (no bound queue), nacked, or not
+confirmed within its timeout. The publisher sets the AMQP `MessageId` and `CorrelationId` from the caller, and the
+consumer adds both to its log scope and to its `NCafe.MessageBus.Consumer` span (`messaging.message.id`,
+`messaging.message.conversation_id`).
+
 **Failure handling.** The consumer retries transient failures in process with exponential backoff, up to
 `RabbitMq:Retry:MaxAttempts` total attempts (default 4). The first retry waits `RabbitMq:Retry:InitialDelay`
 (default 200 ms) and each subsequent retry doubles the delay. The consumer acknowledges a successful attempt.
@@ -156,6 +163,89 @@ queues requires a new queue name or manual deletion of the old queue.
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
 Barista acknowledges a redelivered order it already stored without storing or announcing it again.
 Compensation is still pending (backlog 6.3).
+
+#### Outbox relay
+
+A service publishes integration messages from its own stored events, not from its command handlers. The event store
+is the outbox: there is no outbox table. `EventStoreOutboxRelay` (Infrastructure) is a hosted service that reads the
+service's category stream through a KurrentDB persistent subscription, asks the service's `IOutboxMessageMapper`
+what each event means, and publishes the result with the confirmed publisher described above. The Cashier API
+registers it with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`, and the mapper turns
+`OrderPlaced` into `OrderPlacedMessage`.
+
+Settings (Cashier `appsettings.json`):
+
+- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier API
+  tests run without a broker or event store this way).
+- `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay`. The relay creates the group
+  if it is missing, from the start of the stream, with the `DispatchToSingle` strategy, `resolveLinkTos`, a message
+  timeout of 60 s and `maxRetryCount` from `EventStore:OutboxRelay:MaxRetryCount` (default 60, between 1 and 100).
+- `EventStore:OutboxRelay:InitialRetryDelay` and `MaxRetryDelay`: the backoff after a failed publish (defaults 1 s and
+  30 s; the maximum may not exceed 30 s). Invalid settings stop the service at startup.
+
+For each event the mapper returns one of three cases. **Publish**: the relay publishes the message, with the stored
+event id as `MessageId` and the aggregate id as `CorrelationId`, and acknowledges the event only after RabbitMQ
+confirms it. **Skip**: an integration event that must not be published; the relay logs the reason at Information and
+acknowledges it. **Ignore**: not an integration event; the relay acknowledges it. An event that cannot be read or
+mapped is parked at once with an Error log.
+
+The publish keeps the trace of the request that stored the event. KurrentDB.Client writes `$traceId` and `$spanId`
+into the event metadata on append, and the relay starts its `<EventType> relay` span (source
+`NCafe.MessageBus.OutboxRelay`) with that context as parent. One trace then runs from the Cashier request through the
+relay to Barista's consumer. Missing or malformed trace metadata only starts a new trace; the event is still published.
+
+When a publish fails (broker down, no bound queue, nack, or no confirm within 10 s), the relay logs a Warning, waits,
+and asks KurrentDB to redeliver the event. With the defaults it waits 1, 2, 4, 8 and 16 s, then 30 s between
+attempts, so an outage of several minutes neither parks the event nor spins. KurrentDB delivers an event at most
+`maxRetryCount + 1` times (61 with the default, about 28 minutes). On the last delivery the relay parks the event
+and logs an Error with the event type, event id and order id that points to "Parked events" below.
+Per delivery the relay holds the event for at most the 10 s publish timeout plus 30 s of backoff, which stays
+below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
+
+Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
+replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
+can publish an event again with the same `MessageId`. Barista ignores a duplicate order. Each event is in flight on
+one relay at a time (buffer size 1), so with two Cashier instances the events alternate between them rather than one
+standing by.
+
+Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
+`maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
+also reads the stored `messageTimeout`: if it is shorter than the publish timeout plus `MaxRetryDelay` plus a 20 s
+margin (60 s with the defaults), KurrentDB would redeliver events the relay still holds, so the relay logs an Error
+and does not consume the group, retrying with backoff until the group is fixed. The relay also stays off a group whose
+settings it cannot read.
+
+To change a setting, update the existing group in place: in the KurrentDB UI (Persistent Subscriptions, edit the
+`cashier-outbox-relay` group on `$ce-order` and set its message timeout or max retry count) or with
+`KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
+subscribes. Avoid deleting the group: the relay recreates it from `StartFrom` (the start of the stream), so it
+republishes every order (Barista ignores them as duplicates), and the group's parked events are lost.
+
+`OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
+publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent
+them already; an order whose old publish failed stays undelivered.
+
+##### Parked events
+
+A parked event sits in the stream `$persistentsubscription-$ce-order::cashier-outbox-relay-parked`. Inspect it there
+first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent Subscriptions in the KurrentDB UI,
+then `$ce-order` / `cashier-outbox-relay`, then "Replay parked messages", or run:
+
+```sh
+curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-order/cashier-outbox-relay/replayParked
+```
+
+A replay can publish an order twice, and Barista ignores the duplicate.
+
+##### Glossary
+
+- **Outbox relay**: the hosted service in a service's API that reads that service's own event streams and publishes
+  integration messages to RabbitMQ. The event store is the outbox.
+- **Integration message**: an `IBusMessage` sent between services through RabbitMQ (for example `OrderPlacedMessage`).
+- **Relay group**: the KurrentDB persistent-subscription group the relay consumes. The server keeps its checkpoint.
+- **Parked event**: an event the relay gave up on. It is in `$persistentsubscription-<stream>::<group>-parked`, and an
+  operator replays it.
+- **Legacy `OrderPlaced`**: an `OrderPlaced` stored before the event carried `Items`. The relay skips it.
 
 ### Web UI
 
@@ -206,7 +296,8 @@ Open Swagger on the APIs' own addresses. Swagger UI and API `Location` headers u
 Implementations for all external dependencies are defined in this project. Like:
 
 - EventStore Repository and Projection Service
-- RabbitMQ publisher
+- Outbox relay (`EventStoreOutboxRelay`), which publishes integration messages from stored events
+- RabbitMQ publisher (confirmed) and consumer
 - Redis read model repository and projection store
 
 There are some other implementations in here as well, like a Logging decorator.
@@ -236,6 +327,9 @@ re-build the current state of the entity based on the events.
 
 The Save method in the repository sends pending events to EventStore, for example, the `OrderPrepared` event
 after `CompletePreparation` is called (see the Barista.Domain project).
+
+Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
+stored events, so placing an order succeeds even while the broker is down.
 
 ### Query
 
@@ -283,10 +377,13 @@ subscribes again from the stored checkpoint (from the start if the key is gone) 
 event, an idle projection does not notice and the API serves the older read side. To rebuild a read side on purpose, delete
 its key (ex.: `DEL admin:product`) and create or change something of that type.
 
-**Reset EventStore and Redis together.** The checkpoints are positions in EventStore's streams. If you delete EventStore's data
-but keep Redis, the projections skip new events up to their old positions. Delete both volumes together (see
-[Run with docker](#run-with-docker); under Aspire they are `ncafe.apphost-<hash>-eventstore-data` and
-`ncafe.apphost-<hash>-redis-data`).
+**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's streams: if you delete
+KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores are linked in two
+more ways: the outbox relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's
+queue holds messages for orders that live in KurrentDB. So never reset one or two of them. With Docker Compose, use the
+[full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
+`ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
+Rebuilding only the read side (above, `DEL <key>`) is safe, because it keeps the source events.
 
 Glossary:
 
@@ -321,12 +418,11 @@ In order to run the solution, you need the following:
 
 ### Starting the infrastructure containers
 
-If you're upgrading an existing Compose setup from RabbitMQ 3.9, reset the RabbitMQ volumes once. RabbitMQ 4.x cannot use the 3.9 data directory. This discards queued messages and broker definitions and preserves EventStore's stored orders.
+The infrastructure Compose file runs KurrentDB 26.1.1 (the event store), RabbitMQ 4.4 and Redis.
 
-The commands below assume the Compose project is named `ncafe`. Replace the `ncafe_` volume prefix with your project's prefix if it differs. If you started Compose with `-p`, pass the same option to the Compose command.
-
-    docker compose -f infrastructure-compose.yaml rm --stop --force rabbitmq
-    docker volume rm ncafe_rabbitmq-volume-etc ncafe_rabbitmq-volume-data ncafe_rabbitmq-volume-logs
+If you're upgrading an existing Compose setup from RabbitMQ 3.9 or EventStoreDB 20.10, do the [full reset](#full-reset)
+below once. Reset all three stores, never one: they hold linked state (see [Projections](#projections)). The full reset
+discards stored products and orders.
 
 Run the following command (repo's root folder):
 
@@ -334,9 +430,12 @@ Run the following command (repo's root folder):
 
 This starts EventStore, RabbitMQ and Redis. Redis has no password, so it listens on `127.0.0.1:6379` only.
 
-To start over with empty data, remove the containers together with this Compose project's volumes. This resets EventStore
-and Redis together, as they must be (see [Projections](#projections)), and also empties RabbitMQ's queues, which is fine
-for a local reset. Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
+<a id="full-reset"></a>To start over with empty data, remove the containers together with this Compose project's volumes. This resets
+KurrentDB, RabbitMQ and Redis together, as they must be: Redis's checkpoints are positions in KurrentDB, the outbox
+relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's queue holds messages for
+orders that live in KurrentDB. A partial reset either loses orders (RabbitMQ alone: orders the relay already published but
+Barista never received) or creates orders without a Cashier history (KurrentDB and Redis alone: Barista still receives the
+queued messages). Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
 to every Compose command here. The commands are the same in bash and PowerShell.
 
     docker compose -f infrastructure-compose.yaml down -v
@@ -404,7 +503,7 @@ Or, you can use Swagger for example:
 
 ### EventStore
 
-You can check all the events in EventStore by going to the `Stream Browser`
+You can check all the events in KurrentDB by going to the `Stream Browser`
 in [http://localhost:2113/](http://localhost:2113/).
 
 ![EventStore Screenshot](images/eventstore.png?raw=true)

@@ -3,7 +3,6 @@ using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Exceptions;
 using NCafe.Cashier.Domain.ValueObjects;
-using NCafe.Core.MessageBus;
 using NCafe.Core.Repositories;
 using System.Threading;
 
@@ -13,15 +12,13 @@ public class PlaceOrderTests
 {
     private readonly PlaceOrderHandler _sut;
     private readonly IRepository _repository;
-    private readonly IBusPublisher _publisher;
     private readonly FakeTimeProvider _timeProvider;
 
     public PlaceOrderTests()
     {
         _repository = A.Fake<IRepository>();
-        _publisher = A.Fake<IBusPublisher>();
         _timeProvider = new FakeTimeProvider();
-        _sut = new PlaceOrderHandler(_repository, _publisher, _timeProvider);
+        _sut = new PlaceOrderHandler(_repository, _timeProvider);
     }
 
     [Fact]

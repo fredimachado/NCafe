@@ -31,7 +31,8 @@ var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Ba
     .WithReference(rabbitMq)
     .WithReference(redis)
     .WaitFor(redis)
-    .WaitFor(cashierApi);
+    .WaitFor(eventStore)
+    .WaitFor(rabbitMq);
 
 // These API resource names match the service-discovery destinations in the gateway configuration.
 var gateway = builder.AddDotnetProject("gateway", "../../Gateway/NCafe.Gateway/NCafe.Gateway.csproj",

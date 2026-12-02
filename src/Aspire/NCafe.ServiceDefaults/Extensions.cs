@@ -52,7 +52,8 @@ public static class Extensions
                     // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                     //.AddGrpcClientInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddSource("NCafe.MessageBus.Consumer");
+                    .AddSource("NCafe.MessageBus.Consumer")
+                    .AddSource("NCafe.MessageBus.OutboxRelay");
             });
 
         builder.AddOpenTelemetryExporters();
