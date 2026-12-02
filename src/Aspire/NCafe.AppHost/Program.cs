@@ -9,7 +9,8 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq")
     .WithManagementPlugin();
 
 var redis = builder.AddRedis("redis")
-    .WithDataVolume();
+    .WithDataVolume()
+    .WithArgs(AppendOnlyPersistence);
 
 var adminApi = builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
     .WithReference(eventStore)
@@ -47,3 +48,19 @@ var webUi = builder.AddViteApp("web-ui", "../../UI/NCafe.Web")
 gateway.WithEnvironment("Cors__AllowedOrigins__0", webUi.GetEndpoint("http"));
 
 builder.Build().Run();
+
+// An append-only file fsynced every second, so a crash or kill loses about one second of read-model commits instead
+// of up to a minute of RDB snapshot. Aspire 17 has no API for it. Its own callback lists the redis-server arguments
+// first and later joins them into `/bin/sh -c "redis-server ..."`, so these flags join that command line.
+static void AppendOnlyPersistence(CommandLineArgsCallbackContext context)
+{
+    if (context.Args is not [string and "redis-server", ..])
+    {
+        throw new InvalidOperationException("The redis-server arguments were not found, so append-only persistence cannot be enabled.");
+    }
+
+    context.Args.Add("--appendonly");
+    context.Args.Add("yes");
+    context.Args.Add("--appendfsync");
+    context.Args.Add("everysec");
+}

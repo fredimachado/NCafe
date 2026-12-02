@@ -55,7 +55,7 @@ services:
   redis:
     container_name: redis
     image: redis:8.10
-    command: ["redis-server", "--save", "60", "1"]
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes", "--appendfsync", "everysec"]
     networks:
       - ncafe
     ports:
