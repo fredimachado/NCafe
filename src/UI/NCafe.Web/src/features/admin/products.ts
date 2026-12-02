@@ -3,10 +3,12 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 
-const productsSchema = z.array(z.object({ id: z.string(), name: z.string(), price: z.number() }))
+const productsSchema = z.array(z.object({
+  id: z.string(), name: z.string(), price: z.number(), version: z.number().int().nonnegative(),
+}))
 export type Product = z.infer<typeof productsSchema>[number]
 type CreateProduct = Pick<Product, 'name' | 'price'>
 
@@ -42,7 +44,8 @@ export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
   const { adminBaseAddress } = useConfig()
   const queryClient = useQueryClient()
   return useMutation<void, Error, Product, unknown>({
-    mutationFn: ({ id }) => apiFetch<void>(adminBaseAddress, `/products/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    mutationFn: ({ id, version }) =>
+      apiFetch<void>(adminBaseAddress, `/products/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' }),
     onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: productsKey })
       const previous = queryClient.getQueryData<Product[]>(productsKey)
@@ -62,8 +65,13 @@ export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
         })
       }
     },
-    onError: (error, _, restore) => {
+    onError: (error, { name }, restore) => {
       if (typeof restore === 'function') restore()
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: productsKey })
+        toast.error(`${name} was changed elsewhere`, { description: 'The menu has been reloaded.' })
+        return
+      }
       toast.error(error.message)
     },
     onSuccess: (_, { name }) => toast.success(`${name} deleted`),
