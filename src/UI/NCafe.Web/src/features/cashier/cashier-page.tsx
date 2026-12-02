@@ -47,8 +47,8 @@ export function CashierPage() {
     <>
       <PageHeader title={title} description={description} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] xl:gap-8">
-        <section aria-label="Menu" className="pb-24 lg:pb-0">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8">
+        <section aria-label="Menu" className="@container pb-24 lg:pb-0">
           {products.isPending ? (
             <ProductGridSkeleton />
           ) : products.isError ? (

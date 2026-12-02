@@ -11,7 +11,8 @@ const tints = [
   'bg-chart-5/15 text-chart-5',
 ]
 
-const gridClass = 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4'
+// Columns follow the menu's own width (container queries): the order panel and sidebar take a varying share of the viewport.
+const gridClass = 'grid grid-cols-2 gap-3 @md:grid-cols-3 @md:gap-4 @2xl:grid-cols-4'
 
 export function ProductGrid({ products, cart, onAdd }: {
   products: Product[]
@@ -34,7 +35,7 @@ export function ProductGrid({ products, cart, onAdd }: {
               {product.name.charAt(0).toUpperCase()}
             </span>
             <span className="space-y-1">
-              <span className="block leading-tight font-medium">{product.name}</span>
+              <span className="block leading-tight font-medium wrap-break-word">{product.name}</span>
               <span className="block font-mono text-sm text-muted-foreground tabular-nums">{formatCurrency(product.price)}</span>
             </span>
             {quantity > 0 && (
