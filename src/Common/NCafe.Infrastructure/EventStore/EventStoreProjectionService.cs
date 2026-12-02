@@ -42,8 +42,11 @@ internal sealed class EventStoreProjectionService<T>(
         {
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // The subscription's known checkpoint: what it believes the store holds.
                 var known = await _store.GetCheckpoint();
+                // The read takes no token, so shutdown may have started while it ran: do not subscribe then.
+                cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogInformation("Subscribing to EventStore stream '{EventStoreStream}' after checkpoint {Checkpoint}.",
                     streamName, known);
                 var start = known is { } checkpoint ? FromStream.After(new StreamPosition(checkpoint)) : FromStream.Start;

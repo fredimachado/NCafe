@@ -523,6 +523,44 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         (await run.Store.GetCheckpoint()).ShouldBe(committed.Position);
     }
 
+    [Fact]
+    public async Task CancelledDuringCheckpointRead_DoesNotSubscribe()
+    {
+        var a = Created();
+        var b = Created();
+        var readGate = new CheckpointReadGate();
+        var bCalls = 0;
+        await using var run = await StartProjection(_keyPrefix, readGate: readGate, onCreate: created =>
+        {
+            if (created.Id == b.Id && Interlocked.Increment(ref bCalls) == 1)
+            {
+                // The retry after this failure reads the checkpoint through the gate.
+                readGate.Arm();
+                throw new InvalidOperationException("The handler fails once.");
+            }
+        });
+
+        try
+        {
+            await Append(a);
+            await run.Log.Committed(a.Id);
+            await Append(b);
+            await readGate.Entered.Task.WaitAsync(Timeout);
+            var mark = run.Log.Count;
+            await run.CancelAsync();
+            readGate.Release();
+            await run.Run.WaitAsync(Timeout);
+
+            run.Run.IsCompletedSuccessfully.ShouldBeTrue();
+            // Subscribing is logged right before SubscribeToStream; no entry at all means no subscription either.
+            run.Log.Entries.Skip(mark).Select(entry => entry.Message).ShouldBeEmpty();
+        }
+        finally
+        {
+            readGate.Release();
+        }
+    }
+
     private static bool IsReadSideChanged(ProjectionLog.Entry entry) =>
         entry.Exception?.Message.Contains(ReadSideChanged, StringComparison.Ordinal) == true;
 
@@ -540,10 +578,11 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
 
     private async Task<ProjectionRun> StartProjection(
         string keyPrefix, Action<WidgetCreated>? onCreate = null, Action<WidgetIncremented>? onIncrement = null,
-        string initialDelay = "00:00:00.050", string maxDelay = "00:00:00.200", LostReplySwitch? lostReply = null)
+        string initialDelay = "00:00:00.050", string maxDelay = "00:00:00.200", LostReplySwitch? lostReply = null,
+        CheckpointReadGate? readGate = null)
     {
         var log = new ProjectionLog();
-        var host = BuildHost(keyPrefix, log, initialDelay, maxDelay, lostReply);
+        var host = BuildHost(keyPrefix, log, initialDelay, maxDelay, lostReply, readGate);
         await host.StartAsync();
         var projection = host.Services.GetRequiredService<IProjectionService<Widget>>();
         projection.OnCreate<WidgetCreated>(created =>
@@ -564,7 +603,7 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
     }
 
     private IHost BuildHost(string keyPrefix, ProjectionLog log, string initialDelay, string maxDelay,
-        LostReplySwitch? lostReply = null)
+        LostReplySwitch? lostReply = null, CheckpointReadGate? readGate = null)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration.Sources.Clear();
@@ -581,10 +620,11 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         builder.AddRedisReadModels("redis");
         builder.Services.AddEventStoreProjectionService<Widget>(builder.Configuration);
         builder.Services.AddSingleton<ILogger<EventStoreProjectionService<Widget>>>(log);
-        if (lostReply is not null)
+        if (lostReply is not null || readGate is not null)
         {
             builder.Services.AddSingleton(_ =>
-                LostCommitReplyMultiplexer.Wrap(ConnectionMultiplexer.Connect(redis.ConnectionString), lostReply));
+                LostCommitReplyMultiplexer.Wrap(ConnectionMultiplexer.Connect(redis.ConnectionString),
+                    lostReply ?? new LostReplySwitch(), readGate));
         }
 
         return builder.Build();
@@ -637,6 +677,8 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         public RedisProjectionStore<Widget> Store => host.Services.GetRequiredService<RedisProjectionStore<Widget>>();
 
         public IReadModelRepository<Widget> Repository => host.Services.GetRequiredService<IReadModelRepository<Widget>>();
+
+        public Task CancelAsync() => stopping.CancelAsync();
 
         public async Task StopAsync()
         {
