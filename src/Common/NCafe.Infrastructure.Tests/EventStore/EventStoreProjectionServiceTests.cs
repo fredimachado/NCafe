@@ -545,7 +545,7 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
             await Append(a);
             await run.Log.Committed(a.Id);
             await Append(b);
-            await readGate.Entered.Task.WaitAsync(Timeout);
+            await readGate.ReplyHeld.Task.WaitAsync(Timeout);
             var mark = run.Log.Count;
             await run.CancelAsync();
             readGate.Release();

@@ -93,12 +93,13 @@ public sealed class LostReplySwitch
 }
 
 // Holds one checkpoint read once armed: the read runs in Redis, but its caller gets the reply only after Release.
+// ReplyHeld completes only once the read has succeeded, so a failed read never looks like a held one.
 public sealed class CheckpointReadGate
 {
     private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _armed;
 
-    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource ReplyHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Arm() => Interlocked.Exchange(ref _armed, 1);
 
@@ -108,8 +109,9 @@ public sealed class CheckpointReadGate
 
     internal async Task<RedisValue> Hold(Task<RedisValue> read)
     {
-        Entered.TrySetResult();
+        var reply = await read;
+        ReplyHeld.TrySetResult();
         await _release.Task;
-        return await read;
+        return reply;
     }
 }
