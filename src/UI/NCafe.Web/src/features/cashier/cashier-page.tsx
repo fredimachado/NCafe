@@ -27,19 +27,21 @@ export function CashierPage() {
     queryKey: ['cashier', 'products'],
     queryFn: async () => productsSchema.parse(await apiFetch<unknown>(cashierBaseAddress, 'products')),
   })
-  const { cart, add, decrement, remove, place } = useCart(cashierBaseAddress)
+  const { cart, generation, add, decrement, remove, place } = useCart(cashierBaseAddress)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [placing, setPlacing] = useState(false)
+  // The generation the checkout dialog opened in: it is open only while that generation is current.
+  const [placingIn, setPlacingIn] = useState<number | null>(null)
   const itemsLabel = cartItemsLabel(cart)
   const total = cartTotal(cart)
 
   const panel = (
     <OrderPanel
       cart={cart}
+      generation={generation}
       onAdd={add}
       onDecrement={decrement}
       onRemove={remove}
-      onCheckout={() => { setSheetOpen(false); setPlacing(true) }}
+      onCheckout={() => { setSheetOpen(false); setPlacingIn(generation) }}
     />
   )
 
@@ -100,7 +102,15 @@ export function CashierPage() {
         </SheetContent>
       </Sheet>
 
-      <PlaceOrderDialog open={placing} onOpenChange={setPlacing} itemsLabel={itemsLabel} total={total} onPlace={place} />
+      {/* The key gives each generation a fresh form, so a name typed for an ended order is not kept. */}
+      <PlaceOrderDialog
+        key={generation}
+        open={placingIn === generation}
+        onOpenChange={(open) => setPlacingIn(open ? generation : null)}
+        itemsLabel={itemsLabel}
+        total={total}
+        onPlace={(customerName) => place(customerName, generation)}
+      />
     </>
   )
 }

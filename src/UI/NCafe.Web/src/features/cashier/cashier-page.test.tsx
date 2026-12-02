@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -19,20 +20,41 @@ const products = [
 const money = (amount: number) => formatCurrency(amount).replace(/\s+/g, ' ')
 
 type Call = { method: string; path: string; body: unknown }
+type Override = (call: Call) => Response | Promise<Response> | undefined
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  // Sonner replays toasts that are still active to the next test's Toaster, and several tests show the same text.
+  toast.dismiss()
+})
 
-function stubApi(overrides: Record<string, () => Response> = {}) {
+/**
+ * A Cashier API: POST /orders creates order-1, order-2, … at version 0, and each add-item or remove-item answers the
+ * order's next version (1, 2, …). An override answers a request instead, unless it returns undefined.
+ */
+function stubApi(overrides: Record<string, Override> = {}) {
   const calls: Call[] = []
+  const versions = new Map<string, number>()
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const path = url.slice(cashier.length)
-    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    const call = { method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined }
+    calls.push(call)
 
-    const override = overrides[`${method} ${path}`]
-    if (override) return override()
+    const override = overrides[`${method} ${path}`]?.(call)
+    if (override) return override
     if (method === 'GET' && path === '/products') return new Response(JSON.stringify(products))
-    if (method === 'POST' && path === '/orders') return new Response('"order-1"', { status: 201 })
+    if (method === 'POST' && path === '/orders') {
+      const id = `order-${versions.size + 1}`
+      versions.set(id, 0)
+      return Response.json({ id, version: 0 }, { status: 201 })
+    }
+    if (method === 'POST' && (path === '/orders/add-item' || path === '/orders/remove-item')) {
+      const { orderId } = call.body as { orderId: string }
+      const version = (versions.get(orderId) ?? 0) + 1
+      versions.set(orderId, version)
+      return Response.json({ version }, { status: 202 })
+    }
     return new Response(null, { status: 202 })
   }))
   return {
@@ -40,6 +62,18 @@ function stubApi(overrides: Record<string, () => Response> = {}) {
     ofPath: (path: string) => calls.filter((call) => call.path === path),
   }
 }
+
+/** Holds one response until the test releases it with the response it chooses. */
+function deferWrite() {
+  let release: (response: Response) => void = () => { throw new Error('The write has not been sent') }
+  const response = new Promise<Response>((resolve) => { release = resolve })
+  return { respond: () => response, release: (answer: Response) => release(answer) }
+}
+
+const versionConflict = () => Response.json(
+  { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "Order 'order-1' was changed by someone else." },
+  { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+)
 
 function renderPage() {
   const router = createMemoryRouter([{ path: '/cashier', element: <CashierPage /> }], { initialEntries: ['/cashier'] })
@@ -58,31 +92,35 @@ function renderPage() {
 const menu = () => screen.getByRole('region', { name: 'Menu' })
 const order = () => screen.getByRole('region', { name: 'Current order' })
 const latteLine = () => within(order()).getByRole('listitem')
-const addItem = (productId: string) =>
-  ({ method: 'POST', path: '/orders/add-item', body: { orderId: 'order-1', productId, quantity: 1 } })
+const menuButton = async (name: RegExp) =>
+  within(await screen.findByRole('region', { name: 'Menu' })).findByRole('button', { name })
+const addItem = (productId: string, version: number, orderId = 'order-1') =>
+  ({ method: 'POST', path: '/orders/add-item', body: { orderId, productId, quantity: 1, version } })
+const createOrder = { method: 'POST', path: '/orders', body: { createdBy: 'cashier-1' } }
 
 async function addLattes(count: number, api: ReturnType<typeof stubApi>) {
   const user = userEvent.setup()
-  const latte = await within(await screen.findByRole('region', { name: 'Menu' })).findByRole('button', { name: /Latte/ })
+  const latte = await menuButton(/Latte/)
   for (let i = 0; i < count; i++) await user.click(latte)
   await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(count))
   return user
 }
 
+async function expectConflictEmptiedTheCart() {
+  expect(await screen.findByText('This order was changed elsewhere')).toBeInTheDocument()
+  expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
+}
+
 test('a fast double click creates one order and then adds the item twice', async () => {
   const api = stubApi()
   renderPage()
-  const latte = await within(await screen.findByRole('region', { name: 'Menu' })).findByRole('button', { name: /Latte/ })
+  const latte = await menuButton(/Latte/)
 
   fireEvent.click(latte)
   fireEvent.click(latte)
 
   await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
-  expect(api.writes()).toEqual([
-    { method: 'POST', path: '/orders', body: { createdBy: 'cashier-1' } },
-    addItem('latte'),
-    addItem('latte'),
-  ])
+  expect(api.writes()).toEqual([createOrder, addItem('latte', 0), addItem('latte', 1)])
   expect(latteLine()).toHaveTextContent('Latte')
   expect(within(latteLine()).getByText('2')).toBeInTheDocument()
   expect(within(latteLine()).getByText(money(9.8))).toBeInTheDocument()
@@ -103,8 +141,8 @@ test('decrementing and placing the order sends both calls in order and empties t
 
   expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
   expect(api.writes().slice(3)).toEqual([
-    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 1 } },
-    { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' } } },
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 1, version: 2 } },
+    { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 3 } },
   ])
   expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
 })
@@ -137,7 +175,7 @@ test('removing a line asks first and restores the whole line when the server ref
 
   expect(await screen.findByText('Couldn’t remove Latte')).toBeInTheDocument()
   expect(api.ofPath('/orders/remove-item')).toEqual([
-    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 3 } },
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 3, version: 3 } },
   ])
   expect(within(latteLine()).getByText('3')).toBeInTheDocument()
 })
@@ -158,6 +196,148 @@ test("shows the server's reason when placing the order is refused", async () => 
 
   expect(await screen.findByText('Couldn’t place the order')).toBeInTheDocument()
   expect(await screen.findByText(detail)).toBeInTheDocument()
+})
+
+test('a version conflict empties the cart, says so, and drops the writes queued behind it', async () => {
+  const api = stubApi({
+    'POST /orders/add-item': ({ body }) => (body as { productId: string }).productId === 'mocha' ? versionConflict() : undefined,
+  })
+  renderPage()
+  await addLattes(1, api)
+  const [mocha, latte] = [await menuButton(/Mocha/), await menuButton(/Latte/)]
+
+  // Back to back, so Latte is queued behind Mocha's add before it fails.
+  fireEvent.click(mocha)
+  fireEvent.click(latte)
+
+  await expectConflictEmptiedTheCart()
+  expect(api.writes()).toEqual([createOrder, addItem('latte', 0), addItem('mocha', 1)])
+})
+
+test('after a version conflict the next product starts a new order', async () => {
+  const api = stubApi({
+    'POST /orders/add-item': ({ body }) => (body as { productId: string }).productId === 'mocha' ? versionConflict() : undefined,
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+  await user.click(await menuButton(/Mocha/))
+  await expectConflictEmptiedTheCart()
+
+  await user.click(await menuButton(/Latte/))
+
+  await waitFor(() => expect(api.writes()).toHaveLength(5))
+  expect(api.writes().slice(3)).toEqual([createOrder, addItem('latte', 0, 'order-2')])
+})
+
+test('a version conflict closes an open Place dialog and nothing is sent for it', async () => {
+  const add = deferWrite()
+  const api = stubApi({ 'POST /orders/add-item': () => add.respond() })
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(1))
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  await screen.findByRole('dialog', { name: 'Place order' })
+  await user.keyboard('Ana')
+  const sent = api.writes().length
+  add.release(versionConflict())
+
+  await expectConflictEmptiedTheCart()
+  expect(screen.queryByRole('dialog', { name: 'Place order' })).not.toBeInTheDocument()
+  await user.keyboard('{Enter}')
+  expect(api.writes().slice(sent)).toEqual([])
+})
+
+test('a version conflict closes an open Remove dialog and nothing is sent for it', async () => {
+  const add = deferWrite()
+  let adds = 0
+  const api = stubApi({ 'POST /orders/add-item': () => (++adds === 2 ? add.respond() : undefined) })
+  renderPage()
+  const user = await addLattes(1, api)
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+  const sent = api.writes().length
+  add.release(versionConflict())
+
+  await expectConflictEmptiedTheCart()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(api.writes().slice(sent)).toEqual([])
+})
+
+test('a domain conflict on place keeps the dialog, the lines and the order', async () => {
+  const detail = "Cannot place order 'order-1' when item list is empty."
+  const api = stubApi({
+    'POST /orders/place': () => Response.json(
+      { type: 'https://tools.ietf.org/html/rfc9110#section-15.5.10', title: 'Conflict', status: 409, detail },
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+    ),
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Place order' })
+  await user.keyboard('Ana{Enter}')
+
+  expect(await screen.findByText('Couldn’t place the order')).toBeInTheDocument()
+  expect(await screen.findByText(detail)).toBeInTheDocument()
+  expect(screen.queryByText('Order placed for Ana')).not.toBeInTheDocument()
+  expect(dialog).toBeInTheDocument()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Place order' })).not.toBeInTheDocument())
+  expect(within(latteLine()).getByText('1')).toBeInTheDocument()
+  await user.click(await menuButton(/Latte/))
+
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  expect(api.ofPath('/orders/add-item')[1]).toEqual(addItem('latte', 1))
+  expect(api.ofPath('/orders')).toHaveLength(1)
+})
+
+test('a failed create ends the order: the dialog closes and queued writes are dropped', async () => {
+  const create = deferWrite()
+  let creates = 0
+  const api = stubApi({ 'POST /orders': () => (++creates === 1 ? create.respond() : undefined) })
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await menuButton(/Latte/))
+  await user.click(await menuButton(/Latte/))
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  await screen.findByRole('dialog', { name: 'Place order' })
+
+  create.release(new Response(null, { status: 500 }))
+
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Place order' })).not.toBeInTheDocument())
+  expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
+  expect(api.writes()).toEqual([createOrder])
+
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.writes()).toHaveLength(3))
+  expect(api.writes().slice(1)).toEqual([createOrder, addItem('latte', 0)])
+})
+
+test('a version conflict on place ends the order without a success toast', async () => {
+  const api = stubApi({ 'POST /orders/place': () => versionConflict() })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  await screen.findByRole('dialog', { name: 'Place order' })
+  await user.keyboard('Ana{Enter}')
+
+  await expectConflictEmptiedTheCart()
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Place order' })).not.toBeInTheDocument())
+  expect(screen.queryByText('Order placed for Ana')).not.toBeInTheDocument()
+  expect(api.writes()).toEqual([
+    createOrder,
+    addItem('latte', 0),
+    { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 1 } },
+  ])
 })
 
 test('shows an empty state linking to Admin when there are no products', async () => {

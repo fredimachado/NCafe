@@ -17,17 +17,19 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { formatCurrency } from '@/lib/format'
 import { cartItemsLabel, cartTotal, type Cart, type CartLine, type Product } from './cart'
 
-export function OrderPanel({ cart, onAdd, onDecrement, onRemove, onCheckout, className }: {
+export function OrderPanel({ cart, generation, onAdd, onDecrement, onRemove, onCheckout, className }: {
   cart: Cart
+  /** The cart's current order generation; the Remove dialog is open only in the generation it opened in. */
+  generation: number
   onAdd: (product: Product) => void
   onDecrement: (line: CartLine) => void
-  onRemove: (line: CartLine) => void
+  onRemove: (line: CartLine, openedIn: number) => void
   onCheckout: () => void
   className?: string
 }) {
   const titleId = useId()
-  const [removing, setRemoving] = useState<CartLine | null>(null)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  // openedIn is null once the dialog closes; the line stays so the closing dialog keeps its text.
+  const [removing, setRemoving] = useState<{ line: CartLine; openedIn: number | null } | null>(null)
 
   return (
     <section aria-labelledby={titleId} className={className}>
@@ -76,7 +78,7 @@ export function OrderPanel({ cart, onAdd, onDecrement, onRemove, onCheckout, cla
                     size="icon-sm"
                     aria-label={`Remove ${line.name}`}
                     className="text-muted-foreground hover:text-destructive"
-                    onClick={() => { setRemoving(line); setConfirmOpen(true) }}
+                    onClick={() => setRemoving({ line, openedIn: generation })}
                   >
                     <Trash2 />
                   </Button>
@@ -97,17 +99,22 @@ export function OrderPanel({ cart, onAdd, onDecrement, onRemove, onCheckout, cla
         </CardFooter>
       </Card>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog
+        open={removing?.openedIn === generation}
+        onOpenChange={(open) => { if (!open) setRemoving((current) => current && { ...current, openedIn: null }) }}
+      >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {removing?.line.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removing && `${removing.quantity} × ${removing.name} will be taken off this order.`}
+              {removing && `${removing.line.quantity} × ${removing.line.name} will be taken off this order.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => removing && onRemove(removing)}>Remove</AlertDialogAction>
+            <AlertDialogAction variant="destructive" onClick={() => { if (removing?.openedIn != null) onRemove(removing.line, removing.openedIn) }}>
+              Remove
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
