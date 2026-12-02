@@ -26,14 +26,16 @@ test('uses the problem detail as the error message', async () => {
   await expect(request).rejects.toMatchObject({ status: 409, message: detail })
 })
 
-test('falls back to the problem title when there is no detail', async () => {
-  const title = 'Internal Server Error'
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ title, status: 500 }, {
-    status: 500,
+test.each([
+  { title: 'Internal Server Error', status: 500 },
+  { detail: null, title: 'Conflict', status: 409 },
+])('falls back to the problem title when there is no detail ($status)', async (problem) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(problem, {
+    status: problem.status,
     headers: { 'Content-Type': 'application/problem+json' },
   })))
 
-  await expect(apiFetch(baseAddress, '/products')).rejects.toHaveProperty('message', title)
+  await expect(apiFetch(baseAddress, '/orders')).rejects.toHaveProperty('message', problem.title)
 })
 
 test('returns undefined for a 202 response with an empty body', async () => {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-const problemSchema = z.object({ title: z.string().optional(), detail: z.string().optional() })
+const problemText = z.string().optional().catch(undefined)
+const problemSchema = z.object({ title: problemText, detail: problemText })
 
 async function problemMessage(response: Response): Promise<string | undefined> {
   if (!response.headers.get('content-type')?.includes('json')) return undefined
