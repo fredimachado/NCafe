@@ -23,7 +23,7 @@ public sealed class CashierContractTests(ITestOutputHelper output)
     [Fact]
     public async Task ExpectedMessages_AreHandled_AndMatchTheCommittedContract()
     {
-        PactFiles.DisableUsageTracking();
+        PactFiles.RequireUsageTrackingDisabled();
         var directory = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ncafe-pacts", Guid.NewGuid().ToString("N")));
         try
         {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <PACT_DO_NOT_TRACK>true</PACT_DO_NOT_TRACK>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

@@ -24,8 +24,9 @@ internal static class PactFiles
         throw new DirectoryNotFoundException($"Could not find NCafe.slnx above {AppContext.BaseDirectory}.");
     }
 
-    // Disable native Pact usage reporting before any Pact call.
-    public static void DisableUsageTracking() => Environment.SetEnvironmentVariable("PACT_DO_NOT_TRACK", "true");
+    public static void RequireUsageTrackingDisabled()
+        => Assert.True(Environment.GetEnvironmentVariable("PACT_DO_NOT_TRACK") == "true",
+            "Set PACT_DO_NOT_TRACK=true in the test host with contracts/contracts.runsettings before calling PactNet.");
 
     public static void MatchCommitted(FileInfo generated, FileInfo committed)
     {
@@ -36,7 +37,7 @@ internal static class PactFiles
             return;
         }
 
-        var update = $"Run the consumer tests with {UpdateVariable}=true, run the provider tests, and commit the file.";
+        var update = $"Run the consumer tests with --environment {UpdateVariable}=true, run the provider tests, and commit the file.";
         if (!committed.Exists)
         {
             Assert.Fail($"No committed contract at {committed.FullName}. {update}");

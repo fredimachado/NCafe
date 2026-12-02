@@ -262,9 +262,16 @@ checks the exchange and routing key against the real `RabbitMqPublisher` call. S
 AMQP properties and tracing separately from the pact. The provider and infrastructure tests check `MessageId`
 and `CorrelationId`, and RabbitMQ.Client supplies `traceparent`.
 
-When changing the consumer, update its record and run the consumer tests. If the expectations changed, rerun with
-`NCAFE_UPDATE_CONTRACTS=true` (`$env:NCAFE_UPDATE_CONTRACTS='true'` in PowerShell). Run the provider tests, then
-commit the record and pact together. If the provider fails on a new field, it must start sending that field first.
+When changing the consumer, update its record and run the consumer tests. If the expectations changed, regenerate
+the pact and run the provider tests from the repository root.
+
+```sh
+dotnet test src/Barista/NCafe.Barista.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
+dotnet test src/Cashier/NCafe.Cashier.Api.Tests
+```
+
+The update flag applies only to that consumer run. Commit the record and pact together. If the provider fails on
+a new field, it must start sending that field first.
 
 When changing the provider, run its tests against the committed pact. If a field rename would break Barista,
 keep sending the old field while adding the new one, or change the consumer first.
@@ -277,7 +284,8 @@ project is added, have that workflow iterate test projects as `barista-api.yml` 
 message will use `Cashier-Barista.json`.
 
 PactNet 5.0.1 needs `WithHttpEndpoint` before `WithMessages` to verify message interactions.
-The contract tests set `PACT_DO_NOT_TRACK=true` before using PactNet to disable anonymous usage reporting.
+Both test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
+environment before it starts, so PactNet's native library disables anonymous usage reporting.
 
 ### Web UI
 

@@ -6,6 +6,7 @@
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <RunSettingsFilePath>$(MSBuildProjectDirectory)/../../../contracts/contracts.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
   <ItemGroup>

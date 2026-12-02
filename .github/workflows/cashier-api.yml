@@ -50,17 +50,17 @@ jobs:
         echo "VERSION: $MINVERVERSION"
 
     - name: Restore dependencies
-      run: dotnet restore
+      run: dotnet restore ../../../NCafe.slnx
 
     - name: Build
-      run: dotnet build -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
+      run: dotnet build ../../../NCafe.slnx -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
 
     - name: Test
-      run: dotnet test ../../../NCafe.slnx --results-directory ./testresults --logger "trx;LogFileName=test_results.xml" /p:CollectCoverage=true /p:CoverletOutputFormat=opencover /p:CoverletOutput=./testresults/coverage/
+      run: dotnet test ../../../NCafe.slnx -c Release --no-build --results-directory ./testresults --logger "trx;LogFileName=test_results.xml" /p:CollectCoverage=true /p:CoverletOutputFormat=opencover /p:CoverletOutput=./testresults/coverage/
     - name: Test
       id: test
       run: >
-        dotnet test ../../../NCafe.slnx
+        dotnet test ../../../NCafe.slnx -c Release --no-build
         --logger console --logger trx --logger html
         --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true"
         --results-directory ${{github.workspace}}/TestResults --blame

@@ -25,7 +25,7 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
     [Fact]
     public async Task PublishedMessages_SatisfyBaristasContract()
     {
-        PactFiles.DisableUsageTracking();
+        PactFiles.RequireUsageTrackingDisabled();
         var placed = PlacedOrderEvent();
         // The relay uses the stored event ID and aggregate ID.
         var identity = new MessageIdentity(Guid.NewGuid(), placed.Id);
