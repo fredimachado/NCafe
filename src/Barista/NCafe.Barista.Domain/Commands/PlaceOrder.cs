@@ -9,10 +9,15 @@ namespace NCafe.Barista.Domain.Commands;
 public record PlaceOrder(Guid Id, OrderItem[] OrderItems, string Customer) : IRequest<PlaceOrderResult>;
 public record OrderItem(Guid ProductId, string Name, int Quantity, decimal Price);
 
-public enum PlaceOrderResult
+// Closed: the private constructor lets only the nested records derive, so these two cases are all there is.
+public abstract record PlaceOrderResult
 {
-    Placed,
-    AlreadyPlaced
+    private PlaceOrderResult() { }
+
+    // Version is the new order's stream revision, which screens send back to complete it.
+    public sealed record Placed(long Version) : PlaceOrderResult;
+
+    public sealed record AlreadyPlaced : PlaceOrderResult;
 }
 
 internal sealed class PlaceOrderHandler(IRepository repository, ILogger<PlaceOrderHandler> logger)
@@ -29,14 +34,13 @@ internal sealed class PlaceOrderHandler(IRepository repository, ILogger<PlaceOrd
 
         try
         {
-            await _repository.Save(order);
-            return PlaceOrderResult.Placed;
+            return new PlaceOrderResult.Placed(await _repository.Save(order));
         }
         catch (AggregateConflictException)
         {
             // A new BaristaOrder always appends with NoStream, so a conflict means this order id is already stored.
             logger.LogInformation("Order {OrderId} was already placed; ignoring the duplicate.", command.Id);
-            return PlaceOrderResult.AlreadyPlaced;
+            return new PlaceOrderResult.AlreadyPlaced();
         }
     }
 }

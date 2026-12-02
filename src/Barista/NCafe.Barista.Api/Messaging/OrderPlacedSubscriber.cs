@@ -16,7 +16,7 @@ public sealed class OrderPlacedSubscriber(IMediator mediator, IHubContext<OrderH
             message.OrderItems.Select(i => new NCafe.Barista.Domain.Commands.OrderItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray(),
             message.CustomerName));
 
-        if (result == PlaceOrderResult.AlreadyPlaced)
+        if (result is not PlaceOrderResult.Placed placed)
         {
             return;
         }
@@ -26,6 +26,7 @@ public sealed class OrderPlacedSubscriber(IMediator mediator, IHubContext<OrderH
             new Order(message.Id,
                 message.OrderItems.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
                 message.CustomerName,
-                DateTimeOffset.UtcNow));
+                DateTimeOffset.UtcNow,
+                placed.Version));
     }
 }

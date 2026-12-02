@@ -2,7 +2,7 @@
 
 namespace NCafe.Barista.Domain.ReadModels;
 
-public sealed class BaristaOrder : ReadModel
+public sealed class BaristaOrder : AggregateReadModel
 {
     public string CustomerName { get; set; }
     public BaristaOrderItem[] Items { get; set; }

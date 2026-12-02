@@ -2,10 +2,12 @@
 using NCafe.Barista.Domain.Entities;
 using NCafe.Barista.Domain.Exceptions;
 using NCafe.Core.Repositories;
+using System.Text.Json.Serialization;
 
 namespace NCafe.Barista.Domain.Commands;
 
-public record CompleteOrder(Guid OrderId) : IRequest;
+// JsonRequired: a body without version is a 400, not a complete at revision 0.
+public record CompleteOrder(Guid OrderId, [property: JsonRequired] long Version) : IRequest;
 
 internal sealed class CompleteOrderHandler(IRepository repository) : IRequestHandler<CompleteOrder>
 {
@@ -13,7 +15,7 @@ internal sealed class CompleteOrderHandler(IRepository repository) : IRequestHan
 
     public async Task Handle(CompleteOrder command, CancellationToken cancellationToken)
     {
-        var order = await _repository.GetById<BaristaOrder>(command.OrderId) ?? throw new OrderNotFoundException(command.OrderId);
+        var order = await _repository.GetById<BaristaOrder>(command.OrderId, command.Version) ?? throw new OrderNotFoundException(command.OrderId);
 
         order.CompletePreparation();
 
