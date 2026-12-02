@@ -1,93 +1,186 @@
 using KurrentDB.Client;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NCafe.Core.Domain;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
+using NCafe.Infrastructure.ReadModels;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace NCafe.Infrastructure.EventStore;
 
-internal delegate T TypedEventHandler<T, TEvent>(ResolvedEvent resolvedEvent) where T : class where TEvent : class, IEvent;
-
 internal sealed class EventStoreProjectionService<T>(
-    KurrentDBClient KurrentDBClient,
-    IReadModelRepository<T> repository,
+    KurrentDBClient client,
+    RedisProjectionStore<T> store,
+    IOptions<ProjectionResubscribeSettings> resubscribe,
     ILogger<EventStoreProjectionService<T>> logger) : IProjectionService<T> where T : ReadModel
 {
-    private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
-    private readonly IReadModelRepository<T> _repository = repository;
+    private readonly KurrentDBClient _client = client;
+    private readonly RedisProjectionStore<T> _store = store;
+    private readonly ProjectionResubscribeSettings _settings = resubscribe.Value;
     private readonly ILogger _logger = logger;
 
-    private readonly Dictionary<string, Func<ResolvedEvent, T>> _handlersMap = [];
+    private readonly Dictionary<string, Handler> _handlersMap = [];
 
-    public async Task Start(CancellationToken cancellationToken)
+    // Closed: a handler either builds a new model or changes the stored one. Nested types are internal, never public
+    // or private: InfrastructureTests requires BeInternal() of nested types too.
+    internal abstract record Handler
+    {
+        private Handler() { }
+
+        internal sealed record Create(Func<ResolvedEvent, T> Build) : Handler;
+
+        internal sealed record Update(Func<ResolvedEvent, Guid> GetId, Action<ResolvedEvent, T> Apply) : Handler;
+    }
+
+    public async Task Run(CancellationToken cancellationToken)
     {
         var streamName = $"$ce-{JsonNamingPolicy.CamelCase.ConvertName(typeof(T).Name)}";
+        var failures = 0;
+        while (true)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // The subscription's known checkpoint: what it believes the store holds.
+                var known = await _store.GetCheckpoint();
+                // The read takes no token, so shutdown may have started while it ran: do not subscribe then.
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogInformation("Subscribing to EventStore stream '{EventStoreStream}' after checkpoint {Checkpoint}.",
+                    streamName, known);
+                var start = known is { } checkpoint ? FromStream.After(new StreamPosition(checkpoint)) : FromStream.Start;
+                await using var subscription = _client.SubscribeToStream(streamName, start, resolveLinkTos: true,
+                    cancellationToken: cancellationToken);
+                await foreach (var message in subscription.Messages)
+                {
+                    switch (message)
+                    {
+                        case StreamMessage.Event { ResolvedEvent: var resolvedEvent }:
+                            known = await Project(streamName, resolvedEvent, known, cancellationToken);
+                            failures = 0;
+                            break;
+                        case StreamMessage.CaughtUp:
+                            failures = 0;
+                            _logger.LogInformation("Caught up with EventStore stream '{EventStoreStream}'.", streamName);
+                            break;
+                    }
+                }
 
-        _logger.LogInformation("Subscribing to EventStore Stream '{EventStoreStream}'.", streamName);
+                // The server ended the subscription without an error: resubscribe like after any other drop.
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                _logger.LogError(ex, "Projection of EventStore stream '{EventStoreStream}' failed; resubscribing from the last checkpoint in {Delay}.",
+                    streamName, _settings.DelayBefore(failures));
+            }
 
-        // TODO: Add support for checkpointing or use persistent subscription.
-        await _eventStoreClient.SubscribeToStreamAsync(
-            streamName,
-            FromStream.Start,
-            EventAppeared,
-            resolveLinkTos: true,
-            SubscriptionDropped,
-            cancellationToken: cancellationToken);
-
-        _logger.LogInformation("Subscribed to EventStore Stream '{EventStoreStream}'.", streamName);
+            try
+            {
+                await Task.Delay(_settings.DelayBefore(Math.Max(failures, 1)), cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
     }
 
-    private Task EventAppeared(StreamSubscription subscription, ResolvedEvent @event, CancellationToken cancellationToken)
+    // Returns the new known checkpoint. Commits only on top of the known checkpoint, never on a freshly read one:
+    // a store that went backwards must cause a resubscribe, not a commit that forks the read side.
+    // Invariant: an event changes the read side at most once per key prefix, and the checkpoint never moves
+    // backwards, even with several instances of the service sharing the store.
+    private async Task<ulong?> Project(string streamName, ResolvedEvent resolvedEvent, ulong? known, CancellationToken cancellationToken)
     {
-        if (!_handlersMap.TryGetValue(@event.Event.EventType, out var handler))
+        var eventType = resolvedEvent.Event.EventType;
+        var position = resolvedEvent.OriginalEventNumber.ToUInt64();
+        _logger.LogDebug("Received {EventType} at position {Position} of '{EventStoreStream}'.",
+            eventType, position, streamName);
+        if (known >= position)
         {
-            _logger.LogInformation("Skipping event '{EventType}' because it is not mapped.", @event.Event.EventType);
-            return Task.CompletedTask;
+            // Only an adopted checkpoint (another instance's progress) is ahead of a delivered event. The store may have
+            // moved since it was adopted, so skip only what the stored checkpoint still includes.
+            var stored = await _store.GetCheckpoint();
+            var current = stored == known ? known : ReadSideMoved(streamName, stored, known, position);
+            _logger.LogDebug("Skipping {EventType} at position {Position}: checkpoint {Checkpoint} already includes it.",
+                eventType, position, current);
+            return current;
         }
 
-        handler(@event);
+        if (!_handlersMap.TryGetValue(eventType, out var handler))
+        {
+            _logger.LogInformation("Skipping event '{EventType}' because it is not mapped.", eventType);
+            return known;
+        }
 
-        return Task.CompletedTask;
+        cancellationToken.ThrowIfCancellationRequested();
+        T model;
+        switch (handler)
+        {
+            case Handler.Create(var build):
+                model = build(resolvedEvent);
+                break;
+            case Handler.Update(var getId, var apply):
+                var id = getId(resolvedEvent);
+                // One HMGET: the model and the checkpoint it was stored at. Only a model read at the known
+                // checkpoint may be changed; any other read means the read side moved.
+                var (current, readCheckpoint) = await _store.ReadForUpdate(id);
+                if (readCheckpoint != known)
+                {
+                    return ReadSideMoved(streamName, readCheckpoint, known, position);
+                }
+
+                model = current ?? throw new InvalidOperationException(
+                    $"{typeof(T).Name} {id} does not exist, so {eventType} cannot update it.");
+                apply(resolvedEvent, model);
+                break;
+            default:
+                throw new UnreachableException();
+        }
+
+        // Redis errors and timeouts throw to Run, which resolves them by resubscribing from the stored checkpoint.
+        switch (await _store.TryCommit(model, position, known))
+        {
+            case CommitResult.Committed:
+                _logger.LogDebug("Committed {EventType} for read model {ReadModelId} at position {Position}.",
+                    eventType, model.Id, position);
+                return position;
+            case CommitResult.Conflict(var stored):
+                return ReadSideMoved(streamName, stored, known, position);
+            default:
+                throw new UnreachableException();
+        }
     }
 
-    private void SubscriptionDropped(StreamSubscription subscription, SubscriptionDroppedReason reason, Exception exception)
-    {
-        _logger.LogError("Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'", subscription.SubscriptionId, reason);
-        _logger.LogError(exception, "{Exception}", exception.Message);
-    }
+    // The store holds another checkpoint than this subscription's known one. At or past the event: the event is
+    // already applied (another instance, or an earlier commit of this one whose reply was lost), so skip it and
+    // adopt the stored checkpoint. Otherwise the read side went backwards: throw, so Run resubscribes from it.
+    private static ulong? ReadSideMoved(string streamName, ulong? stored, ulong? known, ulong position) =>
+        stored >= position
+            ? stored
+            : throw new InvalidOperationException(
+                $"Checkpoint of '{streamName}' is {stored?.ToString() ?? "absent"}, but this subscription expected {known?.ToString() ?? "none"}. The read side changed under it; resubscribing from the stored checkpoint.");
 
     public void OnCreate<TEvent>(Func<TEvent, T> handler) where TEvent : Event
     {
-        MapEventHandler<TEvent>(resolvedEvent =>
-        {
-            var @event = GetEvent<TEvent>(resolvedEvent);
-            var model = handler(@event);
-
-            _repository.Add(model);
-
-            return model;
-        });
+        MapEventHandler<TEvent>(new Handler.Create(resolvedEvent => handler(GetEvent<TEvent>(resolvedEvent))));
     }
 
     public void OnUpdate<TEvent>(GetModelId<TEvent> getId, ModelUpdate<TEvent, T> update) where TEvent : Event
     {
-        MapEventHandler<TEvent>(resolvedEvent =>
-        {
-            var @event = GetEvent<TEvent>(resolvedEvent);
-            var model = _repository.GetById(getId(@event));
-
-            update(@event, model);
-
-            _repository.Add(model);
-
-            return model;
-        });
+        MapEventHandler<TEvent>(new Handler.Update(
+            resolvedEvent => getId(GetEvent<TEvent>(resolvedEvent)),
+            (resolvedEvent, model) => update(GetEvent<TEvent>(resolvedEvent), model)));
     }
 
-    private void MapEventHandler<TEvent>(TypedEventHandler<T, TEvent> typedEvent) where TEvent : class, IEvent
+    private void MapEventHandler<TEvent>(Handler handler) where TEvent : class, IEvent
     {
-        if (!_handlersMap.TryAdd(typeof(TEvent).Name, resolvedEvent => typedEvent(resolvedEvent)))
+        if (!_handlersMap.TryAdd(typeof(TEvent).Name, handler))
         {
             throw new ArgumentException($"Event type {typeof(TEvent).Name} already has a handler.");
         }

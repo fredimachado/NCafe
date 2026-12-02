@@ -48,11 +48,41 @@ public static class DependencyRegistration
         return builder;
     }
 
+    public static IHostApplicationBuilder AddRedisReadModels(this IHostApplicationBuilder builder, string connectionName)
+    {
+        if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(connectionName)))
+        {
+            // Fail fast. Service shouldn't be able to start with invalid configuration.
+            throw new InvalidOperationException($"Invalid Redis configuration: ConnectionStrings:{connectionName} is required.");
+        }
+
+        builder.AddRedisClient(connectionName);
+        builder.Services.AddOptions<ReadModelSettings>()
+                        .Bind(builder.Configuration.GetSection(ReadModelSettings.SectionName))
+                        .Validate(settings => ReadModelSettings.IsValidKeyPrefix(settings.KeyPrefix),
+                            "ReadModels:KeyPrefix is required and may contain only lowercase letters, digits and '-'.")
+                        .ValidateOnStart();
+        builder.Services.AddSingleton(typeof(IReadModelRepository<>), typeof(RedisReadModelRepository<>));
+        builder.Services.AddSingleton(typeof(RedisProjectionStore<>));
+
+        return builder;
+    }
+
     public static IServiceCollection AddEventStoreProjectionService<TModel>(this IServiceCollection services, IConfiguration configuration)
         where TModel : ReadModel
     {
         if (configuration.GetValue("EventStore:EnableProjections", false))
         {
+            services.AddOptions<ProjectionResubscribeSettings>()
+                    .Bind(configuration.GetSection(ProjectionResubscribeSettings.SectionName))
+                    .Validate(settings => settings.InitialDelay > TimeSpan.Zero,
+                        "EventStore:Resubscribe:InitialDelay must be greater than zero.")
+                    .Validate(settings => settings.MaxDelay >= settings.InitialDelay,
+                        "EventStore:Resubscribe:MaxDelay must not be less than InitialDelay.")
+                    .Validate(settings => settings.MaxDelay <= TimeSpan.FromMinutes(5),
+                        "EventStore:Resubscribe:MaxDelay must not exceed 5 minutes.")
+                    .ValidateOnStart();
+
             services.AddSingleton<IProjectionService<TModel>, EventStoreProjectionService<TModel>>();
         }
 
@@ -117,13 +147,6 @@ public static class DependencyRegistration
                                      type: ExchangeType.Topic,
                                      durable: true,
                                      autoDelete: false).GetAwaiter().GetResult();
-    }
-
-    public static IServiceCollection AddInMemoryReadModelRepository<T>(this IServiceCollection services) where T : ReadModel
-    {
-        services.AddSingleton<IReadModelRepository<T>, InMemoryReadModelRepository<T>>();
-
-        return services;
     }
 
 }

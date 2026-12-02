@@ -52,6 +52,20 @@ services:
         source: rabbitmq-volume-logs
         target: /var/log/rabbitmq
 
+  redis:
+    container_name: redis
+    image: redis:8.10
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes", "--appendfsync", "everysec"]
+    networks:
+      - ncafe
+    ports:
+      # Loopback only: this Redis has no password. The containerised APIs reach it as redis:6379 on the ncafe network.
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - type: volume
+        source: redis-volume-data
+        target: /data
+
 networks:
   ncafe:
     name: ncafe
@@ -66,4 +80,6 @@ volumes:
   rabbitmq-volume-data:
     driver: local
   rabbitmq-volume-logs:
+    driver: local
+  redis-volume-data:
     driver: local

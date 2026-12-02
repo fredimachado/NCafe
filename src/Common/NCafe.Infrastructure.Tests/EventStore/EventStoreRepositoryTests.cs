@@ -1,16 +1,15 @@
-using DotNet.Testcontainers.Builders;
 using KurrentDB.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NCafe.Core.Domain;
 using NCafe.Core.Exceptions;
 using NCafe.Core.Repositories;
+using NCafe.Infrastructure.Tests.Fixtures;
 using Shouldly;
-using System.Net;
 
 namespace NCafe.Infrastructure.Tests.EventStore;
 
-public sealed class EventStoreRepositoryTests
+public sealed class EventStoreRepositoryTests(KurrentDbFixture eventStore) : IClassFixture<KurrentDbFixture>
 {
     [Fact]
     public Task SavingNewAggregateTwice_ThrowsAggregateConflictException() => WithRepository(async repository =>
@@ -45,22 +44,10 @@ public sealed class EventStoreRepositoryTests
         aggregate.Id.ShouldBe(id);
     });
 
-    private static async Task WithRepository(Func<IRepository, Task> test)
+    private async Task WithRepository(Func<IRepository, Task> test)
     {
-        const int port = 2113;
-        await using var container = new ContainerBuilder("docker.kurrent.io/kurrent-latest/kurrentdb:26.1.1")
-            .WithEnvironment("KURRENTDB_INSECURE", "true")
-            .WithEnvironment("KURRENTDB_RUN_PROJECTIONS", "All")
-            .WithPortBinding(port, assignRandomHostPort: true)
-            .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilHttpRequestIsSucceeded(request => request.ForPort(port).ForPath("/health/live")
-                    .ForStatusCode(HttpStatusCode.NoContent)))
-            .Build();
-        await container.StartAsync();
-
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Configuration["ConnectionStrings:eventstore"] =
-            $"esdb://{container.Hostname}:{container.GetMappedPublicPort(port)}?tls=false";
+        builder.Configuration["ConnectionStrings:eventstore"] = eventStore.ConnectionString;
         builder.AddEventStore("eventstore");
         using var host = builder.Build();
         await test(host.Services.GetRequiredService<IRepository>());

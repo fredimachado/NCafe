@@ -16,6 +16,8 @@ on:
         required: true
       CONNECTIONSTRINGS__RABBITMQ:
         required: true
+      CONNECTIONSTRINGS__REDIS:
+        required: true
       KUBE_CONFIG:
         required: true
 
@@ -28,6 +30,7 @@ jobs:
     env:
       CONNECTIONSTRINGS__EVENTSTORE: ${{ secrets.CONNECTIONSTRINGS__EVENTSTORE }}
       CONNECTIONSTRINGS__RABBITMQ: ${{ secrets.CONNECTIONSTRINGS__RABBITMQ }}
+      CONNECTIONSTRINGS__REDIS: ${{ secrets.CONNECTIONSTRINGS__REDIS }}
 
     steps:
 

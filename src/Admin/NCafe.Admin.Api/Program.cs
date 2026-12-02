@@ -11,8 +11,8 @@ builder.AddServiceDefaults();
 
 // Add services to the container.
 builder.AddEventStore("eventstore");
+builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
-                .AddInMemoryReadModelRepository<Product>()
                 .AddHostedService<ProductProjectionService>();
 
 builder.Services.AddMediatR<CreateProduct>();

@@ -75,7 +75,7 @@ public class AddItemTests
             .Returns(Task.FromResult(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow)));
 
         A.CallTo(() => _productRepository.GetById(command.ProductId))
-            .Returns(null);
+            .Returns((Product)null);
 
         // Act
         var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));

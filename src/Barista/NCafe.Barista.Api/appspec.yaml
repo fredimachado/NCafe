@@ -19,9 +19,12 @@ environment:
     valueFromSecret: EventStoreConnectionString
   - name: ConnectionStrings__RabbitMq
     valueFromSecret: RabbitMqConnectionString
+  - name: ConnectionStrings__Redis
+    valueFromSecret: RedisConnectionString
 
 secrets:
   EventStoreConnectionString: "{{CONNECTIONSTRINGS__EVENTSTORE}}"
   RabbitMqConnectionString: "{{CONNECTIONSTRINGS__RABBITMQ}}"
+  RedisConnectionString: "{{CONNECTIONSTRINGS__REDIS}}"
 
 replicaCount: 1

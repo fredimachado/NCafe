@@ -20,6 +20,7 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 - **Kubernetes**
 - **EventStore**: Database for Event Sourcing where we store events as the source of truth instead of current state
 - **RabbitMQ**: Message broker used for asynchronous messaging
+- **Redis**: Read model (query) database and projection checkpoints
 
 ### Warning
 
@@ -41,7 +42,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Admin should be able to delete products
 - [ ] Cashier should be able to cancel order
 - [ ] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
-- [ ] Use a database for the read models (projections)
+- [x] Use a database for the read models (projections)
 - [ ] Move projection services to their own microservice so reads and writes are separate
 - [ ] Admin should be able to edit products
 
@@ -206,9 +207,9 @@ Implementations for all external dependencies are defined in this project. Like:
 
 - EventStore Repository and Projection Service
 - RabbitMQ publisher
+- Redis read model repository and projection store
 
-There are some other implementations in here as well, like a Logging decorator and
-read model repositories (only in-memory for now).
+There are some other implementations in here as well, like a Logging decorator.
 
 This project also contains methods for registering all the implementations for interfaces defined
 in the Core project.
@@ -238,23 +239,64 @@ after `CompletePreparation` is called (see the Barista.Domain project).
 
 ### Query
 
-This is the simplest part of the system. The handlers will use a read model repository to return one or more items from the
-query database (in-memory for now). The data from this database comes from a projection service, described below.
+This is the simplest part of the system. The handlers will use a read model repository (`IReadModelRepository<T>`, which is
+read-only) to return one or more items from the query database, Redis. The data in this database comes from a projection
+service, described below.
 
 ### Projections
 
-All Projection services subscribed to EventStore event streams (ex.: `baristaOrder`), will receive new events
-from EventStore and use it to update the query database (read model) if necessary.
+Each API runs a projection service (a .NET `BackgroundService`) for its read model. It subscribes to the EventStore category
+stream of that model (ex.: `$ce-baristaOrder`) and updates the read model in Redis for each new event.
 
-In NCafe, Projection services are implemented using .NET's `BackgroundService` running in the API projects, as the read models are
-being stored using an in-memory repository for the time being. But when switch to a proper database, we can easily move the
-projection specific code to it's own microservice. In fact, I think we will have to move the code, otherwise we need a way to run
-only one projection service in case there's a need to scale out (create more instances of) the API microservice. In case you're
-wondering why, it's because I'm imagining multiple projection services subscribed to the same streams and also using the same
-database. So they would all try to do the same inserts/updates. It looks like trouble.
+**Checkpoints.** A projection stores the position of the last event it applied, its checkpoint, next to its read models. A
+commit is one Redis script that writes the changed read model and the new checkpoint together, and only if the stored
+checkpoint is still the one the projection expects. So a read model change and its checkpoint are saved together or not at
+all.
 
-Also, when we move to a database, we'll need to save checkpoints, so when we restart the projection service we can tell EventStore
-that we only care about events from a specific position in the stream. Saving the version should be enough.
+**Restart and resubscribe.** On start, a projection reads its checkpoint and subscribes to the stream after it, so a restart
+resumes where it stopped and does not replay the whole stream. When anything fails (EventStore or Redis goes away, a handler
+throws), the projection logs an Error, waits, and subscribes again after the stored checkpoint. The wait starts at
+`EventStore:Resubscribe:InitialDelay` (default 1 second), doubles after each further failure and stops growing at
+`EventStore:Resubscribe:MaxDelay` (default 30 seconds).
+
+**A failing handler stalls its projection.** The checkpoint never moves past an event whose handler fails, so the projection
+retries that event, with an Error in the log each time, and never skips to later events. Someone has to fix the handler or the
+data. This is by design: a read model that silently skips an event is wrong without anyone knowing.
+
+**Two instances are safe.** Several instances of one API can share the same read models. Each event is applied once, and the
+checkpoint never moves backwards: an instance that finds a stored checkpoint at or past its event skips that event.
+
+**Keys.** Each projection keeps its read models and its checkpoint in one Redis hash. `ReadModels:KeyPrefix` (lowercase letters,
+digits and `-`) names each service's part of Redis, so services can share one Redis without sharing keys.
+
+| Key | Fields |
+|---|---|
+| `admin:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
+| `cashier:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
+| `barista:baristaOrder` | one field per order id, holding the order as JSON, plus `$checkpoint` |
+
+**When Redis goes back in time.** Redis writes an append-only file every second (`appendonly yes`, `appendfsync everysec`),
+so a crash or kill loses about one second of commits. A lost commit, a deleted key or a Redis restored from an older backup
+moves a projection's read models and its checkpoint back together, so the read side stays consistent, only older. A projection
+notices at its next event: it finds a checkpoint other than the one it expects, logs an Error saying the read side changed,
+subscribes again from the stored checkpoint (from the start if the key is gone) and rebuilds what was lost. Until that next
+event, an idle projection does not notice and the API serves the older read side. To rebuild a read side on purpose, delete
+its key (ex.: `DEL admin:product`) and create or change something of that type.
+
+**Reset EventStore and Redis together.** The checkpoints are positions in EventStore's streams. If you delete EventStore's data
+but keep Redis, the projections skip new events up to their old positions. Delete both volumes together (see
+[Run with docker](#run-with-docker); under Aspire they are `ncafe.apphost-<hash>-eventstore-data` and
+`ncafe.apphost-<hash>-redis-data`).
+
+Glossary:
+
+- **Checkpoint**: the position (in the `$ce-` stream) of the last event whose change is committed to the read side, stored in
+  the projection's hash under `$checkpoint`.
+- **Known checkpoint**: the checkpoint a running subscription believes Redis holds: the one it subscribed after, moved forward
+  by each commit or skip.
+- **Key prefix**: the per-service namespace of the read side in Redis (`ReadModels:KeyPrefix`).
+- **Commit**: one Redis script that writes a read model and its checkpoint together, only if the stored checkpoint equals
+  the known checkpoint.
 
 ## Run with .NET Aspire
 
@@ -265,7 +307,7 @@ or run it from the repo's root folder with the Aspire CLI:
 
     aspire run
 
-Aspire starts EventStore, RabbitMQ, the three APIs, the gateway and the Web UI (`web-ui`, a Vite dev server).
+Aspire starts EventStore, RabbitMQ, Redis, the three APIs, the gateway and the Web UI (`web-ui`, a Vite dev server).
 It prints a link to the dashboard.
 
 ![Aspire dashboard](images/aspire-dashboard.png?raw=true)
@@ -289,6 +331,24 @@ The commands below assume the Compose project is named `ncafe`. Replace the `nca
 Run the following command (repo's root folder):
 
     docker compose -f infrastructure-compose.yaml up -d
+
+This starts EventStore, RabbitMQ and Redis. Redis has no password, so it listens on `127.0.0.1:6379` only.
+
+To start over with empty data, remove the containers together with this Compose project's volumes. This resets EventStore
+and Redis together, as they must be (see [Projections](#projections)), and also empties RabbitMQ's queues, which is fine
+for a local reset. Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
+to every Compose command here. The commands are the same in bash and PowerShell.
+
+    docker compose -f infrastructure-compose.yaml down -v
+    docker compose -f infrastructure-compose.yaml up -d
+
+To rebuild only the read side and keep EventStore's data, empty Redis (it holds only the read models) and restart the
+APIs. They then project every event again from the start.
+
+    docker compose -f infrastructure-compose.yaml exec redis redis-cli FLUSHALL
+
+The first start of Redis with the append-only file on a volume that only has the older snapshot (`dump.rdb`) starts with an
+empty read side. The projections then rebuild it from EventStore once, so nothing needs doing.
 
 ### Starting the microservices
 
