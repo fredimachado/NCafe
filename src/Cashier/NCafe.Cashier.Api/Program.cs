@@ -1,6 +1,7 @@
 using MediatR;
 using NCafe.Cashier.Api.Projections;
 using NCafe.Cashier.Domain.Commands;
+using NCafe.Cashier.Domain.Messages;
 using NCafe.Cashier.Domain.Queries;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Infrastructure;
@@ -17,7 +18,7 @@ builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
                 .AddHostedService<ProductProjectionService>();
 
-builder.Services.AddRabbitMqPublisher(builder.Configuration);
+builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore");
 
 builder.Services.AddMediatR<CreateOrder>();
 builder.Services.AddExceptionProblemDetails();

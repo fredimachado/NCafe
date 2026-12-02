@@ -164,6 +164,76 @@ Handlers must be idempotent because RabbitMQ can deliver a message more than onc
 Barista acknowledges a redelivered order it already stored without storing or announcing it again.
 Compensation is still pending (backlog 6.3).
 
+#### Outbox relay
+
+A service publishes integration messages from its own stored events, not from its command handlers. The event store
+is the outbox: there is no outbox table. `EventStoreOutboxRelay` (Infrastructure) is a hosted service that reads the
+service's category stream through a KurrentDB persistent subscription, asks the service's `IOutboxMessageMapper`
+what each event means, and publishes the result with the confirmed publisher described above. The Cashier API
+registers it with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`, and the mapper turns
+`OrderPlaced` into `OrderPlacedMessage`.
+
+Settings (Cashier `appsettings.json`):
+
+- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier API
+  tests run without a broker or event store this way).
+- `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay`. The relay creates the group
+  if it is missing, from the start of the stream, with the `DispatchToSingle` strategy, `resolveLinkTos`, a message
+  timeout of 60 s and `maxRetryCount` from `EventStore:OutboxRelay:MaxRetryCount` (default 60, between 1 and 100).
+- `EventStore:OutboxRelay:InitialRetryDelay` and `MaxRetryDelay`: the backoff after a failed publish (defaults 1 s and
+  30 s; the maximum may not exceed 30 s). Invalid settings stop the service at startup.
+
+For each event the mapper returns one of three cases. **Publish**: the relay publishes the message, with the stored
+event id as `MessageId` and the aggregate id as `CorrelationId`, and acknowledges the event only after RabbitMQ
+confirms it. **Skip**: an integration event that must not be published; the relay logs the reason at Information and
+acknowledges it. **Ignore**: not an integration event; the relay acknowledges it. An event that cannot be read or
+mapped is parked at once with an Error log.
+
+When a publish fails (broker down, no bound queue, nack, or no confirm within 10 s), the relay logs a Warning, waits,
+and asks KurrentDB to redeliver the event. With the defaults it waits 1, 2, 4, 8 and 16 s, then 30 s between
+attempts, so an outage of several minutes neither parks the event nor spins. KurrentDB delivers an event at most
+`maxRetryCount + 1` times (61 with the default, about 28 minutes). On the last delivery the relay parks the event
+and logs an Error with the event type, event id and order id that points to "Parked events" below.
+Per delivery the relay holds the event for at most the 10 s publish timeout plus 30 s of backoff, which stays
+below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
+
+Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
+replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
+can publish an event again with the same `MessageId`. Barista ignores a duplicate order. Each event is in flight on
+one relay at a time (buffer size 1), so with two Cashier instances the events alternate between them rather than one
+standing by.
+
+Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
+`maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. To
+change a setting, update the group in the KurrentDB UI or delete it; a deleted group is recreated from the start of
+the stream and republishes every order, which Barista ignores as duplicates.
+
+`OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
+publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent
+them already; an order whose old publish failed stays undelivered.
+
+##### Parked events
+
+A parked event sits in the stream `$persistentsubscription-$ce-order::cashier-outbox-relay-parked`. Inspect it there
+first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent Subscriptions in the KurrentDB UI,
+then `$ce-order` / `cashier-outbox-relay`, then "Replay parked messages", or run:
+
+```sh
+curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-order/cashier-outbox-relay/replayParked
+```
+
+A replay can publish an order twice, and Barista ignores the duplicate.
+
+##### Glossary
+
+- **Outbox relay**: the hosted service in a service's API that reads that service's own event streams and publishes
+  integration messages to RabbitMQ. The event store is the outbox.
+- **Integration message**: an `IBusMessage` sent between services through RabbitMQ (for example `OrderPlacedMessage`).
+- **Relay group**: the KurrentDB persistent-subscription group the relay consumes. The server keeps its checkpoint.
+- **Parked event**: an event the relay gave up on. It is in `$persistentsubscription-<stream>::<group>-parked`, and an
+  operator replays it.
+- **Legacy `OrderPlaced`**: an `OrderPlaced` stored before the event carried `Items`. The relay skips it.
+
 ### Web UI
 
 NCafe.Web is a React SPA built with Vite, Tailwind CSS v4 and shadcn/ui. At startup the browser loads `/config.json`,
@@ -213,7 +283,8 @@ Open Swagger on the APIs' own addresses. Swagger UI and API `Location` headers u
 Implementations for all external dependencies are defined in this project. Like:
 
 - EventStore Repository and Projection Service
-- RabbitMQ publisher
+- Outbox relay (`EventStoreOutboxRelay`), which publishes integration messages from stored events
+- RabbitMQ publisher (confirmed) and consumer
 - Redis read model repository and projection store
 
 There are some other implementations in here as well, like a Logging decorator.
