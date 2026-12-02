@@ -44,3 +44,21 @@ jobs:
       with:
         name: TestResults
         path: ${{github.workspace}}/TestResults
+
+  web-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/UI/NCafe.Web
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: src/UI/NCafe.Web/package-lock.json
+    - run: npm ci
+    - run: npm run lint
+    - run: npm test
+    - run: npm run build

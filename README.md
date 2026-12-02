@@ -11,7 +11,8 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 
 ### Tech stack:
 
-- **C# 12/.NET 8**
+- **.NET 11**
+- **React 19, Vite, Tailwind CSS v4 and shadcn/ui**
 - **ASP.NET Core Minimal APIs**
 - **.NET Aspire**
 - **Docker**
@@ -128,20 +129,23 @@ to a RabbitMQ stream specifying a queue, a topic and a callback, which in case w
 
 ### Web UI
 
-The Web UI project is a Blazor WebAssembly project that interacts with the Admin, Barista and Cashier microservices.
-It stores the base address of each microservice in `wwwroot/appsettings.json`.
+NCafe.Web is a React SPA built with Vite, Tailwind CSS v4 and shadcn/ui. At startup the browser loads `/config.json`,
+which contains the base addresses of the Admin, Cashier and Barista APIs.
 
-It should work out of the box locally when running with .NET Aspire and docker compose, due to the port configuration
-in `services-compose.yaml` and `applicationUrl` (inside each microservice's `launchSettings.json`).
+With `aspire start`, open the `web-ui` endpoint from the Aspire dashboard. The Vite dev server serves `/config.json`
+using the API addresses from Aspire service discovery.
 
-For production, the base address should be set in `wwwroot/appsettings.json`. Since the Web UI project is a static site,
-I decided to deploy it inside a container running `nginx`. In the Dockerfile, I added a step to copy `prepare-appsettings.sh` to
-the `/docker-entrypoint.d/` folder. When nginx starts, it will run scripts inside this folder. The `prepare-appsettings.sh` script
-will replace the base addresses in `wwwroot/appsettings.json` with values from environment variables (`ADMIN_BASE_ADDRESS`,
-`CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`).
+The Docker image builds the SPA and serves it with nginx. Its entrypoint writes `config.json` at container startup
+from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Set all three to URLs reachable from
+the browser. Docker Compose reads them from `.env-local`, and the Kubernetes deployment sets them in `appspec.yaml`.
 
-For my deployment, since I'm using a local Kubernetes cluster and Nginx Proxy Manager, I hardcoded the base addresses in the
-`appspec.yaml`.
+For standalone development with Node.js 24, run the following commands from `src/UI/NCafe.Web`. The default
+`public/config.json` points to the Admin, Cashier and Barista APIs on localhost ports 5010, 5020 and 5030 respectively.
+
+```sh
+npm install
+npm run dev
+```
 
 ### Infrastructure
 
@@ -239,14 +243,13 @@ Run the following command to build and start all microservices containers:
 
     docker compose -f services-compose.yaml up -d
 
-### Starting the Web UI in Visual Studio
+### Starting the Web UI with Vite
 
-Sometimes, when working on the Web UI project, it might be worth to run the infrastructure and other
-services using docker compose and then run the Web UI project in Visual Studio. This way can be easier to debug.
-
-Run this command to start all services except web-ui:
+To develop the Web UI with Vite and run the APIs in Docker, start the infrastructure as above, then run:
 
     docker compose -f services-compose.yaml up -d --scale web-ui=0
+
+Follow the standalone development commands in [Web UI](#web-ui).
 
 ### Swagger
 
@@ -256,7 +259,7 @@ Run this command to start all services except web-ui:
 
 ## NCafe in action
 
-1. Start the NCafe.Web project (Blazor WebAssembly)
+1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
 4. Complete the order in the Barista page
