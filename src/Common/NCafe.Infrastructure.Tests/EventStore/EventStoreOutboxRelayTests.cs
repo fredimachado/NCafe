@@ -51,7 +51,10 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
     public async Task NackedPublish_IsRetriedAfterTheQueueDrains()
     {
         await using var connection = await broker.ConnectAsync();
-        await using var channel = await connection.CreateChannelAsync();
+        // With confirms, the pre-fill publish below returns only once the broker has enqueued it, so the queue is full
+        // before the relay publishes.
+        await using var channel = await connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
         // Classic: a quorum queue with the same arguments accepted two publishes before nacking.
         var full = await channel.QueueDeclareAsync("", durable: false, exclusive: true, autoDelete: true,
             arguments: new Dictionary<string, object?>

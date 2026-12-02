@@ -35,7 +35,10 @@ public sealed class RabbitMqPublisherTests(RabbitMqBrokerFixture broker) : IClas
     {
         using var host = await StartPublisherHostAsync();
         await using var connection = await broker.ConnectAsync();
-        await using var channel = await connection.CreateChannelAsync();
+        // With confirms, the pre-fill publish below returns only once the broker has enqueued it, so the queue is full
+        // before the count is read and before the publisher under test publishes.
+        await using var channel = await connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
         // A quorum queue with the same arguments accepted two publishes before nacking, so this one is classic.
         var queue = await channel.QueueDeclareAsync("", durable: false, exclusive: true, autoDelete: true,
             arguments: new Dictionary<string, object?>
