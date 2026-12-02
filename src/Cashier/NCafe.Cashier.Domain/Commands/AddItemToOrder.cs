@@ -20,7 +20,7 @@ internal sealed class AddItemToOrderHandler(
     public async Task Handle(AddItemToOrder command, CancellationToken cancellationToken)
     {
         var order = await _repository.GetById<Order>(command.OrderId) ?? throw new OrderNotFoundException(command.OrderId);
-        var product = _productReadRepository.GetById(command.ProductId) ?? throw new ProductNotFoundException(command.ProductId);
+        var product = await _productReadRepository.GetById(command.ProductId) ?? throw new ProductNotFoundException(command.ProductId);
 
         order.AddItem(new OrderItem(command.ProductId, product.Name, command.Quantity, product.Price));
 

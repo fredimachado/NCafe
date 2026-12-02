@@ -11,12 +11,11 @@ internal sealed class GetOrdersHandler(IReadModelRepository<BaristaOrder> orderR
 {
     private readonly IReadModelRepository<BaristaOrder> _orderRepository = orderRepository;
 
-    public Task<BaristaOrder[]> Handle(GetOrders query, CancellationToken cancellationToken)
+    public async Task<BaristaOrder[]> Handle(GetOrders query, CancellationToken cancellationToken)
     {
-        var orders = _orderRepository.GetAll()
+        return (await _orderRepository.GetAll())
             .Where(order => !order.IsCompleted)
             .OrderBy(order => order.OrderPlacedAt)
             .ToArray();
-        return Task.FromResult(orders);
     }
 }

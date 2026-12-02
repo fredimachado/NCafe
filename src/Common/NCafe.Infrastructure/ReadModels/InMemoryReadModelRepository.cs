@@ -12,13 +12,13 @@ internal class InMemoryReadModelRepository<T> : IReadModelRepository<T> where T 
         _items[model.Id] = model;
     }
 
-    public IEnumerable<T> GetAll()
+    public Task<IReadOnlyList<T>> GetAll()
     {
-        return [.. _items.Values];
+        return Task.FromResult<IReadOnlyList<T>>([.. _items.Values]);
     }
 
-    public T GetById(Guid id)
+    public Task<T> GetById(Guid id)
     {
-        return _items.TryGetValue(id, out var result) ? result : null;
+        return Task.FromResult(_items.TryGetValue(id, out var result) ? result : null);
     }
 }

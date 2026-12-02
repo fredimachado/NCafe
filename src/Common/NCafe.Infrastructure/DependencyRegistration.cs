@@ -121,7 +121,8 @@ public static class DependencyRegistration
 
     public static IServiceCollection AddInMemoryReadModelRepository<T>(this IServiceCollection services) where T : ReadModel
     {
-        services.AddSingleton<IReadModelRepository<T>, InMemoryReadModelRepository<T>>();
+        services.AddSingleton<InMemoryReadModelRepository<T>>();
+        services.AddSingleton<IReadModelRepository<T>>(sp => sp.GetRequiredService<InMemoryReadModelRepository<T>>());
 
         return services;
     }

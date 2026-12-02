@@ -2,7 +2,7 @@
 
 public interface IReadModelRepository<T> where T : ReadModel
 {
-    void Add(T model);
-    T GetById(Guid id);
-    IEnumerable<T> GetAll();
+    // Null when absent.
+    Task<T> GetById(Guid id);
+    Task<IReadOnlyList<T>> GetAll();
 }

@@ -3,22 +3,21 @@ using Microsoft.Extensions.Logging;
 using NCafe.Core.Domain;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
+using NCafe.Infrastructure.ReadModels;
 using System.Text.Json;
 
 namespace NCafe.Infrastructure.EventStore;
 
-internal delegate T TypedEventHandler<T, TEvent>(ResolvedEvent resolvedEvent) where T : class where TEvent : class, IEvent;
-
 internal sealed class EventStoreProjectionService<T>(
     KurrentDBClient KurrentDBClient,
-    IReadModelRepository<T> repository,
+    InMemoryReadModelRepository<T> repository,
     ILogger<EventStoreProjectionService<T>> logger) : IProjectionService<T> where T : ReadModel
 {
     private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
-    private readonly IReadModelRepository<T> _repository = repository;
+    private readonly InMemoryReadModelRepository<T> _repository = repository;
     private readonly ILogger _logger = logger;
 
-    private readonly Dictionary<string, Func<ResolvedEvent, T>> _handlersMap = [];
+    private readonly Dictionary<string, Func<ResolvedEvent, Task<T>>> _handlersMap = [];
 
     public async Task Start(CancellationToken cancellationToken)
     {
@@ -38,17 +37,15 @@ internal sealed class EventStoreProjectionService<T>(
         _logger.LogInformation("Subscribed to EventStore Stream '{EventStoreStream}'.", streamName);
     }
 
-    private Task EventAppeared(StreamSubscription subscription, ResolvedEvent @event, CancellationToken cancellationToken)
+    private async Task EventAppeared(StreamSubscription subscription, ResolvedEvent @event, CancellationToken cancellationToken)
     {
         if (!_handlersMap.TryGetValue(@event.Event.EventType, out var handler))
         {
             _logger.LogInformation("Skipping event '{EventType}' because it is not mapped.", @event.Event.EventType);
-            return Task.CompletedTask;
+            return;
         }
 
-        handler(@event);
-
-        return Task.CompletedTask;
+        await handler(@event);
     }
 
     private void SubscriptionDropped(StreamSubscription subscription, SubscriptionDroppedReason reason, Exception exception)
@@ -66,16 +63,16 @@ internal sealed class EventStoreProjectionService<T>(
 
             _repository.Add(model);
 
-            return model;
+            return Task.FromResult(model);
         });
     }
 
     public void OnUpdate<TEvent>(GetModelId<TEvent> getId, ModelUpdate<TEvent, T> update) where TEvent : Event
     {
-        MapEventHandler<TEvent>(resolvedEvent =>
+        MapEventHandler<TEvent>(async resolvedEvent =>
         {
             var @event = GetEvent<TEvent>(resolvedEvent);
-            var model = _repository.GetById(getId(@event));
+            var model = await _repository.GetById(getId(@event));
 
             update(@event, model);
 
@@ -85,9 +82,9 @@ internal sealed class EventStoreProjectionService<T>(
         });
     }
 
-    private void MapEventHandler<TEvent>(TypedEventHandler<T, TEvent> typedEvent) where TEvent : class, IEvent
+    private void MapEventHandler<TEvent>(Func<ResolvedEvent, Task<T>> handler) where TEvent : class, IEvent
     {
-        if (!_handlersMap.TryAdd(typeof(TEvent).Name, resolvedEvent => typedEvent(resolvedEvent)))
+        if (!_handlersMap.TryAdd(typeof(TEvent).Name, handler))
         {
             throw new ArgumentException($"Event type {typeof(TEvent).Name} already has a handler.");
         }
