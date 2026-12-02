@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Cashier/**'
+      - 'src/Common/**'
+      - 'src/Aspire/NCafe.ServiceDefaults/**'
+      - 'global.json'
       - 'contracts/**'
       - '.github/workflows/cashier-api.yml'
       - 'Directory.*.props'
@@ -55,8 +58,6 @@ jobs:
     - name: Build
       run: dotnet build ../../../NCafe.slnx -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
 
-    - name: Test
-      run: dotnet test ../../../NCafe.slnx -c Release --no-build --results-directory ./testresults --logger "trx;LogFileName=test_results.xml" /p:CollectCoverage=true /p:CoverletOutputFormat=opencover /p:CoverletOutput=./testresults/coverage/
     - name: Test
       id: test
       run: >
