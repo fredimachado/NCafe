@@ -17,8 +17,11 @@ resources:
 environment:
   - name: ConnectionStrings__EventStore
     valueFromSecret: SecretKey
+  - name: ConnectionStrings__Redis
+    valueFromSecret: RedisConnectionString
 
 secrets:
   SecretKey: "{{CONNECTIONSTRINGS__EVENTSTORE}}"
+  RedisConnectionString: "{{CONNECTIONSTRINGS__REDIS}}"
 
 replicaCount: 1

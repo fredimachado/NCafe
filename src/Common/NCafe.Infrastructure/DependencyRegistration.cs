@@ -48,6 +48,26 @@ public static class DependencyRegistration
         return builder;
     }
 
+    public static IHostApplicationBuilder AddRedisReadModels(this IHostApplicationBuilder builder, string connectionName)
+    {
+        if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(connectionName)))
+        {
+            // Fail fast. Service shouldn't be able to start with invalid configuration.
+            throw new InvalidOperationException($"Invalid Redis configuration: ConnectionStrings:{connectionName} is required.");
+        }
+
+        builder.AddRedisClient(connectionName);
+        builder.Services.AddOptions<ReadModelSettings>()
+                        .Bind(builder.Configuration.GetSection(ReadModelSettings.SectionName))
+                        .Validate(settings => ReadModelSettings.IsValidKeyPrefix(settings.KeyPrefix),
+                            "ReadModels:KeyPrefix is required and may contain only lowercase letters, digits and '-'.")
+                        .ValidateOnStart();
+        builder.Services.AddSingleton(typeof(IReadModelRepository<>), typeof(RedisReadModelRepository<>));
+        builder.Services.AddSingleton(typeof(RedisProjectionStore<>));
+
+        return builder;
+    }
+
     public static IServiceCollection AddEventStoreProjectionService<TModel>(this IServiceCollection services, IConfiguration configuration)
         where TModel : ReadModel
     {
