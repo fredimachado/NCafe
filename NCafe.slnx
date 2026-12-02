@@ -32,6 +32,7 @@
   </Folder>
   <Folder Name="/Common/tests/">
     <Project Path="src/Common/NCafe.Common.Tests/NCafe.Common.Tests.csproj" />
+    <Project Path="src/Common/NCafe.Infrastructure.Tests/NCafe.Infrastructure.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

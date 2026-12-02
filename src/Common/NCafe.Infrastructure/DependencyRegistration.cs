@@ -71,7 +71,10 @@ public static class DependencyRegistration
     public static IServiceCollection AddRabbitMqConsumerService(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<RabbitMqSettings>()
-                .Bind(configuration.GetSection(RabbitMqSettings.SectionName));
+                .Bind(configuration.GetSection(RabbitMqSettings.SectionName))
+                .Validate(settings => !string.IsNullOrWhiteSpace(settings.QueuePrefix),
+                    "RabbitMq:QueuePrefix is required for RabbitMQ consumers.")
+                .ValidateOnStart();
 
         return services.AddSingleton<IMessageSubscriber, RabbitMqMessageSubscriber>()
                        .AddHostedService<RabbitMqConsumerService>();
