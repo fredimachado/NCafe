@@ -26,6 +26,7 @@ internal class RabbitMqConsumerService(
     private readonly RabbitMqSettings _settings = options.Value;
     private readonly ILogger _logger = logger;
 
+    // Static and never disposed: it lives as long as the process and is shared by every consumer host in it.
     private readonly static ActivitySource ConsumerActivitySource = new("NCafe.MessageBus.Consumer");
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -67,6 +68,7 @@ internal class RabbitMqConsumerService(
         await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false,
             arguments: MainQueueArguments(deadLetterQueue), cancellationToken: cancellationToken);
 
+        await RabbitMqTopology.DeclareExchangeAsync(channel, exchange, cancellationToken);
         await channel.QueueBindAsync(queue, exchange, routingKey, cancellationToken: cancellationToken);
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken);
 
@@ -78,6 +80,15 @@ internal class RabbitMqConsumerService(
             using var activity = ConsumerActivitySource.StartActivity($"{args.RoutingKey} receive", ActivityKind.Consumer);
 
             var messageId = args.BasicProperties.MessageId;
+            var correlationId = args.BasicProperties.CorrelationId;
+            using var logScope = _logger.BeginScope(new Dictionary<string, object>
+            {
+                ["MessageId"] = messageId,
+                ["CorrelationId"] = correlationId,
+            });
+            activity?.SetTag("messaging.message.id", messageId);
+            activity?.SetTag("messaging.message.conversation_id", correlationId);
+
             object message;
             try
             {
@@ -162,8 +173,6 @@ internal class RabbitMqConsumerService(
         catch
         {
         }
-
-        ConsumerActivitySource?.Dispose();
     }
 
     private static MessageAttribute GeAttribute(MemberInfo type)

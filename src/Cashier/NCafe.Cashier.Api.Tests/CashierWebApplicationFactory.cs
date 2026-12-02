@@ -33,7 +33,6 @@ public class CashierWebApplicationFactory<TProgram>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Environment.SetEnvironmentVariable("EventStore__EnableProjections", "false");
-        Environment.SetEnvironmentVariable("RabbitMq__InitializeExchange", "false");
 
         builder.ConfigureServices(services =>
         {

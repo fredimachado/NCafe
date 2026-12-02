@@ -140,6 +140,13 @@ In case the microservice needs to consume integration events, register the Rabbi
 service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
 notifies the Web UI through SignalR.
 
+**Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
+before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
+returns only after RabbitMQ confirms it, and throws when the message is unroutable (no bound queue), nacked, or not
+confirmed within its timeout. The publisher sets the AMQP `MessageId` and `CorrelationId` from the caller, and the
+consumer adds both to its log scope and to its `NCafe.MessageBus.Consumer` span (`messaging.message.id`,
+`messaging.message.conversation_id`).
+
 **Failure handling.** The consumer retries transient failures in process with exponential backoff, up to
 `RabbitMq:Retry:MaxAttempts` total attempts (default 4). The first retry waits `RabbitMq:Retry:InitialDelay`
 (default 200 ms) and each subsequent retry doubles the delay. The consumer acknowledges a successful attempt.

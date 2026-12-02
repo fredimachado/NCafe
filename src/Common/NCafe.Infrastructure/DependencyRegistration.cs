@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using NCafe.Core.MessageBus;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
@@ -13,7 +12,6 @@ using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.Http;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using NCafe.Infrastructure.ReadModels;
-using RabbitMQ.Client;
 
 namespace NCafe.Infrastructure;
 
@@ -100,12 +98,8 @@ public static class DependencyRegistration
         services.AddOptions<RabbitMqSettings>()
                 .Bind(configuration.GetSection(RabbitMqSettings.SectionName));
 
-        services.AddSingleton<IBusPublisher, RabbitMqPublisher>();
-
-        if (configuration.GetValue("RabbitMq:InitializeExchange", false))
-        {
-            InitializeRabbitMqExchange(services);
-        }
+        services.AddSingleton<RabbitMqPublisher>();
+        services.AddSingleton<IBusPublisher>(sp => sp.GetRequiredService<RabbitMqPublisher>());
 
         return services;
     }
@@ -134,19 +128,6 @@ public static class DependencyRegistration
 
         return messageSubscriber ??
             throw new InvalidOperationException("Message Subscriber is not registered. Make sure to call Services.AddRabbitMqConsumerService.");
-    }
-
-    private static void InitializeRabbitMqExchange(IServiceCollection services)
-    {
-        using var scope = services.BuildServiceProvider().CreateScope();
-        var connection = scope.ServiceProvider.GetRequiredService<IConnection>();
-        var settings = scope.ServiceProvider.GetRequiredService<IOptions<RabbitMqSettings>>();
-
-        using var channel = connection.CreateChannelAsync().GetAwaiter().GetResult();
-        channel.ExchangeDeclareAsync(exchange: ExchangeNameProvider.Get(settings.Value.ExchangeName),
-                                     type: ExchangeType.Topic,
-                                     durable: true,
-                                     autoDelete: false).GetAwaiter().GetResult();
     }
 
 }

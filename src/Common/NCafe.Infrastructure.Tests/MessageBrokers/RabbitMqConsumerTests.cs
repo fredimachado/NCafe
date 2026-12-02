@@ -38,7 +38,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         using (var publisher = CreateHost())
         {
             await publisher.StartAsync();
-            await publisher.Services.GetRequiredService<IBusPublisher>().Publish(message);
+            await PublishAsync(publisher, message);
             await publisher.StopAsync();
         }
 
@@ -62,6 +62,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         await publisher.StartAsync();
         await using var channel = await publisher.Services.GetRequiredService<IConnection>().CreateChannelAsync();
         var queue = await channel.QueueDeclareAsync("", durable: false, exclusive: true, autoDelete: true);
+        await RabbitMqTopology.DeclareExchangeAsync(channel, _exchange, CancellationToken.None);
         await channel.QueueBindAsync(queue.QueueName, _exchange, RoutingKey);
 
         var received = new TaskCompletionSource<DeliveryModes>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -73,7 +74,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         };
         await channel.BasicConsumeAsync(queue.QueueName, autoAck: true, consumer);
 
-        await publisher.Services.GetRequiredService<IBusPublisher>().Publish(new TestMessage(Guid.NewGuid()));
+        await PublishAsync(publisher, new TestMessage(Guid.NewGuid()));
 
         var deliveryMode = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
         deliveryMode.ShouldBe(DeliveryModes.Persistent);
@@ -171,18 +172,17 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         }))
         {
             await host.StartAsync();
-            var publisher = host.Services.GetRequiredService<IBusPublisher>();
 
-            await publisher.Publish(first);
+            await PublishAsync(host, first);
             await firstSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(30));
             scopes.Count.ShouldBe(3);
             scopes.Distinct().Count().ShouldBe(3);
 
-            await publisher.Publish(second);
+            await PublishAsync(host, second);
             var delivered = await secondReceived.Task.WaitAsync(TimeSpan.FromSeconds(30));
             delivered.ShouldBe(second);
             // At prefetch 1 the broker delivers the sentinel only after the second message is settled.
-            await publisher.Publish(sentinel);
+            await PublishAsync(host, sentinel);
             (await sentinelReceived.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(sentinel);
             await host.StopAsync();
             finishSentinel.SetResult();
@@ -208,7 +208,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         await host.StartAsync();
         var message = new TestMessage(Guid.NewGuid());
 
-        await host.Services.GetRequiredService<IBusPublisher>().Publish(message);
+        await PublishAsync(host, message);
 
         var body = await ReceiveBodyAsync(DeadLetterQueue);
         body.ShouldBe(JsonSerializer.SerializeToUtf8Bytes(message));
@@ -228,7 +228,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         await host.StartAsync();
         var message = new TestMessage(Guid.NewGuid());
 
-        await host.Services.GetRequiredService<IBusPublisher>().Publish(message);
+        await PublishAsync(host, message);
 
         var body = await ReceiveBodyAsync(DeadLetterQueue);
         body.ShouldBe(JsonSerializer.SerializeToUtf8Bytes(message));
@@ -286,7 +286,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         })))
         {
             await host.StartAsync();
-            await host.Services.GetRequiredService<IBusPublisher>().Publish(message);
+            await PublishAsync(host, message);
             await firstAttempt.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await backoffStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await host.StopAsync();
@@ -316,7 +316,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         }, maxAttempts: 1))
         {
             await host.StartAsync();
-            await host.Services.GetRequiredService<IBusPublisher>().Publish(message);
+            await PublishAsync(host, message);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await host.StopAsync();
             failAttempt.SetException(new TimeoutException());
@@ -331,6 +331,71 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         (await channel.MessageCountAsync(DeadLetterQueue)).ShouldBe(0u);
     }
 
+    [Fact]
+    public async Task ConsumerStartedBeforeAnyPublisher_DeclaresExchange()
+    {
+        using var host = CreateConsumerHost();
+
+        await host.StartAsync();
+
+        await using var connection = await broker.ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync();
+        await channel.ExchangeDeclarePassiveAsync(_exchange);
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task ReceivedMessage_CarriesMessageIdAndCorrelationIdInScopeAndSpan()
+    {
+        // A consumer host disposed earlier in the process must not silence the consumer spans of later hosts.
+        using (var first = CreateConsumerHost())
+        {
+            await first.StartAsync();
+            await first.StopAsync();
+        }
+
+        var identity = new MessageIdentity(Guid.NewGuid(), Guid.NewGuid());
+        var span = new TaskCompletionSource<Activity>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "NCafe.MessageBus.Consumer",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity =>
+            {
+                if (Equals(activity.GetTagItem("messaging.destination"), _exchange))
+                {
+                    span.TrySetResult(activity);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var scopes = new List<object>();
+        var consumerLog = new ConsumerLog((_, _) => { }, state =>
+        {
+            lock (scopes)
+            {
+                scopes.Add(state);
+            }
+        });
+        using var host = CreateConsumerHost(consumerLog: consumerLog);
+        await host.StartAsync();
+
+        await host.Services.GetRequiredService<RabbitMqPublisher>()
+            .Publish(new TestMessage(Guid.NewGuid()), identity, TimeSpan.FromSeconds(30), CancellationToken.None);
+
+        var activity = await span.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        activity.GetTagItem("messaging.message.id").ShouldBe(identity.MessageId.ToString());
+        activity.GetTagItem("messaging.message.conversation_id").ShouldBe(identity.CorrelationId.ToString());
+        lock (scopes)
+        {
+            scopes.OfType<IEnumerable<KeyValuePair<string, object>>>().ShouldContain(scope =>
+                scope.Contains(new KeyValuePair<string, object>("MessageId", identity.MessageId.ToString())) &&
+                scope.Contains(new KeyValuePair<string, object>("CorrelationId", identity.CorrelationId.ToString())));
+        }
+
+        await host.StopAsync();
+    }
+
     [Theory]
     [InlineData(0, "00:00:00.010")]
     [InlineData(3, "00:00:02")]
@@ -341,6 +406,10 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
 
         await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
     }
+
+    private static Task PublishAsync(IHost host, TestMessage message)
+        => host.Services.GetRequiredService<RabbitMqPublisher>()
+            .Publish(message, new MessageIdentity(Guid.NewGuid(), message.Id), TimeSpan.FromSeconds(30), CancellationToken.None);
 
     private ActivityListener ObserveFinishedDeliveries(Action onFinished)
     {
@@ -396,7 +465,6 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         {
             ["ConnectionStrings:rabbitmq"] = broker.ConnectionString,
             ["RabbitMq:ExchangeName"] = _exchange,
-            ["RabbitMq:InitializeExchange"] = "true",
             ["RabbitMq:Retry:MaxAttempts"] = maxAttempts.ToString(CultureInfo.InvariantCulture),
             ["RabbitMq:Retry:InitialDelay"] = initialDelay,
         });
@@ -421,9 +489,13 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         return builder.Build();
     }
 
-    private sealed class ConsumerLog(Action<LogLevel, Exception?> onLog) : ILogger<RabbitMqConsumerService>
+    private sealed class ConsumerLog(Action<LogLevel, Exception?> onLog, Action<object>? onScope = null) : ILogger<RabbitMqConsumerService>
     {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            onScope?.Invoke(state);
+            return null;
+        }
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
@@ -443,6 +515,10 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
     public string ConnectionString => _container.GetConnectionString();
 
     public Task<IConnection> ConnectAsync() => new ConnectionFactory { Uri = new Uri(ConnectionString) }.CreateConnectionAsync();
+
+    public Task PauseAsync() => _container.PauseAsync();
+
+    public Task UnpauseAsync() => _container.UnpauseAsync();
 
     public Task InitializeAsync() => _container.StartAsync();
 
