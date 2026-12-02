@@ -3,6 +3,7 @@ import { z } from 'zod'
 const orderIdentity = z.object({
   id: z.string(),
   orderPlacedAt: z.iso.datetime({ offset: true }),
+  version: z.number().int().nonnegative(),
 })
 const items = z.array(z.object({ name: z.string(), quantity: z.number() }))
 
@@ -24,6 +25,7 @@ export function fromHubOrder(order: HubOrder): BaristaOrder {
     customerName: order.customer,
     items: order.orderItems,
     orderPlacedAt: order.orderPlacedAt,
+    version: order.version,
   }
 }
 

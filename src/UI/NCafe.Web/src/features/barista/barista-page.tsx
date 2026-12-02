@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
@@ -73,8 +73,8 @@ export function BaristaPage() {
 
   const complete = useMutation({
     mutationKey: preparedKey,
-    mutationFn: ({ id }: BaristaOrder) =>
-      apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id } }),
+    mutationFn: ({ id, version }: BaristaOrder) =>
+      apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id, version } }),
     onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: ordersKey })
       const snapshot = queryClient.getQueryData<BaristaOrder[]>(ordersKey)
@@ -87,6 +87,12 @@ export function BaristaPage() {
       toast.success(`${order.customerName}'s order is ready`)
     },
     onError: (error, order, snapshot) => {
+      if (isVersionConflict(error)) {
+        // The ticket is out of date; the reload shows the order as it is now, so the snapshot is not restored.
+        void queryClient.invalidateQueries({ queryKey: ordersKey })
+        toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'The orders have been reloaded.' })
+        return
+      }
       if (snapshot) {
         queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) =>
           list.some(({ id }) => id === snapshot.id) ? list : upsertOrder(list, snapshot),
