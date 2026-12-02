@@ -4,22 +4,23 @@ using NCafe.Core.Repositories;
 
 namespace NCafe.Cashier.Domain.Commands;
 
-public record CreateOrder(string CreatedBy) : IRequest<Guid>;
+// Version is the new order's stream revision, which the next write sends back.
+public sealed record CreatedOrder(Guid Id, long Version);
+
+public record CreateOrder(string CreatedBy) : IRequest<CreatedOrder>;
 
 internal sealed class CreateOrderHandler(
     IRepository repository,
-    TimeProvider timeProvider) : IRequestHandler<CreateOrder, Guid>
+    TimeProvider timeProvider) : IRequestHandler<CreateOrder, CreatedOrder>
 {
     private readonly IRepository _repository = repository;
     private readonly TimeProvider _timeProvider = timeProvider;
 
-    public async Task<Guid> Handle(CreateOrder command, CancellationToken cancellationToken)
+    public async Task<CreatedOrder> Handle(CreateOrder command, CancellationToken cancellationToken)
     {
         var orderId = Guid.NewGuid();
         var order = new Order(orderId, command.CreatedBy, _timeProvider.GetUtcNow());
 
-        await _repository.Save(order);
-
-        return orderId;
+        return new CreatedOrder(orderId, await _repository.Save(order));
     }
 }

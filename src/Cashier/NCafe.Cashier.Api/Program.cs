@@ -46,25 +46,16 @@ app.MapGet("/products", async (IMediator mediator) =>
 .WithName("GetProducts");
 
 app.MapPost("/orders", async (IMediator mediator, CreateOrder command) =>
-{
-    var orderId = await mediator.Send(command);
-    return Results.Created("/orders", orderId);
-})
+    Results.Created("/orders", await mediator.Send(command)))
 .WithName("CreateOrder");
 
 app.MapPost("/orders/add-item", async (IMediator mediator, AddItemToOrder command) =>
-{
-    await mediator.Send(command);
-    return Results.Accepted();
-})
+    Results.Accepted(value: await mediator.Send(command)))
 .WithName("AddItemToOrder");
 
 app.MapPost("/orders/remove-item", async (IMediator mediator, RemoveItemFromOrder command) =>
-    {
-        await mediator.Send(command);
-        return Results.Accepted();
-    })
-    .WithName("RemoveItemFromOrder");
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("RemoveItemFromOrder");
 
 app.MapPost("/orders/place", async (IMediator mediator, PlaceOrder command) =>
 {

@@ -3,10 +3,12 @@ using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Exceptions;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.Repositories;
+using System.Text.Json.Serialization;
 
 namespace NCafe.Cashier.Domain.Commands;
 
-public record PlaceOrder(Guid OrderId, Customer Customer) : IRequest;
+// JsonRequired: a body without version is a 400, not a write at revision 0.
+public record PlaceOrder(Guid OrderId, Customer Customer, [property: JsonRequired] long Version) : IRequest;
 
 internal sealed class PlaceOrderHandler(
     IRepository repository,
@@ -17,7 +19,7 @@ internal sealed class PlaceOrderHandler(
 
     public async Task Handle(PlaceOrder command, CancellationToken cancellationToken)
     {
-        var order = await _repository.GetById<Order>(command.OrderId) ?? throw new OrderNotFoundException(command.OrderId);
+        var order = await _repository.GetById<Order>(command.OrderId, command.Version) ?? throw new OrderNotFoundException(command.OrderId);
 
         order.PlaceOrder(command.Customer, _timeProvider.GetUtcNow());
 

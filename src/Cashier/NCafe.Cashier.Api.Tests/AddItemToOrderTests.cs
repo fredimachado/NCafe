@@ -2,6 +2,7 @@ using FakeItEasy;
 using Microsoft.AspNetCore.Mvc;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.ReadModels;
+using NCafe.Core.Domain;
 using Shouldly;
 using System.Net;
 using System.Net.Http.Json;
@@ -14,14 +15,16 @@ public class AddItemToOrderTests(CashierWebApplicationFactory<Program> factory) 
     private readonly HttpClient _client = factory.CreateClient();
 
     [Fact]
-    public async Task AddItemToOrder_ShouldReturnAcceptedStatus()
+    public async Task AddItemToOrder_ReturnsTheNewVersion()
     {
         // Arrange
         var orderId = Guid.NewGuid();
         var productId = Guid.NewGuid();
 
-        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId))
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow)));
+        A.CallTo(() => _factory.FakeRepository.Save(A<AggregateRoot>.That.Matches(order => order.Id == orderId)))
+            .Returns(1L);
 
         A.CallTo(() => _factory.FakeProductRepository.GetById(productId))
             .Returns(new Product { Name = "Latte", Price = 5 });
@@ -29,10 +32,25 @@ public class AddItemToOrderTests(CashierWebApplicationFactory<Program> factory) 
         // Act
         var response = await _client.PostAsJsonAsync(
             $"/orders/add-item",
-            new { OrderId = orderId, ProductId = productId, Quantity = 1 });
+            new { OrderId = orderId, ProductId = productId, Quantity = 1, Version = 0 });
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        (await response.Content.ReadAsStringAsync()).ShouldBe("""{"version":1}""");
+    }
+
+    [Fact]
+    public async Task AddItemToOrder_WithoutVersion_ReturnsBadRequestProblem()
+    {
+        var orderId = Guid.NewGuid();
+
+        var response = await _client.PostAsJsonAsync(
+            "/orders/add-item",
+            new { OrderId = orderId, ProductId = Guid.NewGuid(), Quantity = 1 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        await ReadProblem(response);
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, A<long>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -40,14 +58,14 @@ public class AddItemToOrderTests(CashierWebApplicationFactory<Program> factory) 
     {
         var orderId = Guid.NewGuid();
         var productId = Guid.NewGuid();
-        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId))
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, 0))
             .Returns(new Order(orderId, "cashier-1", DateTimeOffset.UtcNow));
         A.CallTo(() => _factory.FakeProductRepository.GetById(productId))
             .Returns(new Product { Name = "Latte", Price = 5 });
 
         var response = await _client.PostAsJsonAsync(
             "/orders/add-item",
-            new { OrderId = orderId, ProductId = productId, Quantity = 0 });
+            new { OrderId = orderId, ProductId = productId, Quantity = 0, Version = 0 });
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var problem = await ReadProblem(response);
