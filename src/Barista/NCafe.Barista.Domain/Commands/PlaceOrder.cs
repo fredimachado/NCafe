@@ -9,11 +9,9 @@ namespace NCafe.Barista.Domain.Commands;
 public record PlaceOrder(Guid Id, OrderItem[] OrderItems, string Customer) : IRequest<PlaceOrderResult>;
 public record OrderItem(Guid ProductId, string Name, int Quantity, decimal Price);
 
-// Closed: the private constructor lets only the nested records derive, so these two cases are all there is.
-public abstract record PlaceOrderResult
+// Closed: only this assembly can derive from it, and both cases are sealed, so these two are all there is.
+public closed record PlaceOrderResult
 {
-    private PlaceOrderResult() { }
-
     // Version is the new order's stream revision, which screens send back to complete it.
     public sealed record Placed(long Version) : PlaceOrderResult;
 
