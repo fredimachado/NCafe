@@ -23,7 +23,7 @@ export function PlaceOrderDialog({ open, onOpenChange, itemsLabel, total, onPlac
   onOpenChange: (open: boolean) => void
   itemsLabel: string
   total: number
-  /** Resolves true when the order was placed. */
+  /** Resolves true to close the dialog: the order was placed, or it ended (a version conflict, or before it was sent). */
   onPlace: (customerName: string) => Promise<boolean>
 }) {
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { customerName: '' } })

@@ -126,7 +126,7 @@ export function useCart(cashierBaseAddress: string) {
       productId, { type: 'remove', productId }, `Couldn’t remove ${name}`, openedIn, false,
       (order) => write('orders/remove-item', order, { productId, quantity }),
     ),
-    /** Resolves true when the cart is done with this order: placed, or ended by a version conflict. */
+    /** Resolves true when the cart is done with this order: placed, ended by a version conflict, or already ended. */
     place: (customerName: string, openedIn: number) => withOrder(openedIn, false, async (order) => {
       await post('orders/place', { orderId: order.id, customer: { name: customerName }, version: order.version })
       return null
