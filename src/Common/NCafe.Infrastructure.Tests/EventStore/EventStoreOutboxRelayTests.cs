@@ -322,6 +322,30 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         queue.Received.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task UnresolvedLink_IsParked_AndLaterEventsFlow()
+    {
+        var queue = await BindQueueAsync();
+        var log = new RelayLog();
+        var deletedId = Guid.NewGuid();
+        await AppendAsync(new ToPublish { Id = deletedId });
+        // The category stream keeps its link to the event; resolving it now finds nothing.
+        await eventStore.Client.DeleteAsync($"{_category}-{deletedId:N}", StreamState.Any);
+
+        await StartRelayAsync(log);
+        var appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+
+        await queue.WaitForAsync(appended.EventId.ToGuid());
+        // The delete also links a $metadata event into the category, which the relay parks as unmappable.
+        await WaitForParkedAsync(2);
+        log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Get("Target"))
+            .ShouldContain($"0@{_category}-{deletedId:N}");
+        // No Warning: the relay never dropped its subscription over the link.
+        log.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
+        await queue.DrainAsync();
+        queue.Received.Select(r => r.MessageId).ShouldBe([appended.EventId.ToGuid().ToString()]);
+    }
+
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()

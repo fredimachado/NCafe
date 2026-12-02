@@ -7,6 +7,7 @@ using NCafe.Core.Domain;
 using NCafe.Core.MessageBus;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using System.Diagnostics;
+using System.Text;
 
 namespace NCafe.Infrastructure.EventStore;
 
@@ -141,6 +142,17 @@ internal sealed class EventStoreOutboxRelay(
     private async Task RelayAsync(KurrentDBPersistentSubscriptionsClient.PersistentSubscriptionResult subscription,
         ResolvedEvent resolved, int retryCount, int maxRetryCount, CancellationToken stoppingToken)
     {
+        // A link whose target stream was deleted arrives without its event. Nothing can be published for it, and
+        // leaving it would block the group, so it is parked; its data names the missing target ("number@stream").
+        if (resolved.Event is null)
+        {
+            var link = resolved.Link;
+            _logger.LogError("Parking link {LinkEventId} at {LinkStream}/{LinkNumber}: its target {Target} no longer exists.",
+                link.EventId.ToGuid(), link.EventStreamId, link.EventNumber.ToInt64(), Encoding.UTF8.GetString(link.Data.Span));
+            await subscription.Nack(PersistentSubscriptionNakEventAction.Park, "Unresolved link", resolved);
+            return;
+        }
+
         var eventType = resolved.Event.EventType;
         // The resolved event's id, not the link's, so the message id stays stable whatever links to the event.
         var eventId = resolved.Event.EventId.ToGuid();
