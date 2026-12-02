@@ -12,13 +12,16 @@ function devConfigPlugin(): Plugin {
     name: 'ncafe-dev-config',
     configureServer(server) {
       server.middlewares.use('/config.json', (_request, response, next) => {
-        const adminBaseAddress = serviceAddress('admin-api')
-        const cashierBaseAddress = serviceAddress('cashier-api')
-        const baristaBaseAddress = serviceAddress('barista-api')
-        if (!adminBaseAddress || !cashierBaseAddress || !baristaBaseAddress) return next()
+        // Prefixes match the routes in src/Gateway/NCafe.Gateway/appsettings.json.
+        const gateway = serviceAddress('gateway')
+        if (!gateway) return next()
 
         response.setHeader('Content-Type', 'application/json')
-        response.end(JSON.stringify({ adminBaseAddress, cashierBaseAddress, baristaBaseAddress }))
+        response.end(JSON.stringify({
+          adminBaseAddress: `${gateway}/admin`,
+          cashierBaseAddress: `${gateway}/cashier`,
+          baristaBaseAddress: `${gateway}/barista`,
+        }))
       })
     },
   }
