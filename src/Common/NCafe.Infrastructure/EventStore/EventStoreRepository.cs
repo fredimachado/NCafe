@@ -11,7 +11,7 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
     private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
     private readonly ILogger _logger = logger;
 
-    public async Task<TAggregate> GetById<TAggregate>(Guid id) where TAggregate : AggregateRoot
+    private async Task<TAggregate> Load<TAggregate>(Guid id) where TAggregate : AggregateRoot
     {
         _logger.LogInformation("Loading aggregate {AggregateType} with ID {AggregateId}", typeof(TAggregate).Name, id);
 
@@ -51,7 +51,7 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
     // write that raced in between.
     public async Task<TAggregate> GetById<TAggregate>(Guid id, long expectedVersion) where TAggregate : AggregateRoot
     {
-        var aggregate = await GetById<TAggregate>(id);
+        var aggregate = await Load<TAggregate>(id);
         if (aggregate is not null && aggregate.Version != expectedVersion)
         {
             _logger.LogInformation("Aggregate {AggregateType} with ID {AggregateId} is at version {Version}, not {ExpectedVersion}",
