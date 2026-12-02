@@ -74,6 +74,11 @@ public static class DependencyRegistration
                 .Bind(configuration.GetSection(RabbitMqSettings.SectionName))
                 .Validate(settings => !string.IsNullOrWhiteSpace(settings.QueuePrefix),
                     "RabbitMq:QueuePrefix is required for RabbitMQ consumers.")
+                .Validate(settings => settings.Retry is { MaxAttempts: >= 1 and <= 10 },
+                    "RabbitMq:Retry:MaxAttempts must be between 1 and 10.")
+                .Validate(settings => settings.Retry is { } retry &&
+                    retry.InitialDelay >= TimeSpan.Zero && retry.InitialDelay <= TimeSpan.FromSeconds(10),
+                    "RabbitMq:Retry:InitialDelay must be between 0 and 10 seconds.")
                 .ValidateOnStart();
 
         return services.AddSingleton<IMessageSubscriber, RabbitMqMessageSubscriber>()
