@@ -1,0 +1,45 @@
+using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.Extensions.Options;
+using NCafe.Gateway;
+using Yarp.ReverseProxy.Transforms;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+builder.Services.AddOptions<GatewayCorsOptions>()
+    .BindConfiguration(GatewayCorsOptions.SectionName)
+    .Validate(
+        options => options.AllowedOrigins is [_, ..] && options.AllowedOrigins.All(GatewayCorsOptions.IsOrigin),
+        "Cors:AllowedOrigins must list one or more origins, each scheme://host[:port] with no path or trailing slash, for example http://localhost:5173.")
+    .ValidateOnStart();
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>()
+    .Configure<IOptions<GatewayCorsOptions>>((cors, gateway) => cors.AddDefaultPolicy(policy => policy
+        .WithOrigins(gateway.Value.AllowedOrigins)
+        .AllowAnyMethod()
+        .AllowAnyHeader()));
+
+builder.Services.AddReverseProxy()
+    .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+    .AddServiceDiscoveryDestinationResolver()
+    // Older API images can send wildcard CORS headers during a rollout.
+    .AddTransforms(transforms => transforms.AddResponseTransform(context =>
+    {
+        var headers = context.HttpContext.Response.Headers;
+        foreach (var name in headers.Keys.Where(key => key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            headers.Remove(name);
+        }
+
+        return ValueTask.CompletedTask;
+    }));
+
+var app = builder.Build();
+
+app.MapDefaultEndpoints();
+app.UseCors();
+app.MapReverseProxy();
+app.MapGet("/healthz", () => "OK");
+
+app.Run();

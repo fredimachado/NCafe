@@ -27,6 +27,12 @@
     <Project Path="src/Cashier/NCafe.Cashier.Api.Tests/NCafe.Cashier.Api.Tests.csproj" />
     <Project Path="src/Cashier/NCafe.Cashier.Domain.Tests/NCafe.Cashier.Domain.Tests.csproj" />
   </Folder>
+  <Folder Name="/Gateway/">
+    <Project Path="src/Gateway/NCafe.Gateway/NCafe.Gateway.csproj" />
+  </Folder>
+  <Folder Name="/Gateway/tests/">
+    <Project Path="src/Gateway/NCafe.Gateway.Tests/NCafe.Gateway.Tests.csproj" />
+  </Folder>
   <Folder Name="/Common/">
     <Project Path="src/Common/NCafe.Core/NCafe.Core.csproj" />
     <Project Path="src/Common/NCafe.Infrastructure/NCafe.Infrastructure.csproj" />
