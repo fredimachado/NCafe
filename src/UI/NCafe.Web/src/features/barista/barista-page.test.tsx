@@ -131,6 +131,27 @@ test('restores a failed completion and keeps orders that arrived while it was pe
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
 })
 
+test("shows the server's reason when completing an order fails", async () => {
+  const detail = "Order 'ana-order' was not found."
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) {
+      return Response.json({ title: 'Not Found', status: 404, detail }, {
+        status: 404,
+        headers: { 'Content-Type': 'application/problem+json' },
+      })
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+
+  expect(await screen.findByText(detail)).toBeInTheDocument()
+})
+
 test('keeps an order that arrives while the initial GET is pending', async () => {
   const orders = deferResponse(() => Response.json([ana]))
   vi.stubGlobal('fetch', vi.fn(orders.respond))
