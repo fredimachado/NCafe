@@ -1,4 +1,3 @@
-using System.Text;
 using FakeItEasy;
 using NCafe.Contracts;
 using Shouldly;
@@ -37,12 +36,9 @@ public sealed class XunitPactOutputTests
     public void WriteLine_WhenHelperAccepts_WritesToHelper()
     {
         var helper = A.Fake<ITestOutputHelper>();
-        var written = new StringBuilder();
-        A.CallTo(() => helper.WriteLine(A<string>._)).Invokes((string line) => written.Append(line));
 
         new XunitPactOutput(helper).WriteLine("active line");
 
-        written.ToString().ShouldBe("active line");
         A.CallTo(() => helper.WriteLine("active line")).MustHaveHappenedOnceExactly();
     }
 }
