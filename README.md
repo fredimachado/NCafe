@@ -212,8 +212,14 @@ Group settings, `MaxRetryCount` included, apply only when the group is created. 
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
 also reads the stored `messageTimeout`: if it is shorter than the publish timeout plus `MaxRetryDelay` plus a 20 s
 margin (60 s with the defaults), KurrentDB would redeliver events the relay still holds, so the relay logs an Error
-and does not consume the group, retrying with backoff until the group is fixed. To change a setting, update the group in the KurrentDB UI or delete it; a deleted group is recreated from the start of
-the stream and republishes every order, which Barista ignores as duplicates.
+and does not consume the group, retrying with backoff until the group is fixed. The relay also stays off a group whose
+settings it cannot read.
+
+To change a setting, update the existing group in place: in the KurrentDB UI (Persistent Subscriptions, edit the
+`cashier-outbox-relay` group on `$ce-order` and set its message timeout or max retry count) or with
+`KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
+subscribes. Avoid deleting the group: the relay recreates it from `StartFrom` (the start of the stream), so it
+republishes every order (Barista ignores them as duplicates), and the group's parked events are lost.
 
 `OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
 publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent

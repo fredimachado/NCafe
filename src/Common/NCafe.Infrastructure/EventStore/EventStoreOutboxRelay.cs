@@ -124,7 +124,8 @@ internal sealed class EventStoreOutboxRelay(
         {
             _logger.LogError("Group {GroupName} on {Stream} has MessageTimeout {Stored}, but the relay needs at least {Required} "
                 + "(publish timeout, EventStore:OutboxRelay:MaxRetryDelay and settlement margin). The relay does not consume "
-                + "the group until it is recreated with a longer timeout. See README, \"Outbox relay\".",
+                + "the group until its message timeout is raised to at least that value; update the existing group in place "
+                + "rather than deleting it. See README, \"Outbox relay\".",
                 _settings.GroupName, _settings.Stream, settings.MessageTimeout, required);
             return null;
         }
