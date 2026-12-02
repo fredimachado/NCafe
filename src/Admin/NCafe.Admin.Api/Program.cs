@@ -47,9 +47,10 @@ app.MapPost("/products", async (IMediator mediator, CreateProduct command) =>
 })
 .WithName("CreateProduct");
 
-app.MapDelete("/products/{id}", async (IMediator mediator, Guid id) =>
+// version is the revision the screen showed; a non-nullable query parameter makes it required (400 when missing).
+app.MapDelete("/products/{id}", async (IMediator mediator, Guid id, long version) =>
 {
-    await mediator.Send(new DeleteProduct(id));
+    await mediator.Send(new DeleteProduct(id, version));
     return Results.NoContent();
 }).WithName("DeleteProduct");
 
