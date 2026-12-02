@@ -77,36 +77,28 @@ export function BaristaPage() {
       apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id, version } }),
     onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: ordersKey })
-      // A cancelled reload (after a conflict or a reconnect) leaves the orders invalidated; the write below clears that
-      // flag, so read it first.
-      const reloadCancelled = queryClient.getQueryState(ordersKey)?.isInvalidated === true
       const snapshot = queryClient.getQueryData<BaristaOrder[]>(ordersKey)
       queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) => removeOrder(list, id))
-      return { reloadCancelled, ticket: snapshot?.find((order) => order.id === id) }
+      return snapshot?.find((order) => order.id === id)
     },
     onSuccess: (_data, order) => {
       changesDuringFetch.current?.set(order.id, null)
       queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) => removeOrder(list, order.id))
       toast.success(`${order.customerName}'s order is ready`)
     },
-    onError: (error, order, context) => {
+    onError: (error, order, snapshot) => {
       if (isVersionConflict(error)) {
         // The ticket is out of date; the reload shows the order as it is now, so the snapshot is not restored.
         void queryClient.invalidateQueries({ queryKey: ordersKey })
         toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
         return
       }
-      const ticket = context?.ticket
-      if (ticket) {
+      if (snapshot) {
         queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) =>
-          list.some(({ id }) => id === ticket.id) ? list : upsertOrder(list, ticket),
+          list.some(({ id }) => id === snapshot.id) ? list : upsertOrder(list, snapshot),
         )
       }
       toast.error(`Could not complete ${order.customerName}'s order`, { description: error.message })
-    },
-    // Replaces a reload this completion cancelled. A reload its own conflict started is joined, not restarted.
-    onSettled: (_data, _error, _order, context) => {
-      if (context?.reloadCancelled) void queryClient.invalidateQueries({ queryKey: ordersKey }, { cancelRefetch: false })
     },
   })
   const pendingOrderIds = useMutationState({
