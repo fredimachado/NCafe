@@ -13,7 +13,39 @@ namespace NCafe.Infrastructure.Tests.EventStore;
 public sealed class EventStoreRepositoryTests
 {
     [Fact]
-    public async Task SavingNewAggregateTwice_ThrowsAggregateConflictException()
+    public Task SavingNewAggregateTwice_ThrowsAggregateConflictException() => WithRepository(async repository =>
+    {
+        var id = Guid.NewGuid();
+
+        await repository.Save(new TestAggregate(id));
+
+        var conflict = await Should.ThrowAsync<AggregateConflictException>(() => repository.Save(new TestAggregate(id)));
+        conflict.AggregateType.ShouldBe(typeof(TestAggregate));
+        conflict.AggregateId.ShouldBe(id);
+        conflict.InnerException.ShouldBeOfType<WrongExpectedVersionException>();
+    });
+
+    [Fact]
+    public Task GetById_MissingStream_ReturnsNull() => WithRepository(async repository =>
+    {
+        var aggregate = await repository.GetById<TestAggregate>(Guid.NewGuid());
+
+        aggregate.ShouldBeNull();
+    });
+
+    [Fact]
+    public Task GetById_SavedAggregate_LoadsIt() => WithRepository(async repository =>
+    {
+        var id = Guid.NewGuid();
+        await repository.Save(new TestAggregate(id));
+
+        var aggregate = await repository.GetById<TestAggregate>(id);
+
+        aggregate.ShouldNotBeNull();
+        aggregate.Id.ShouldBe(id);
+    });
+
+    private static async Task WithRepository(Func<IRepository, Task> test)
     {
         const int port = 2113;
         await using var container = new ContainerBuilder("docker.kurrent.io/kurrent-latest/kurrentdb:26.1.1")
@@ -31,15 +63,7 @@ public sealed class EventStoreRepositoryTests
             $"esdb://{container.Hostname}:{container.GetMappedPublicPort(port)}?tls=false";
         builder.AddEventStore("eventstore");
         using var host = builder.Build();
-        var repository = host.Services.GetRequiredService<IRepository>();
-        var id = Guid.NewGuid();
-
-        await repository.Save(new TestAggregate(id));
-
-        var conflict = await Should.ThrowAsync<AggregateConflictException>(() => repository.Save(new TestAggregate(id)));
-        conflict.AggregateType.ShouldBe(typeof(TestAggregate));
-        conflict.AggregateId.ShouldBe(id);
-        conflict.InnerException.ShouldBeOfType<WrongExpectedVersionException>();
+        await test(host.Services.GetRequiredService<IRepository>());
     }
 
     private sealed class TestAggregate : AggregateRoot
