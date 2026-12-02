@@ -13,6 +13,15 @@
         "services__cashier-api__http__0": "http://localhost:5020",
         "services__barista-api__http__0": "http://localhost:5030"
       }
+    },
+    "aspire": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5040",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
     }
   }
 }
