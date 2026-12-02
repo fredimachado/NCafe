@@ -1,0 +1,5 @@
+{
+  "adminBaseAddress": "http://localhost:5010",
+  "cashierBaseAddress": "http://localhost:5020",
+  "baristaBaseAddress": "http://localhost:5030"
+}
