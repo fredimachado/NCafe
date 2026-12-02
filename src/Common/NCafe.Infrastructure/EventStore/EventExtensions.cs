@@ -1,4 +1,4 @@
-﻿using EventStore.Client;
+﻿using KurrentDB.Client;
 using NCafe.Core.Domain;
 using System.Text;
 using System.Text.Json;

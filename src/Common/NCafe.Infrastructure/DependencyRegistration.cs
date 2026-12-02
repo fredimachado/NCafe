@@ -30,7 +30,7 @@ public static class DependencyRegistration
 
     public static IHostApplicationBuilder AddEventStore(this IHostApplicationBuilder builder, string connectionName)
     {
-        builder.AddEventStoreClient(connectionName);
+        builder.AddKurrentDBClient(connectionName);
         builder.Services.AddTransient<IRepository, EventStoreRepository>();
 
         return builder;
@@ -91,11 +91,11 @@ public static class DependencyRegistration
         var connection = scope.ServiceProvider.GetRequiredService<IConnection>();
         var settings = scope.ServiceProvider.GetRequiredService<IOptions<RabbitMqSettings>>();
 
-        var channel = connection.CreateModel();
-        channel.ExchangeDeclare(exchange: ExchangeNameProvider.Get(settings.Value.ExchangeName),
-                                type: ExchangeType.Topic,
-                                durable: true,
-                                autoDelete: false);
+        using var channel = connection.CreateChannelAsync().GetAwaiter().GetResult();
+        channel.ExchangeDeclareAsync(exchange: ExchangeNameProvider.Get(settings.Value.ExchangeName),
+                                     type: ExchangeType.Topic,
+                                     durable: true,
+                                     autoDelete: false).GetAwaiter().GetResult();
     }
 
     public static IServiceCollection AddInMemoryReadModelRepository<T>(this IServiceCollection services) where T : ReadModel

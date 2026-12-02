@@ -13,30 +13,31 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
     private readonly RabbitMqSettings _settings = options.Value;
     private readonly ILogger _logger = logger;
 
-    public Task Publish<T>(T message) where T : class, IBusMessage
+    public async Task Publish<T>(T message) where T : class, IBusMessage
     {
         var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(typeof(T).Name);
         var exchange = ExchangeNameProvider.Get(_settings.ExchangeName);
 
-        using var channel = _connection.CreateModel();
+        await using var channel = await _connection.CreateChannelAsync();
 
         RabbitMqHelper.AddMessagingTags(Activity.Current, message, ExchangeType.Topic, exchange, routingKey);
 
         var body = JsonSerializer.SerializeToUtf8Bytes(message);
 
-        var basicProperties = channel.CreateBasicProperties();
-        basicProperties.MessageId = Guid.NewGuid().ToString("N");
-        basicProperties.CorrelationId = Guid.NewGuid().ToString("N");
-        basicProperties.Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var basicProperties = new BasicProperties
+        {
+            MessageId = Guid.NewGuid().ToString("N"),
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        };
 
-        channel.BasicPublish(exchange,
-                             routingKey,
-                             basicProperties,
-                             body);
+        await channel.BasicPublishAsync(exchange,
+                                        routingKey,
+                                        mandatory: false,
+                                        basicProperties,
+                                        body);
 
         _logger.LogInformation("Published {MessageType} message with routing key {RoutingKey} to Exchange {Exchange}. Message: {@Message}",
             message.GetType().Name, routingKey, exchange, message);
-
-        return Task.CompletedTask;
     }
 }

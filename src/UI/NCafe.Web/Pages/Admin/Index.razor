@@ -41,8 +41,8 @@
            DataSource="@_products"
            Total="@(_products.Length)"
            HidePagination="true">
-        <Column @bind-Field="@context.Name" Sortable />
-        <Column @bind-Field="@context.Price" Format="C2" Sortable />
+        <PropertyColumn Property="p => p.Name" Sortable />
+        <PropertyColumn Property="p => p.Price" Format="C2" Sortable />
         <ActionColumn Title="Action">
             <Space>
               <SpaceItem><Button Danger OnClick="@(() => ShowDeleteConfirm(context.Id))">Delete</Button></SpaceItem>
@@ -73,8 +73,8 @@
         {
             Title = "Delete item",
             Content = $"Are you sure you want to delete {productName}?",
-            OkType = "danger",
-            Icon = @<Icon Type="exclamation-circle" Theme="outline"></Icon>
+            OkButtonProps = new ButtonProps { Danger = true },
+            Icon = @<Icon Type="exclamation-circle"></Icon>
         });
 
         if (confirmed)
@@ -90,7 +90,7 @@
         response.EnsureSuccessStatusCode();
 
         var product = _products.Single(p => p.Id == id);
-        await _message.Info($"{product.Name} has been deleted.");
+        await _message.InfoAsync($"{product.Name} has been deleted.");
         _products = _products.Where(p => p.Id != id).ToArray();
     }
 }

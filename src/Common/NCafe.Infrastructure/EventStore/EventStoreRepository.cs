@@ -1,13 +1,13 @@
-﻿using EventStore.Client;
+﻿using KurrentDB.Client;
 using Microsoft.Extensions.Logging;
 using NCafe.Core.Domain;
 using NCafe.Core.Repositories;
 
 namespace NCafe.Infrastructure.EventStore;
 
-internal class EventStoreRepository(EventStoreClient eventStoreClient, ILogger<EventStoreRepository> logger) : IRepository
+internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<EventStoreRepository> logger) : IRepository
 {
-    private readonly EventStoreClient _eventStoreClient = eventStoreClient;
+    private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
     private readonly ILogger _logger = logger;
 
     public async Task<TAggregate> GetById<TAggregate>(Guid id) where TAggregate : AggregateRoot
@@ -58,11 +58,11 @@ internal class EventStoreRepository(EventStoreClient eventStoreClient, ILogger<E
 
         var result = await _eventStoreClient.AppendToStreamAsync(
             streamName,
-            StreamRevision.FromInt64(expectedVersion),
+            expectedVersion < 0 ? StreamState.NoStream : StreamState.StreamRevision((ulong)expectedVersion),
             eventsToAppend);
 
         _logger.LogInformation("Saved aggregate {AggregateType} with ID {AggregateId}. Version: {Version}",
-            aggregate.GetType().Name, aggregate.Id, result.NextExpectedStreamRevision.ToInt64());
+            aggregate.GetType().Name, aggregate.Id, result.NextExpectedStreamState.ToInt64());
 
         aggregate.ClearPendingEvents();
     }

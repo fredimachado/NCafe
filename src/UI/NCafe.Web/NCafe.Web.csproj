@@ -3,6 +3,9 @@
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
+    <!-- No native relinking/AOT needed. The wasm-tools workload's ReadWasmProps task
+         doesn't support MSBuild -mt, which Aspire's coordinated build uses. -->
+    <UsingBrowserRuntimeWorkload>false</UsingBrowserRuntimeWorkload>
   </PropertyGroup>
 
   <ItemGroup>

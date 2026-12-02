@@ -33,7 +33,7 @@
                     <span style="text-align: right;">@(item.Total.ToString("C"))</span>
                     <Popconfirm Title="Are you sure delete this item?"
                                 OnConfirm="@(() => RemoveItem(item.ProductId))">
-                        <button class="remove-item-btn"><Icon Type="delete" Theme="outline"/></button>
+                        <button class="remove-item-btn"><Icon Type="delete"/></button>
                     </Popconfirm>
                 </li>
             }

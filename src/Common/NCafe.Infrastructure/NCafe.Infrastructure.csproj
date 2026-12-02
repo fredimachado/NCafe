@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.RabbitMQ.Client" />
+    <PackageReference Include="CommunityToolkit.Aspire.KurrentDB" />
     <PackageReference Include="MediatR" />
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>

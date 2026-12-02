@@ -1,4 +1,4 @@
-using EventStore.Client;
+using KurrentDB.Client;
 using Microsoft.Extensions.Logging;
 using NCafe.Core.Domain;
 using NCafe.Core.Projections;
@@ -10,11 +10,11 @@ namespace NCafe.Infrastructure.EventStore;
 internal delegate T TypedEventHandler<T, TEvent>(ResolvedEvent resolvedEvent) where T : class where TEvent : class, IEvent;
 
 internal sealed class EventStoreProjectionService<T>(
-    EventStoreClient eventStoreClient,
+    KurrentDBClient KurrentDBClient,
     IReadModelRepository<T> repository,
     ILogger<EventStoreProjectionService<T>> logger) : IProjectionService<T> where T : ReadModel
 {
-    private readonly EventStoreClient _eventStoreClient = eventStoreClient;
+    private readonly KurrentDBClient _eventStoreClient = KurrentDBClient;
     private readonly IReadModelRepository<T> _repository = repository;
     private readonly ILogger _logger = logger;
 

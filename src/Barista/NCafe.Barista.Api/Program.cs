@@ -14,10 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
-builder.AddRabbitMQClient("rabbitmq", configureConnectionFactory: config =>
-{
-    config.DispatchConsumersAsync = true;
-});
+builder.AddRabbitMQClient("rabbitmq");
 
 // Add services to the container.
 builder.AddEventStore("eventstore");
