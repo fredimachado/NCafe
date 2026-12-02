@@ -1,0 +1,116 @@
+import { useId, useState } from 'react'
+import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { formatCurrency } from '@/lib/format'
+import { cartItemsLabel, cartTotal, type Cart, type CartLine, type Product } from './cart'
+
+export function OrderPanel({ cart, onAdd, onDecrement, onRemove, onCheckout, className }: {
+  cart: Cart
+  onAdd: (product: Product) => void
+  onDecrement: (line: CartLine) => void
+  onRemove: (line: CartLine) => void
+  onCheckout: () => void
+  className?: string
+}) {
+  const titleId = useId()
+  const [removing, setRemoving] = useState<CartLine | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  return (
+    <section aria-labelledby={titleId} className={className}>
+      <Card className="gap-0 py-0 shadow-sm">
+        <CardHeader className="border-b py-4">
+          <CardTitle><h2 id={titleId} className="text-base font-semibold">Current order</h2></CardTitle>
+          {cart.lines.length > 0 && <CardAction><Badge variant="secondary">{cartItemsLabel(cart)}</Badge></CardAction>}
+        </CardHeader>
+
+        <CardContent className="px-0">
+          {cart.lines.length === 0 ? (
+            <Empty className="py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><ShoppingBag /></EmptyMedia>
+                <EmptyTitle>No items yet</EmptyTitle>
+                <EmptyDescription>Tap a product to start an order</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <ul className="max-h-[50svh] divide-y overflow-y-auto">
+              {cart.lines.map((line) => (
+                <li key={line.productId} className="flex items-center gap-3 px-4 py-3 animate-in fade-in slide-in-from-top-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{line.name}</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums">{formatCurrency(line.unitPrice)} each</p>
+                  </div>
+                  <div className="flex items-center rounded-lg bg-muted p-0.5">
+                    <Button variant="ghost" size="icon-xs" aria-label={`Remove one ${line.name}`} onClick={() => onDecrement(line)}>
+                      <Minus />
+                    </Button>
+                    <span className="w-7 text-center font-mono text-sm tabular-nums">{line.quantity}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Add one ${line.name}`}
+                      onClick={() => onAdd({ id: line.productId, name: line.name, price: line.unitPrice })}
+                    >
+                      <Plus />
+                    </Button>
+                  </div>
+                  <span className="w-16 text-right font-mono text-sm font-medium tabular-nums">
+                    {formatCurrency(line.quantity * line.unitPrice)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove ${line.name}`}
+                    className="text-muted-foreground hover:text-destructive"
+                    onClick={() => { setRemoving(line); setConfirmOpen(true) }}
+                  >
+                    <Trash2 />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+
+        <CardFooter className="flex-col items-stretch gap-4 border-t bg-muted/40 py-4">
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm text-muted-foreground">Total</span>
+            <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums">{formatCurrency(cartTotal(cart))}</span>
+          </div>
+          <Button size="lg" className="h-11 w-full text-base" disabled={cart.lines.length === 0} onClick={onCheckout}>
+            Place order
+          </Button>
+        </CardFooter>
+      </Card>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {removing?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removing && `${removing.quantity} × ${removing.name} will be taken off this order.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => removing && onRemove(removing)}>Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}

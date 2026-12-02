@@ -1,0 +1,33 @@
+import { expect, test } from 'vitest'
+import { cartReducer, cartTotal, emptyCart, type Cart, type CartLine } from './cart'
+
+const latte = { id: 'latte', name: 'Latte', price: 4.9 }
+const mocha = { id: 'mocha', name: 'Mocha', price: 5.4 }
+
+const line = (product: typeof latte, quantity: number): CartLine =>
+  ({ productId: product.id, name: product.name, unitPrice: product.price, quantity })
+
+test('adding the same product twice gives one line with quantity 2', () => {
+  const cart = [latte, latte].reduce<Cart>((c, product) => cartReducer(c, { type: 'add', product }), emptyCart)
+
+  expect(cart.lines).toEqual([line(latte, 2)])
+})
+
+test('decrementing a line at quantity 1 removes it', () => {
+  const cart: Cart = { orderId: 'order-1', lines: [line(latte, 1), line(mocha, 2)] }
+
+  expect(cartReducer(cart, { type: 'decrement', productId: 'latte' }).lines).toEqual([line(mocha, 2)])
+})
+
+test('the total sums quantity times unit price', () => {
+  const cart: Cart = { orderId: 'order-1', lines: [line(latte, 2), line(mocha, 1)] }
+
+  expect(cartTotal(cart)).toBeCloseTo(2 * 4.9 + 5.4)
+})
+
+test('restoreLine puts a removed quantity-3 line back at its index', () => {
+  const before: Cart = { orderId: 'order-1', lines: [line(mocha, 1), line(latte, 3), line({ id: 'tea', name: 'Tea', price: 3 }, 1)] }
+  const removed = cartReducer(before, { type: 'remove', productId: 'latte' })
+
+  expect(cartReducer(removed, { type: 'restoreLine', line: line(latte, 3), index: 1 })).toEqual(before)
+})
