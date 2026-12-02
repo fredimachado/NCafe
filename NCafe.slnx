@@ -54,6 +54,10 @@
     <File Path="README.md" />
     <File Path="services-compose.yaml" />
   </Folder>
+  <Folder Name="/Solution Items/contracts/">
+    <File Path="contracts/PactFiles.cs" />
+    <File Path="contracts/pacts/Barista-Cashier.json" />
+  </Folder>
   <Folder Name="/Solution Items/scripts/">
     <File Path="scripts/generate-artifacts" />
     <File Path="scripts/update-nginx" />
