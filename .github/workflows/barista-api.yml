@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Barista/**'
+      - 'src/Common/**'
+      - 'src/Aspire/NCafe.ServiceDefaults/**'
+      - 'global.json'
       - 'contracts/**'
       - '.github/workflows/barista-api.yml'
       - 'Directory.*.props'

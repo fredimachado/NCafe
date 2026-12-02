@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/UI/**'
+      - 'global.json'
       - '.github/workflows/web-ui.yml'
       - 'Directory.*.props'
   workflow_dispatch:
