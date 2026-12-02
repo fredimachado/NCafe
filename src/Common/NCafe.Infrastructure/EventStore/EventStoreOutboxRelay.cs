@@ -89,7 +89,7 @@ internal sealed class EventStoreOutboxRelay(
     }
 
     // Returns the group's stored maxRetryCount: KurrentDB enforces that value, whatever this relay is configured with.
-    // Returns null when the stored messageTimeout is too short for the relay's timing budget.
+    // Returns null when the stored settings are missing or the stored messageTimeout is too short for the relay's timing budget.
     private async Task<int?> EnsureGroupAsync(CancellationToken cancellationToken)
     {
         try
@@ -110,9 +110,11 @@ internal sealed class EventStoreOutboxRelay(
         var settings = info.Settings;
         if (settings is null)
         {
-            _logger.LogWarning("Group {GroupName} on {Stream} reported no settings; assuming MaxRetryCount {Configured}.",
-                _settings.GroupName, _settings.Stream, _settings.MaxRetryCount);
-            return _settings.MaxRetryCount;
+            // Without the stored settings the timeout cannot be checked, so the relay does not consume the group.
+            _logger.LogError("Group {GroupName} on {Stream} reported no settings, so the relay cannot check its message timeout "
+                + "or retry limit; it does not consume the group and asks again after a backoff.",
+                _settings.GroupName, _settings.Stream);
+            return null;
         }
 
         // KurrentDB enforces the stored messageTimeout too. Shorter than one delivery's budget, it would redeliver an
