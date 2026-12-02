@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - 'src/Gateway/**'
+      - 'src/Aspire/NCafe.ServiceDefaults/**'
       - '.github/workflows/gateway.yml'
       - 'Directory.*.props'
   workflow_dispatch:

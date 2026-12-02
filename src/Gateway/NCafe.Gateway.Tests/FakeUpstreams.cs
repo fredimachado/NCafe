@@ -32,7 +32,7 @@ public sealed class FakeUpstreams : IAsyncLifetime
             });
             app.MapFallback("/{**path}", async context =>
             {
-                if (context.Request.Path == "/orderHub" && context.WebSockets.IsWebSocketRequest)
+                if (name == "barista-api" && context.Request.Path == "/orderHub" && context.WebSockets.IsWebSocketRequest)
                 {
                     using var socket = await context.WebSockets.AcceptWebSocketAsync();
                     var buffer = new byte[128];
