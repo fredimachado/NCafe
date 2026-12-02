@@ -1,0 +1,178 @@
+import { StrictMode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, expect, test, vi } from 'vitest'
+import { ThemeProvider } from '@/components/theme-provider'
+import { Toaster } from '@/components/ui/sonner'
+import { ConfigProvider } from '@/lib/config-context'
+import { routes } from '@/router'
+import type { HubOrder } from './orders'
+
+const hub = vi.hoisted(() => ({
+  on: vi.fn<(name: string, handler: (order: HubOrder) => void) => void>(),
+  onreconnected: vi.fn<(handler: () => void) => void>(),
+  start: vi.fn(async () => {}),
+}))
+
+vi.mock('@microsoft/signalr', () => ({
+  HubConnectionBuilder: class {
+    withUrl() { return this }
+    withAutomaticReconnect() { return this }
+    build() {
+      return {
+        on: hub.on,
+        onreconnecting() {},
+        onreconnected: hub.onreconnected,
+        onclose() {},
+        start: hub.start,
+        stop: async () => {},
+      }
+    }
+  },
+}))
+
+const ana = {
+  id: 'ana-order',
+  customerName: 'Ana',
+  items: [{ name: 'Latte', quantity: 2 }],
+  orderPlacedAt: '2026-12-02T00:00:00Z',
+}
+const ben: HubOrder = {
+  id: 'ben-order',
+  customer: 'Ben',
+  orderItems: [{ name: 'Mocha', quantity: 1 }],
+  orderPlacedAt: '2026-12-02T00:01:00Z',
+}
+const baristaBaseAddress = 'http://c'
+
+function renderBarista() {
+  render(
+    <StrictMode>
+      <ConfigProvider value={{ adminBaseAddress: 'http://a', cashierBaseAddress: 'http://b', baristaBaseAddress }}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ThemeProvider>
+            <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/barista'] })} />
+            <Toaster richColors />
+          </ThemeProvider>
+        </QueryClientProvider>
+      </ConfigProvider>
+    </StrictMode>,
+  )
+}
+
+function receiveOrder(order: HubOrder) {
+  const handler = hub.on.mock.calls.findLast(([name]) => name === 'ReceiveOrder')?.[1]
+  act(() => handler?.(order))
+}
+
+function deferResponse(makeResponse: () => Response) {
+  let release: () => void = () => { throw new Error('Response is missing a resolver') }
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  return { respond: () => pending.then(makeResponse), release }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  hub.on.mockClear()
+  hub.onreconnected.mockClear()
+  hub.start.mockClear()
+})
+
+test('shows live orders without fetching again and completes a ticket', async () => {
+  const getOrders = vi.fn(() => Response.json([ana]))
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  expect(hub.start).toHaveBeenCalledTimes(1)
+  expect(within(ticket).getByText('2 ×')).toBeInTheDocument()
+  expect(within(ticket).getByText('Latte')).toBeInTheDocument()
+  const getsBeforeEvent = getOrders.mock.calls.length
+
+  receiveOrder(ben)
+  expect(await screen.findByRole('article', { name: 'Ben' })).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBeforeEvent)
+
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order"}' }),
+  ))
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('restores a failed completion and keeps orders that arrived while it was pending', async () => {
+  const prepared = deferResponse(() => new Response(null, { status: 500 }))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(ticket).not.toBeInTheDocument())
+
+  receiveOrder(ben)
+  prepared.release()
+
+  expect(await screen.findByRole('article', { name: 'Ana' })).toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('keeps an order that arrives while the initial GET is pending', async () => {
+  const orders = deferResponse(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn(orders.respond))
+  renderBarista()
+
+  await screen.findByText('Live')
+  receiveOrder(ben)
+  orders.release()
+
+  expect(await screen.findByRole('article', { name: 'Ana' })).toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('keeps a completed ticket out of an older reconnect response', async () => {
+  const prepared = deferResponse(() => new Response(null, { status: 201 }))
+  const reconnectOrders = deferResponse(() => Response.json([ana, {
+    id: ben.id,
+    customerName: ben.customer,
+    items: ben.orderItems,
+    orderPlacedAt: ben.orderPlacedAt,
+  }]))
+  let isReconnecting = false
+  const getOrders = vi.fn(() => isReconnecting ? reconnectOrders.respond() : Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(ticket).not.toBeInTheDocument())
+  getOrders.mockClear()
+  isReconnecting = true
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+  await waitFor(() => expect(getOrders).toHaveBeenCalledOnce())
+  prepared.release()
+  await screen.findByText("Ana's order is ready")
+  reconnectOrders.release()
+
+  expect(await screen.findByRole('article', { name: 'Ben' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
