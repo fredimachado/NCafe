@@ -166,7 +166,9 @@ test('waits for the newly created product even when the name already exists', as
   expect(projectedReads).toBe(1)
   expect(screen.getAllByRole('cell', { name: 'Latte' })).toHaveLength(1)
 
-  await act(async () => vi.advanceTimersByTimeAsync(605))
+  await act(async () => vi.advanceTimersByTimeAsync(599))
+  expect(projectedReads).toBe(1)
+  await act(async () => vi.advanceTimersByTimeAsync(6))
   expect(screen.getAllByRole('cell', { name: 'Latte' })).toHaveLength(2)
   expect(projectedReads).toBe(2)
 
@@ -178,5 +180,27 @@ test('opens the create dialog from the deep link', () => {
   stubProducts(() => [latte])
   renderApp('/admin/create-product')
 
+  expect(screen.getByRole('dialog', { name: 'Create product' })).toBeVisible()
+})
+
+test('retries a failed menu load and shows the empty menu action', async () => {
+  let apiOffline = true
+  stubProducts(() => {
+    if (apiOffline) throw new TypeError('Failed to fetch')
+    return []
+  })
+  const user = userEvent.setup()
+  renderApp()
+
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Couldn’t load products')
+  expect(alert).toHaveTextContent('Failed to fetch')
+
+  apiOffline = false
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+  const create = await screen.findByRole('button', { name: 'Create your first product' })
+  expect(screen.getByText('No products yet')).toBeVisible()
+
+  await user.click(create)
   expect(screen.getByRole('dialog', { name: 'Create product' })).toBeVisible()
 })
