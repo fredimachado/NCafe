@@ -144,6 +144,7 @@ take its broker-side delivery count above the default limit of 20. Changing the 
 queues requires a new queue name or manual deletion of the old queue.
 
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
+Barista acknowledges a redelivered order it already stored without storing or announcing it again.
 Compensation is still pending (backlog 6.3).
 
 ### Web UI

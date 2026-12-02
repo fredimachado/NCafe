@@ -15,6 +15,7 @@
     <Project Path="src/Barista/NCafe.Barista.Domain/NCafe.Barista.Domain.csproj" />
   </Folder>
   <Folder Name="/Barista/tests/">
+    <Project Path="src/Barista/NCafe.Barista.Api.Tests/NCafe.Barista.Api.Tests.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain.Tests/NCafe.Barista.Domain.Tests.csproj" />
   </Folder>
   <Folder Name="/Cashier/">
