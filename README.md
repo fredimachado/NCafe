@@ -365,6 +365,15 @@ re-build the current state of the entity based on the events.
 The Save method in the repository sends pending events to EventStore, for example, the `OrderPrepared` event
 after `CompletePreparation` is called (see the Barista.Domain project).
 
+Commands that change an existing aggregate carry the version the screen showed, so two screens that saw the same data
+cannot both write. The repository loads the aggregate at that version, or answers `409` with the problem type
+`/problems/version-conflict` and "… was changed by someone else"; the screen then reloads (or, in Cashier, starts the
+order again) and never re-sends the write by itself. Domain conflicts, such as placing an empty order, are also `409`
+but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
+version are Admin's `GET /products` and Barista's `GET /orders`, and Barista's live `ReceiveOrder` message carries it
+too. Cashier has no order read: it gets the order's version from the `POST /orders`, `/orders/add-item` and
+`/orders/remove-item` responses. `GET /cashier/products` carries no version.
+
 Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
 stored events, so placing an order succeeds even while the broker is down.
 
@@ -431,6 +440,8 @@ Glossary:
 - **Key prefix**: the per-service namespace of the read side in Redis (`ReadModels:KeyPrefix`).
 - **Commit**: one Redis script that writes a read model and its checkpoint together, only if the stored checkpoint equals
   the known checkpoint.
+- **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products and Barista orders
+  show it, Cashier's write responses return it, and commands send it back.
 
 ## Run with .NET Aspire
 
@@ -532,11 +543,13 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 Or, you can use Swagger for example:
 
 1. Create a product via the POST `/products` endpoint in **Admin**
-2. Get a product Id using the GET `/products` endpoint
-3. Create an order via the POST `/orders` endpoint in **Cashier**, it will return the order Id
-4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**
-5. Place the order via the POST `/orders/place` endpoint in **Cashier**
-6. Complete the order via the POST `/orders/prepared` endpoint in **Barista**
+2. Get a product Id using the GET `/products` endpoint in **Admin**; each product also shows its `version`
+3. Create an order via the POST `/orders` endpoint in **Cashier**, it will return the order's `id` and `version`
+4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**, sending the `version` the last Cashier
+   response returned; each response returns the next one
+5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`
+6. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the `version` from Barista's
+   GET `/orders`
 
 ### EventStore
 
