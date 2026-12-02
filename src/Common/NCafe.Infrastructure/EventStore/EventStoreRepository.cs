@@ -1,6 +1,7 @@
-﻿using KurrentDB.Client;
+using KurrentDB.Client;
 using Microsoft.Extensions.Logging;
 using NCafe.Core.Domain;
+using NCafe.Core.Exceptions;
 using NCafe.Core.Repositories;
 
 namespace NCafe.Infrastructure.EventStore;
@@ -56,10 +57,16 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
         _logger.LogTrace("Appending {EventCount} events to aggregate {AggregateType} with ID {AggregateId}. Events: {@Events}.",
             eventsToAppend.Length, aggregate.GetType().Name, aggregate.Id, pendingEvents);
 
-        var result = await _eventStoreClient.AppendToStreamAsync(
-            streamName,
-            expectedVersion < 0 ? StreamState.NoStream : StreamState.StreamRevision((ulong)expectedVersion),
-            eventsToAppend);
+        var expectedState = expectedVersion < 0 ? StreamState.NoStream : StreamState.StreamRevision((ulong)expectedVersion);
+        IWriteResult result;
+        try
+        {
+            result = await _eventStoreClient.AppendToStreamAsync(streamName, expectedState, eventsToAppend);
+        }
+        catch (WrongExpectedVersionException ex)
+        {
+            throw new AggregateConflictException(aggregate.GetType(), aggregate.Id, ex);
+        }
 
         _logger.LogInformation("Saved aggregate {AggregateType} with ID {AggregateId}. Version: {Version}",
             aggregate.GetType().Name, aggregate.Id, result.NextExpectedStreamState.ToInt64());
