@@ -41,10 +41,6 @@ public class CashierWebApplicationFactory<TProgram>
                 d => d.ServiceType == typeof(IRepository));
             services.Remove(repositoryDescriptor!);
 
-            var productRepositoryDescriptor = services.SingleOrDefault(
-                d => d.ServiceType == typeof(IReadModelRepository<Product>));
-            services.Remove(productRepositoryDescriptor!);
-
             var busPublisherDescriptor = services.SingleOrDefault(
                 d => d.ServiceType == typeof(IBusPublisher));
             services.Remove(busPublisherDescriptor!);

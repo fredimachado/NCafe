@@ -73,6 +73,16 @@ public static class DependencyRegistration
     {
         if (configuration.GetValue("EventStore:EnableProjections", false))
         {
+            services.AddOptions<ProjectionResubscribeSettings>()
+                    .Bind(configuration.GetSection(ProjectionResubscribeSettings.SectionName))
+                    .Validate(settings => settings.InitialDelay > TimeSpan.Zero,
+                        "EventStore:Resubscribe:InitialDelay must be greater than zero.")
+                    .Validate(settings => settings.MaxDelay >= settings.InitialDelay,
+                        "EventStore:Resubscribe:MaxDelay must not be less than InitialDelay.")
+                    .Validate(settings => settings.MaxDelay <= TimeSpan.FromMinutes(5),
+                        "EventStore:Resubscribe:MaxDelay must not exceed 5 minutes.")
+                    .ValidateOnStart();
+
             services.AddSingleton<IProjectionService<TModel>, EventStoreProjectionService<TModel>>();
         }
 
@@ -137,14 +147,6 @@ public static class DependencyRegistration
                                      type: ExchangeType.Topic,
                                      durable: true,
                                      autoDelete: false).GetAwaiter().GetResult();
-    }
-
-    public static IServiceCollection AddInMemoryReadModelRepository<T>(this IServiceCollection services) where T : ReadModel
-    {
-        services.AddSingleton<InMemoryReadModelRepository<T>>();
-        services.AddSingleton<IReadModelRepository<T>>(sp => sp.GetRequiredService<InMemoryReadModelRepository<T>>());
-
-        return services;
     }
 
 }

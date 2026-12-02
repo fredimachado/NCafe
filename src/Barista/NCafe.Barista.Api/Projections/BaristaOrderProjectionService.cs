@@ -33,10 +33,5 @@ public class BaristaOrderProjectionService : BackgroundService
             });
     }
 
-    protected async override Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await _projectionService.Start(stoppingToken);
-
-        await Task.Delay(Timeout.Infinite, stoppingToken);
-    }
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => _projectionService.Run(stoppingToken);
 }

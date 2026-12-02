@@ -8,7 +8,8 @@ public delegate void ModelUpdate<in TEvent, T>(TEvent @event, T model) where TEv
 
 public interface IProjectionService<T> where T : ReadModel
 {
-    Task Start(CancellationToken cancellationToken);
+    // Projects events until cancellationToken is cancelled, then returns normally. Never returns earlier.
+    Task Run(CancellationToken cancellationToken);
     void OnCreate<TEvent>(Func<TEvent, T> handler) where TEvent : Event;
     void OnUpdate<TEvent>(GetModelId<TEvent> getId, ModelUpdate<TEvent, T> update) where TEvent : Event;
 }

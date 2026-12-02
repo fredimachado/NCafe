@@ -17,8 +17,8 @@ builder.AddRabbitMQClient("rabbitmq");
 
 // Add services to the container.
 builder.AddEventStore("eventstore");
+builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configuration)
-                .AddInMemoryReadModelRepository<BaristaOrder>()
                 .AddHostedService<BaristaOrderProjectionService>();
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
