@@ -1,5 +1,5 @@
 {
-  "adminBaseAddress": "http://localhost:5040/admin",
-  "cashierBaseAddress": "http://localhost:5040/cashier",
-  "baristaBaseAddress": "http://localhost:5040/barista"
+  "adminBaseAddress": "http://localhost:5050/admin",
+  "cashierBaseAddress": "http://localhost:5050/cashier",
+  "baristaBaseAddress": "http://localhost:5050/barista"
 }

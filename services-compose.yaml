@@ -56,7 +56,7 @@ services:
       Cors__AllowedOrigins__0: http://localhost:5000
       Cors__AllowedOrigins__1: http://localhost:5173
     ports:
-      - 5040:8080
+      - 5050:8080
     networks:
       - ncafe
 

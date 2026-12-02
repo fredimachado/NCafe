@@ -166,11 +166,11 @@ using the gateway address from Aspire service discovery.
 
 The Docker image builds the SPA and serves it with nginx. Its entrypoint writes `config.json` at container startup
 from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Docker Compose reads the gateway URLs
-on `http://localhost:5040` from `.env-local`. The Kubernetes deployment sets the gateway URLs in `appspec.yaml`.
+on `http://localhost:5050` from `.env-local`. The Kubernetes deployment sets the gateway URLs in `appspec.yaml`.
 
 For standalone development, run the three APIs with their default profiles and start the gateway with
 `dotnet run --project src/Gateway/NCafe.Gateway` from the repo root. The default `public/config.json` uses the
-gateway on `http://localhost:5040`. With Node.js 24, run the following commands from `src/UI/NCafe.Web` and open
+gateway on `http://localhost:5050`. With Node.js 24, run the following commands from `src/UI/NCafe.Web` and open
 `http://localhost:5173`.
 
 ```sh
@@ -308,7 +308,7 @@ Build and start the containers with both Compose files:
 
     docker compose -f infrastructure-compose.yaml -f services-compose.yaml up -d --build
 
-Open the Web UI at `http://localhost:5000`. It calls the gateway on `http://localhost:5040`.
+Open the Web UI at `http://localhost:5000`. It calls the gateway on `http://localhost:5050`.
 
 ### Starting the Web UI with Vite
 
@@ -316,7 +316,7 @@ To develop the Web UI with Vite and run the APIs and gateway in Docker, publish 
 
     docker compose -f infrastructure-compose.yaml -f services-compose.yaml up -d --build --scale web-ui=0
 
-Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses the same gateway on port 5040.
+Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses the same gateway on port 5050.
 
 ### Swagger
 
