@@ -64,7 +64,18 @@ internal static class PactFiles
 }
 
 // xUnit drops the console report PactNet writes by default.
+// PactNet's MessagingProvider can write after the test has ended; WriteLine must not throw then.
 internal sealed class XunitPactOutput(ITestOutputHelper output) : IOutput
 {
-    public void WriteLine(string line) => output.WriteLine(line);
+    public void WriteLine(string line)
+    {
+        try
+        {
+            output.WriteLine(line);
+        }
+        catch (InvalidOperationException)
+        {
+            Console.Error.WriteLine($"[pact, after the test ended] {line}");
+        }
+    }
 }
