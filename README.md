@@ -130,6 +130,23 @@ In case the microservice needs to consume integration events, register the Rabbi
 service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
 notifies the Web UI through SignalR.
 
+**Failure handling.** The consumer retries transient failures in process with exponential backoff, up to
+`RabbitMq:Retry:MaxAttempts` total attempts (default 4). The first retry waits `RabbitMq:Retry:InitialDelay`
+(default 200 ms) and each subsequent retry doubles the delay. The consumer acknowledges a successful attempt.
+It dead-letters the message immediately if the body cannot be deserialized, including JSON `null`, or the handler
+throws `DomainException`, `ArgumentException` or `JsonException`. It also dead-letters transient failures that use
+up all attempts. If shutdown interrupts backoff or an attempt fails after shutdown starts, RabbitMQ returns the
+unacknowledged message for redelivery when the channel closes.
+
+Operators can inspect or replay failed messages from the `{queue}.dead-letter` queue.
+RabbitMQ 4.4 quorum queues also dead-letter a message to this queue if repeated failures such as consumer crashes
+take its broker-side delivery count above the default limit of 20. Changing the arguments declared for these
+queues requires a new queue name or manual deletion of the old queue.
+
+Handlers must be idempotent because RabbitMQ can deliver a message more than once.
+Barista acknowledges a redelivered order it already stored without storing or announcing it again.
+Compensation is still pending (backlog 6.3).
+
 ### Web UI
 
 NCafe.Web is a React SPA built with Vite, Tailwind CSS v4 and shadcn/ui. At startup the browser loads `/config.json`,
@@ -228,6 +245,13 @@ In order to run the solution, you need the following:
 - Docker
 
 ### Starting the infrastructure containers
+
+If you're upgrading an existing Compose setup from RabbitMQ 3.9, reset the RabbitMQ volumes once. RabbitMQ 4.x cannot use the 3.9 data directory. This discards queued messages and broker definitions and preserves EventStore's stored orders.
+
+The commands below assume the Compose project is named `ncafe`. Replace the `ncafe_` volume prefix with your project's prefix if it differs. If you started Compose with `-p`, pass the same option to the Compose command.
+
+    docker compose -f infrastructure-compose.yaml rm --stop --force rabbitmq
+    docker volume rm ncafe_rabbitmq-volume-etc ncafe_rabbitmq-volume-data ncafe_rabbitmq-volume-logs
 
 Run the following command (repo's root folder):
 

@@ -28,7 +28,8 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
         {
             MessageId = Guid.NewGuid().ToString("N"),
             CorrelationId = Guid.NewGuid().ToString("N"),
-            Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+            Persistent = true,
         };
 
         await channel.BasicPublishAsync(exchange,

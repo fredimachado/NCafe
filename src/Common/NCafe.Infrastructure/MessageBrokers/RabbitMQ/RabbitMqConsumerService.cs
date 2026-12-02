@@ -19,6 +19,7 @@ internal class RabbitMqConsumerService(
     ILogger<RabbitMqConsumerService> logger) : IHostedService, IDisposable
 {
     private readonly ConcurrentDictionary<string, IChannel> _channels = new();
+    private readonly CancellationTokenSource _stopping = new();
     private readonly IServiceProvider _serviceProvider = serviceProvider;
     private readonly IConnection _connection = connection;
     private readonly IMessageSubscriber _messageSubscriber = messageSubscriber;
@@ -31,14 +32,7 @@ internal class RabbitMqConsumerService(
     {
         foreach (var handler in _messageSubscriber.Handlers)
         {
-            try
-            {
-                await Subscribe(handler.Key, handler.Value, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "There was an error while subscribing to RabbitMQ.");
-            }
+            await Subscribe(handler.Key, handler.Value, cancellationToken);
         }
     }
 
@@ -46,7 +40,8 @@ internal class RabbitMqConsumerService(
     {
         var exchange = GeAttribute(type)?.ExchangeName ?? ExchangeNameProvider.Get(_settings.ExchangeName);
         var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(type.Name);
-        var queue = $"{_settings.QueuePrefix}/{exchange}.{routingKey}";
+        var queue = $"{_settings.QueuePrefix}.{exchange}.{routingKey}";
+        var deadLetterQueue = $"{queue}.dead-letter";
 
         var channelKey = GetChannelKey(exchange, queue, routingKey);
         if (_channels.ContainsKey(channelKey))
@@ -66,7 +61,11 @@ internal class RabbitMqConsumerService(
         _logger.LogInformation("Added the channel: {ChannelNumber} for exchange '{Exchange}', queue '{Queue}', routingKey '{RoutingKey}'.",
             channel.ChannelNumber, exchange, queue, routingKey);
 
-        await channel.QueueDeclareAsync(queue, durable: false, exclusive: true, autoDelete: true, cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(deadLetterQueue, durable: true, exclusive: false, autoDelete: false,
+            arguments: new Dictionary<string, object> { ["x-queue-type"] = "quorum" },
+            cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false,
+            arguments: MainQueueArguments(deadLetterQueue), cancellationToken: cancellationToken);
 
         await channel.QueueBindAsync(queue, exchange, routingKey, cancellationToken: cancellationToken);
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken);
@@ -74,35 +73,70 @@ internal class RabbitMqConsumerService(
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += async (_, args) =>
         {
-            using var scope = _serviceProvider.CreateScope();
-
             // Start an activity with a name following the semantic convention of the OpenTelemetry messaging specification.
             // https://github.com/open-telemetry/semantic-conventions/blob/main/docs/messaging/messaging-spans.md#span-name
             using var activity = ConsumerActivitySource.StartActivity($"{args.RoutingKey} receive", ActivityKind.Consumer);
 
+            var messageId = args.BasicProperties.MessageId;
+            object message;
             try
             {
-                var messageId = args.BasicProperties.MessageId;
-                var correlationId = args.BasicProperties.CorrelationId;
-                var timestamp = args.BasicProperties.Timestamp.UnixTime;
-                var message = JsonSerializer.Deserialize(args.Body.Span, type);
-
-                _logger.LogInformation("Received {MessageType} Message: {@Message}", message.GetType().Name, message);
-
-                RabbitMqHelper.AddMessagingTags(activity, message, ExchangeType.Topic, args.Exchange, args.RoutingKey);
-
-                await handler(scope.ServiceProvider, message);
-
-                await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
-
-                _logger.LogInformation("Finished processing message.");
+                message = JsonSerializer.Deserialize(args.Body.Span, type)
+                    ?? throw new JsonException($"Message body for {type.Name} is null.");
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error while handling message.");
-
+                _logger.LogError(ex, "Dead-lettering message {MessageId} because the body could not be deserialized as {MessageType}.",
+                    messageId, type.Name);
                 await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
+                return;
             }
+
+            _logger.LogInformation("Received {MessageType} Message: {@Message}", type.Name, message);
+            RabbitMqHelper.AddMessagingTags(activity, message, ExchangeType.Topic, args.Exchange, args.RoutingKey);
+
+            var maxAttempts = _settings.Retry.MaxAttempts;
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var scope = _serviceProvider.CreateScope();
+                    await handler(scope.ServiceProvider, message);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (_stopping.IsCancellationRequested)
+                    {
+                        _logger.LogDebug(ex, "Leaving message {MessageId} unacknowledged during shutdown.", messageId);
+                        return;
+                    }
+
+                    if (attempt >= maxAttempts || MessageFailureClassifier.Classify(ex) == MessageFailure.Permanent)
+                    {
+                        _logger.LogError(ex, "Dead-lettering message {MessageId} after {Attempt} attempt(s).", messageId, attempt);
+                        await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
+                        return;
+                    }
+
+                    var delay = _settings.Retry.DelayBefore(attempt + 1);
+                    _logger.LogWarning(ex, "Attempt {Attempt} of {MaxAttempts} failed for message {MessageId}. Retrying in {Delay}.",
+                        attempt, maxAttempts, messageId, delay);
+
+                    try
+                    {
+                        await Task.Delay(delay, _stopping.Token);
+                    }
+                    catch (OperationCanceledException exOnStop) when (_stopping.IsCancellationRequested)
+                    {
+                        _logger.LogDebug(exOnStop, "Leaving message {MessageId} unacknowledged during shutdown.", messageId);
+                        return;
+                    }
+                }
+            }
+
+            await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
+            _logger.LogInformation("Finished processing message.");
         };
 
         await channel.BasicConsumeAsync(queue, autoAck: false, consumer, cancellationToken);
@@ -111,10 +145,7 @@ internal class RabbitMqConsumerService(
             type.Name, routingKey, exchange);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
-    {
-        return Task.CompletedTask;
-    }
+    public Task StopAsync(CancellationToken cancellationToken) => _stopping.CancelAsync();
 
     public void Dispose()
     {
@@ -137,6 +168,15 @@ internal class RabbitMqConsumerService(
 
     private static MessageAttribute GeAttribute(MemberInfo type)
         => type.GetCustomAttribute<MessageAttribute>();
+
+    private static Dictionary<string, object> MainQueueArguments(string deadLetterQueue) => new()
+    {
+        ["x-queue-type"] = "quorum",
+        ["x-dead-letter-exchange"] = "",
+        ["x-dead-letter-routing-key"] = deadLetterQueue,
+        ["x-dead-letter-strategy"] = "at-least-once",
+        ["x-overflow"] = "reject-publish",
+    };
 
     private static string GetChannelKey(string exchange, string queue, string routingKey)
         => $"{exchange}:{queue}:{routingKey}";

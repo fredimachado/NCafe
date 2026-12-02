@@ -1,14 +1,13 @@
 using MediatR;
 using Microsoft.AspNetCore.ResponseCompression;
-using Microsoft.AspNetCore.SignalR;
 using NCafe.Barista.Api.Hubs;
+using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Api.Projections;
 using NCafe.Barista.Domain.Commands;
 using NCafe.Barista.Domain.Messages;
 using NCafe.Barista.Domain.Queries;
 using NCafe.Barista.Domain.ReadModels;
 using NCafe.Infrastructure;
-using NCafe.Shared.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,6 +22,7 @@ builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configurat
                 .AddHostedService<BaristaOrderProjectionService>();
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
+builder.Services.AddScoped<OrderPlacedSubscriber>();
 
 builder.Services.AddMediatR<PlaceOrder>();
 
@@ -51,25 +51,7 @@ builder.Services.AddResponseCompression(opts =>
 var app = builder.Build();
 
 app.UseMessageSubscriber()
-   .Subscribe<OrderPlacedMessage>(async (serviceProvider, message) =>
-   {
-       var mediator = serviceProvider.GetRequiredService<IMediator>();
-       var hubContext = serviceProvider.GetRequiredService<IHubContext<OrderHub>>();
-
-       // Dispatch domain command
-       await mediator.Send(new PlaceOrder(
-           message.Id,
-           message.OrderItems.Select(i => new NCafe.Barista.Domain.Commands.OrderItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray(),
-           message.CustomerName));
-
-       // Notify clients
-       await hubContext.Clients.All.SendAsync(
-           "ReceiveOrder",
-           new Order(message.Id,
-               message.OrderItems.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
-               message.CustomerName,
-               DateTimeOffset.UtcNow));
-   });
+   .Subscribe<OrderPlacedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<OrderPlacedSubscriber>().Handle(message));
 
 app.MapDefaultEndpoints();
 

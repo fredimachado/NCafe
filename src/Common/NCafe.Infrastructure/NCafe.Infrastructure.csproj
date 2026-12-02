@@ -19,4 +19,8 @@
     <ProjectReference Include="..\NCafe.Core\NCafe.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+  </ItemGroup>
+
 </Project>

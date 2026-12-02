@@ -15,6 +15,7 @@
     <Project Path="src/Barista/NCafe.Barista.Domain/NCafe.Barista.Domain.csproj" />
   </Folder>
   <Folder Name="/Barista/tests/">
+    <Project Path="src/Barista/NCafe.Barista.Api.Tests/NCafe.Barista.Api.Tests.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain.Tests/NCafe.Barista.Domain.Tests.csproj" />
   </Folder>
   <Folder Name="/Cashier/">
@@ -32,6 +33,7 @@
   </Folder>
   <Folder Name="/Common/tests/">
     <Project Path="src/Common/NCafe.Common.Tests/NCafe.Common.Tests.csproj" />
+    <Project Path="src/Common/NCafe.Infrastructure.Tests/NCafe.Infrastructure.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

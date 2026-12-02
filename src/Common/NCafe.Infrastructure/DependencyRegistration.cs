@@ -71,7 +71,16 @@ public static class DependencyRegistration
     public static IServiceCollection AddRabbitMqConsumerService(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<RabbitMqSettings>()
-                .Bind(configuration.GetSection(RabbitMqSettings.SectionName));
+                .Bind(configuration.GetSection(RabbitMqSettings.SectionName))
+                .Validate(settings => !string.IsNullOrWhiteSpace(settings.QueuePrefix),
+                    "RabbitMq:QueuePrefix is required for RabbitMQ consumers.")
+                .Validate(settings => settings.Retry is { MaxAttempts: >= 1 and <= 10 },
+                    "RabbitMq:Retry:MaxAttempts must be between 1 and 10.")
+                // The nine backoffs at the maximum settings total 511 seconds, below the broker's default acknowledgement timeout.
+                .Validate(settings => settings.Retry is { } retry &&
+                    retry.InitialDelay >= TimeSpan.Zero && retry.InitialDelay <= TimeSpan.FromSeconds(1),
+                    "RabbitMq:Retry:InitialDelay must be between 0 and 1 second.")
+                .ValidateOnStart();
 
         return services.AddSingleton<IMessageSubscriber, RabbitMqMessageSubscriber>()
                        .AddHostedService<RabbitMqConsumerService>();
