@@ -189,6 +189,11 @@ confirms it. **Skip**: an integration event that must not be published; the rela
 acknowledges it. **Ignore**: not an integration event; the relay acknowledges it. An event that cannot be read or
 mapped is parked at once with an Error log.
 
+The publish keeps the trace of the request that stored the event. KurrentDB.Client writes `$traceId` and `$spanId`
+into the event metadata on append, and the relay starts its `<EventType> relay` span (source
+`NCafe.MessageBus.OutboxRelay`) with that context as parent. One trace then runs from the Cashier request through the
+relay to Barista's consumer. Missing or malformed trace metadata only starts a new trace; the event is still published.
+
 When a publish fails (broker down, no bound queue, nack, or no confirm within 10 s), the relay logs a Warning, waits,
 and asks KurrentDB to redeliver the event. With the defaults it waits 1, 2, 4, 8 and 16 s, then 30 s between
 attempts, so an outage of several minutes neither parks the event nor spins. KurrentDB delivers an event at most

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using NCafe.Core.Domain;
 using NCafe.Core.MessageBus;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
+using System.Diagnostics;
 
 namespace NCafe.Infrastructure.EventStore;
 
@@ -19,6 +20,11 @@ internal sealed class EventStoreOutboxRelay(
     IOptions<OutboxRelaySettings> options,
     ILogger<EventStoreOutboxRelay> logger) : BackgroundService
 {
+    internal const string ActivitySourceName = "NCafe.MessageBus.OutboxRelay";
+
+    // Static and never disposed: it lives as long as the process, like RabbitMqConsumerService's source.
+    private static readonly ActivitySource RelayActivitySource = new(ActivitySourceName);
+
     private readonly KurrentDBPersistentSubscriptionsClient _subscriptions = subscriptions;
     private readonly IOutboxMessageMapper _mapper = mapper;
     private readonly RabbitMqPublisher _publisher = publisher;
@@ -151,8 +157,14 @@ internal sealed class EventStoreOutboxRelay(
                 return;
 
             case OutboxMapping.Publish publish:
+            {
                 // Every NCafe event carries its aggregate id in Id, so the message correlates with its aggregate.
                 var identity = new MessageIdentity(eventId, @event.Id);
+                // Parent the publish on the trace stored with the event, so one trace runs from the request through Barista.
+                using var activity = RelayActivitySource.StartActivity($"{eventType} relay", ActivityKind.Consumer,
+                    EventExtensions.ReadTraceParent(resolved.Event.Metadata.Span));
+                activity?.SetTag("messaging.message.id", identity.MessageId.ToString());
+                activity?.SetTag("messaging.message.conversation_id", identity.CorrelationId.ToString());
                 try
                 {
                     await _publisher.Publish(publish.Message, identity, OutboxRelaySettings.PublishTimeout, stoppingToken);
@@ -183,6 +195,7 @@ internal sealed class EventStoreOutboxRelay(
                 _logger.LogInformation("Relayed {EventType} {EventId} as {MessageType}.",
                     eventType, eventId, publish.Message.GetType().Name);
                 return;
+            }
         }
     }
 }

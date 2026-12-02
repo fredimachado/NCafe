@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Text;
 using KurrentDB.Client;
 using Microsoft.Extensions.Configuration;
@@ -243,6 +245,60 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         await WaitForParkedAsync(1);
     }
 
+    [Fact]
+    public async Task RelayedMessage_ContinuesTheTraceOfTheAppend()
+    {
+        using var source = new ActivitySource("Test");
+        using var listener = new ActivityListener
+        {
+            // KurrentDB.Client writes the trace into the event metadata only when its source is listened to.
+            ShouldListenTo = s => s.Name is "Test" or "kurrentdb" or EventStoreOutboxRelay.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var queue = await BindQueueAsync();
+        await StartRelayAsync();
+
+        EventData appended;
+        string traceId;
+        using (var request = source.StartActivity("request").ShouldNotBeNull())
+        {
+            traceId = request.TraceId.ToHexString();
+            appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+        }
+
+        var received = await queue.WaitForAsync(appended.EventId.ToGuid());
+        received.TraceParent.ShouldNotBeNull().Split('-')[1].ShouldBe(traceId);
+    }
+
+    [Fact]
+    public async Task MalformedTraceMetadata_IsStillPublishedAndAcked()
+    {
+        var queue = await BindQueueAsync();
+        await StartRelayAsync();
+        var aggregateId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
+        // Over HTTP, so KurrentDB.Client cannot inject its own trace: the malformed values stay as written.
+        var body = $$"""
+            [{
+              "eventId": "{{eventId}}",
+              "eventType": "{{nameof(ToPublish)}}",
+              "data": { "Id": "{{aggregateId}}" },
+              "metadata": { "EventClrTypeName": "{{typeof(ToPublish).AssemblyQualifiedName}}", "$traceId": 42, "$spanId": true }
+            }]
+            """;
+        using var http = new HttpClient { BaseAddress = eventStore.HttpBaseAddress };
+        using var content = new StringContent(body, Encoding.UTF8);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.eventstore.events+json");
+        (await http.PostAsync($"/streams/{_category}-{aggregateId:N}", content)).EnsureSuccessStatusCode();
+        var second = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+
+        await queue.WaitForAllAsync([eventId, second.EventId.ToGuid()]);
+        await queue.DrainAsync();
+        queue.Received.Select(r => r.MessageId).ShouldBe([eventId.ToString(), second.EventId.ToGuid().ToString()], ignoreOrder: true);
+        await WaitForParkedAsync(0);
+    }
+
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
@@ -431,7 +487,7 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         }
     }
 
-    private sealed record Delivery(string? MessageId, string? CorrelationId);
+    private sealed record Delivery(string? MessageId, string? CorrelationId, string? TraceParent);
 
     private sealed class TestQueue : IAsyncDisposable
     {
@@ -465,7 +521,10 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
             var consumer = new AsyncEventingBasicConsumer(queue._channel);
             consumer.ReceivedAsync += (_, delivery) =>
             {
-                queue.Add(new Delivery(delivery.BasicProperties.MessageId, delivery.BasicProperties.CorrelationId));
+                var traceParent = delivery.BasicProperties.Headers?.TryGetValue("traceparent", out var value) == true && value is byte[] bytes
+                    ? Encoding.UTF8.GetString(bytes)
+                    : null;
+                queue.Add(new Delivery(delivery.BasicProperties.MessageId, delivery.BasicProperties.CorrelationId, traceParent));
                 return Task.CompletedTask;
             };
             await queue._channel.BasicConsumeAsync(queue._queue, autoAck: true, consumer);
