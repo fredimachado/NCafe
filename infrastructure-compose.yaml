@@ -31,7 +31,7 @@ services:
 
   rabbitmq:
     container_name: rabbitmq
-    image: rabbitmq:3.9-management-alpine
+    image: rabbitmq:4.4-management-alpine
     networks:
       - ncafe
     environment:

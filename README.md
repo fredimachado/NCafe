@@ -229,6 +229,8 @@ In order to run the solution, you need the following:
 
 ### Starting the infrastructure containers
 
+If you have an existing compose setup, run `docker compose -f infrastructure-compose.yaml down -v` once to remove the old volumes because RabbitMQ cannot upgrade a 3.9 data directory directly to 4.x.
+
 Run the following command (repo's root folder):
 
     docker compose -f infrastructure-compose.yaml up -d
