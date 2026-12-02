@@ -4,10 +4,7 @@ service:
   port: 8080
 
 ingress:
-  enabled: true
-  path: /admin
-  hosts:
-    - ncafe-dev.fredi.au
+  enabled: false
 
 resources:
   requests:

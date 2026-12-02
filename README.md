@@ -14,6 +14,7 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 - **.NET 11**
 - **React 19, Vite, Tailwind CSS v4 and shadcn/ui**
 - **ASP.NET Core Minimal APIs**
+- **YARP reverse proxy**
 - **.NET Aspire**
 - **Docker**
 - **Kubernetes**
@@ -51,6 +52,7 @@ I wrote some documentation below for those who are starting on this journey. I h
   - [Application Domain](#application-domain)
   - [Web API](#web-api)
   - [Web UI](#web-ui)
+  - [Gateway](#gateway)
   - [Infrastructure](#infrastructure)
 - [NCafe's CQRS + Event Sourcing implementation](#ncafes-cqrs-event-sourcing-implementation)
   - [Command](#command)
@@ -157,22 +159,46 @@ Compensation is still pending (backlog 6.3).
 ### Web UI
 
 NCafe.Web is a React SPA built with Vite, Tailwind CSS v4 and shadcn/ui. At startup the browser loads `/config.json`,
-which contains the base addresses of the Admin, Cashier and Barista APIs.
+which contains the gateway URLs for Admin, Cashier and Barista.
 
 With `aspire start`, open the `web-ui` endpoint from the Aspire dashboard. The Vite dev server serves `/config.json`
-using the API addresses from Aspire service discovery.
+using the gateway address from Aspire service discovery.
 
 The Docker image builds the SPA and serves it with nginx. Its entrypoint writes `config.json` at container startup
-from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Set all three to URLs reachable from
-the browser. Docker Compose reads them from `.env-local`, and the Kubernetes deployment sets them in `appspec.yaml`.
+from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Docker Compose reads the gateway URLs
+on `http://localhost:5040` from `.env-local`. The Kubernetes deployment sets the gateway URLs in `appspec.yaml`.
 
-For standalone development with Node.js 24, run the following commands from `src/UI/NCafe.Web`. The default
-`public/config.json` points to the Admin, Cashier and Barista APIs on localhost ports 5010, 5020 and 5030 respectively.
+For standalone development, run the three APIs with their default profiles and start the gateway with
+`dotnet run --project src/Gateway/NCafe.Gateway` from the repo root. The default `public/config.json` uses the
+gateway on `http://localhost:5040`. With Node.js 24, run the following commands from `src/UI/NCafe.Web` and open
+`http://localhost:5173`.
 
 ```sh
 npm install
 npm run dev
 ```
+
+### Gateway
+
+NCafe.Gateway uses YARP to remove the route prefix and forward the request to the corresponding API. Aspire
+service discovery supplies the upstream endpoints.
+
+| Gateway path | Upstream |
+| --- | --- |
+| `/admin/**` | Admin API |
+| `/cashier/**` | Cashier API |
+| `/barista/**` | Barista API, including the SignalR hub at `/barista/orderHub` |
+
+The gateway owns CORS. Set `Cors:AllowedOrigins` to the exact origins that serve the SPA.
+
+| Environment | Allowed SPA origins |
+| --- | --- |
+| Aspire | The `web-ui` endpoint from Aspire |
+| Standalone development | `http://localhost:5173` |
+| Docker Compose | `http://localhost:5000` and `http://localhost:5173` |
+| Dev deploy | `https://ncafe-ui-dev.fredi.au` |
+
+Open Swagger on the APIs' own addresses. Swagger UI and API `Location` headers use paths at the API root.
 
 ### Infrastructure
 
@@ -239,8 +265,8 @@ or run it from the repo's root folder with the Aspire CLI:
 
     aspire run
 
-Aspire starts EventStore, RabbitMQ, the three APIs and the Web UI (`web-ui`, a Vite dev server), and prints a link
-to the dashboard.
+Aspire starts EventStore, RabbitMQ, the three APIs, the gateway and the Web UI (`web-ui`, a Vite dev server).
+It prints a link to the dashboard.
 
 ![Aspire dashboard](images/aspire-dashboard.png?raw=true)
 
@@ -269,26 +295,28 @@ Run the following command (repo's root folder):
 You can start the microservices via the dotnet CLI or your favorite IDE/code editor.
 If you're using Visual Studio you can also set multiple startup projects by going to solution properties.
 
-If you prefer docker, run the build script in the root folder:
+For Docker, run the build script in the root folder to publish the three APIs and the gateway:
 
     chmod +x build.sh
     ./build.sh
 
 If you're on Windows:
 
-    .\Build.ps1 
+    .\Build.ps1
 
-Run the following command to build and start all microservices containers:
+Build and start the containers with both Compose files:
 
-    docker compose -f services-compose.yaml up -d
+    docker compose -f infrastructure-compose.yaml -f services-compose.yaml up -d --build
+
+Open the Web UI at `http://localhost:5000`. It calls the gateway on `http://localhost:5040`.
 
 ### Starting the Web UI with Vite
 
-To develop the Web UI with Vite and run the APIs in Docker, start the infrastructure as above, then run:
+To develop the Web UI with Vite and run the APIs and gateway in Docker, publish the .NET projects as above, then run:
 
-    docker compose -f services-compose.yaml up -d --scale web-ui=0
+    docker compose -f infrastructure-compose.yaml -f services-compose.yaml up -d --build --scale web-ui=0
 
-Follow the standalone development commands in [Web UI](#web-ui).
+Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses the same gateway on port 5040.
 
 ### Swagger
 
