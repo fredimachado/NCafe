@@ -1,0 +1,95 @@
+{
+  "consumer": {
+    "name": "Cashier"
+  },
+  "interactions": [
+    {
+      "contents": {
+        "content": {
+          "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+          "Name": "Latte",
+          "Price": 3.5
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a product created message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "admin",
+        "routingKey": "product_created_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a product deleted message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "admin",
+        "routingKey": "product_deleted_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "ffi": "0.4.27",
+      "models": "1.2.8"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "Admin"
+  }
+}
