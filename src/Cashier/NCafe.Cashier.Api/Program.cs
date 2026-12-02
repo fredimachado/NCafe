@@ -20,6 +20,7 @@ builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
 builder.Services.AddRabbitMqPublisher(builder.Configuration);
 
 builder.Services.AddMediatR<CreateOrder>();
+builder.Services.AddExceptionProblemDetails();
 
 builder.Services.AddEndpointsApiExplorer()
                 .AddSwaggerGen();
@@ -37,6 +38,7 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
 app.MapDefaultEndpoints();
 

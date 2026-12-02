@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Shouldly;
 using System.Net;
 using System.Net.Http.Json;
@@ -19,5 +20,23 @@ public class CreateOrderTests(CashierWebApplicationFactory<Program> factory) : I
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var content = await response.Content.ReadFromJsonAsync<Guid>();
         content.ShouldNotBe(Guid.Empty);
+    }
+
+    [Fact]
+    public async Task CreateOrder_WithoutCreatedBy_ReturnsBadRequestProblem()
+    {
+        var response = await _client.PostAsJsonAsync("/orders", new { CreatedBy = "" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await ReadProblem(response);
+        problem.Detail.ShouldBe("The order creator must not be null or empty.");
+    }
+
+    private static async Task<ProblemDetails> ReadProblem(HttpResponseMessage response)
+    {
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull();
+        return problem;
     }
 }

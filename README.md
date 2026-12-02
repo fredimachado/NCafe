@@ -124,6 +124,13 @@ since it contains use cases. The APIs also have a reference to the Infrastructur
 
 Projection services can also be in the Web API project (Find more about projections below).
 
+Register `AddExceptionProblemDetails()` and call `app.UseExceptionHandler()` to return RFC 9457 problem details.
+`NotFoundException` returns 404, `ConflictException` and `AggregateConflictException` return 409, and
+`InvalidInputException` and unreadable JSON bodies return 400. Other exceptions, including `ArgumentException`,
+return 500 without detail. New domain exceptions derive from one of the three categories in
+`NCafe.Core/Exceptions`. For guards on request values, use Ardalis' `exceptionCreator` to throw an
+`InvalidInputException` subtype.
+
 In case the microservice needs to consume integration events, register the RabbitMQ consumer with
 `AddRabbitMqConsumerService` and subscribe to a message type with `app.UseMessageSubscriber().Subscribe<T>(...)`
 (see `Program.cs` in `Barista.Api`). The consumer (`RabbitMqConsumerService` in the Infrastructure project) is a hosted
