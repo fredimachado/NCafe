@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -66,6 +67,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  // Sonner replays active toasts to the next test's Toaster.
+  toast.dismiss()
 })
 
 test('lists products sorted by name and toggles sort', async () => {
@@ -119,6 +122,42 @@ test('a version conflict reloads the menu, says so, and does not retry', async (
   const methods = fetch.mock.calls.map(([, init]) => init?.method)
   expect(methods.filter((method) => method === 'DELETE')).toHaveLength(1)
   expect(methods.lastIndexOf('GET')).toBeGreaterThan(methods.indexOf('DELETE'))
+})
+
+test('a delete that cancels a conflict reload still leaves the menu reloaded', async () => {
+  // The conflict reload is held and never answered: the Americano delete cancels it. Only a later read shows Mocha.
+  let reloads = 0
+  const deletedLatte = () => fetch.mock.calls.some(([url, init]) => init?.method === 'DELETE' && String(url).includes(`/${latte.id}?`))
+  const fetch = vi.fn(async (url: string, { method }: RequestInit = {}) => {
+    if (url === productsUrl && method === 'GET') {
+      if (!deletedLatte()) return Response.json([latte, americano])
+      reloads += 1
+      return reloads === 1 ? new Promise<Response>(() => {}) : Response.json([mocha])
+    }
+    if (url === `${productsUrl}/${latte.id}?version=${latte.version}` && method === 'DELETE') return versionConflict()
+    if (url === `${productsUrl}/${americano.id}?version=${americano.version}` && method === 'DELETE') {
+      return new Response(null, { status: 204 })
+    }
+    throw new Error(`Unexpected request ${method} ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderApp()
+
+  await user.click(await screen.findByRole('button', { name: 'Delete Latte' }))
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByText('Latte was changed elsewhere')).toBeInTheDocument()
+  await waitFor(() => expect(reloads).toBe(1))
+
+  await user.click(screen.getByRole('button', { name: 'Delete Americano' }))
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+
+  expect(await screen.findByRole('cell', { name: 'Mocha' })).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: 'Latte' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: 'Americano' })).not.toBeInTheDocument()
+  const requests = fetch.mock.calls.map(([url, init]) => `${init?.method} ${url}`)
+  expect(requests.lastIndexOf(`GET ${productsUrl}`))
+    .toBeGreaterThan(requests.indexOf(`DELETE ${productsUrl}/${americano.id}?version=${americano.version}`))
 })
 
 test('keeps a pending deletion hidden through a refresh and restores it on failure', async () => {

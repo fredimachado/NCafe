@@ -43,15 +43,17 @@ export function useCreateProduct(): UseMutationResult<void, Error, CreateProduct
 export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
   const { adminBaseAddress } = useConfig()
   const queryClient = useQueryClient()
-  return useMutation<void, Error, Product, unknown>({
+  return useMutation<void, Error, Product, { reloadCancelled: boolean, restore: () => void }>({
     mutationFn: ({ id, version }) =>
       apiFetch<void>(adminBaseAddress, `/products/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' }),
     onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: productsKey })
+      // A cancelled conflict reload leaves the menu invalidated; the writes below clear that flag, so read it first.
+      const reloadCancelled = queryClient.getQueryState(productsKey)?.isInvalidated === true
       const previous = queryClient.getQueryData<Product[]>(productsKey)
       queryClient.setQueryData<ReadonlySet<string>>(deletedIdsKey, (ids) => new Set(ids).add(id))
       queryClient.setQueryData<Product[]>(productsKey, (products) => products?.filter((product) => product.id !== id))
-      return () => {
+      const restore = () => {
         queryClient.setQueryData<ReadonlySet<string>>(deletedIdsKey, (ids) => {
           const remaining = new Set(ids)
           remaining.delete(id)
@@ -64,17 +66,22 @@ export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
           return [...products, removed]
         })
       }
+      return { reloadCancelled, restore }
     },
-    onError: (error, { name }, restore) => {
-      if (typeof restore === 'function') restore()
+    onError: (error, { name }, context) => {
+      context?.restore()
       if (isVersionConflict(error)) {
         void queryClient.invalidateQueries({ queryKey: productsKey })
-        toast.error(`${name} was changed elsewhere`, { description: 'The menu has been reloaded.' })
+        toast.error(`${name} was changed elsewhere`, { description: 'Reloading the menu.' })
         return
       }
       toast.error(error.message)
     },
     onSuccess: (_, { name }) => toast.success(`${name} deleted`),
+    // Replaces a reload this delete cancelled. A reload this delete's own conflict started is joined, not restarted.
+    onSettled: (_data, _error, _product, context) => {
+      if (context?.reloadCancelled) void queryClient.invalidateQueries({ queryKey: productsKey }, { cancelRefetch: false })
+    },
   })
 }
 

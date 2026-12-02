@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -78,6 +79,8 @@ function deferResponse(makeResponse: () => Response) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // Sonner replays active toasts to the next test's Toaster.
+  toast.dismiss()
   hub.on.mockClear()
   hub.onreconnected.mockClear()
   hub.start.mockClear()
@@ -165,6 +168,44 @@ test('a version conflict reloads the orders, says so, and does not retry', async
   expect(urls.filter((url) => url === `${baristaBaseAddress}/orders/prepared`)).toHaveLength(1)
   expect(urls.lastIndexOf(`${baristaBaseAddress}/orders`))
     .toBeGreaterThan(urls.indexOf(`${baristaBaseAddress}/orders/prepared`))
+})
+
+test('a completion that cancels a conflict reload still leaves the orders reloaded', async () => {
+  // The conflict reload is held and never answered: completing Ben cancels it. Only a later read shows Cleo.
+  let reloads = 0
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string, init?: RequestInit) => {
+    if (url === `${baristaBaseAddress}/orders`) {
+      if (!posted()) return Response.json([ana, { ...ana, id: 'ben-order', customerName: 'Ben', version: 0 }])
+      reloads += 1
+      return reloads === 1 ? new Promise<Response>(() => {}) : Response.json([cleo])
+    }
+    if (url === `${baristaBaseAddress}/orders/prepared`) {
+      if (String(init?.body).includes('ben-order')) return new Response(null, { status: 201 })
+      return Response.json(
+        { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "BaristaOrder 'ana-order' was changed by someone else." },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const anaTicket = await screen.findByRole('article', { name: 'Ana' })
+  const benTicket = screen.getByRole('article', { name: 'Ben' })
+  await user.click(within(anaTicket).getByRole('button', { name: 'Complete' }))
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  await waitFor(() => expect(reloads).toBe(1))
+
+  await user.click(within(benTicket).getByRole('button', { name: 'Complete' }))
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ben' })).not.toBeInTheDocument()
+  const calls = fetch.mock.calls.map(([url, init]) => `${url} ${init?.body ?? ''}`)
+  expect(calls.findLastIndex((call) => call.startsWith(`${baristaBaseAddress}/orders `)))
+    .toBeGreaterThan(calls.findIndex((call) => call.includes('ben-order')))
 })
 
 test("shows the server's reason when completing an order fails", async () => {
