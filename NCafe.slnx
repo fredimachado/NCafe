@@ -1,0 +1,63 @@
+<Solution>
+  <Folder Name="/Admin/">
+    <Project Path="src/Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj" />
+    <Project Path="src/Admin/NCafe.Admin.Domain/NCafe.Admin.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Admin/tests/">
+    <Project Path="src/Admin/NCafe.Admin.Domain.Tests/NCafe.Admin.Domain.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Aspire/">
+    <Project Path="src/Aspire/NCafe.AppHost/NCafe.AppHost.csproj" />
+    <Project Path="src/Aspire/NCafe.ServiceDefaults/NCafe.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/Barista/">
+    <Project Path="src/Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj" />
+    <Project Path="src/Barista/NCafe.Barista.Domain/NCafe.Barista.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Barista/tests/">
+    <Project Path="src/Barista/NCafe.Barista.Domain.Tests/NCafe.Barista.Domain.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Cashier/">
+    <Project Path="src/Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj" />
+    <Project Path="src/Cashier/NCafe.Cashier.Domain/NCafe.Cashier.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Cashier/tests/">
+    <Project Path="src/Cashier/NCafe.Cashier.Api.Tests/NCafe.Cashier.Api.Tests.csproj" />
+    <Project Path="src/Cashier/NCafe.Cashier.Domain.Tests/NCafe.Cashier.Domain.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Common/">
+    <Project Path="src/Common/NCafe.Core/NCafe.Core.csproj" />
+    <Project Path="src/Common/NCafe.Infrastructure/NCafe.Infrastructure.csproj" />
+    <Project Path="src/Common/NCafe.Shared/NCafe.Shared.csproj" />
+  </Folder>
+  <Folder Name="/Common/tests/">
+    <Project Path="src/Common/NCafe.Common.Tests/NCafe.Common.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".env-local" />
+    <File Path="Build.ps1" />
+    <File Path="build.sh" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="infrastructure-compose.yaml" />
+    <File Path="README.md" />
+    <File Path="services-compose.yaml" />
+  </Folder>
+  <Folder Name="/Solution Items/scripts/">
+    <File Path="scripts/generate-artifacts" />
+    <File Path="scripts/update-nginx" />
+  </Folder>
+  <Folder Name="/Solution Items/workflows/">
+    <File Path=".github/workflows/admin-api.yml" />
+    <File Path=".github/workflows/barista-api.yml" />
+    <File Path=".github/workflows/cashier-api.yml" />
+    <File Path=".github/workflows/deploy_template.yml" />
+    <File Path=".github/workflows/pr.yml" />
+    <File Path=".github/workflows/web-ui.yml" />
+  </Folder>
+  <Folder Name="/UI/">
+    <Project Path="src/UI/NCafe.Web/NCafe.Web.csproj" />
+  </Folder>
+</Solution>
