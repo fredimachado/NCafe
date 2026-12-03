@@ -2,6 +2,8 @@ using FakeItEasy;
 using KurrentDB.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.StackExchangeRedis;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,6 +58,16 @@ public class BaristaWebApplicationFactory<TProgram> : WebApplicationFactory<TPro
                 throw new InvalidOperationException(
                     "The test host registered the outbox relay. Set EventStore:EnableOutboxRelay to false in ConfigureWebApplicationBuilder.");
             }
+
+            if (!services.Any(d => d.ServiceType == typeof(HubLifetimeManager<>)
+                                && d.ImplementationType == typeof(RedisHubLifetimeManager<>)))
+            {
+                throw new InvalidOperationException("Program.cs registered no Redis backplane for SignalR.");
+            }
+
+            // Keep hub broadcasts in process so tests never connect to the developer's Redis for SignalR.
+            services.RemoveAll(typeof(HubLifetimeManager<>));
+            services.AddSingleton(typeof(HubLifetimeManager<>), typeof(DefaultHubLifetimeManager<>));
         });
     }
 }

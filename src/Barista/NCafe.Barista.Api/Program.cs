@@ -32,7 +32,8 @@ builder.Services.AddExceptionProblemDetails();
 builder.Services.AddEndpointsApiExplorer()
                 .AddSwaggerGen();
 
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+                .AddRedisBackplane(builder.Configuration, "redis", channelPrefix: "barista");
 builder.Services.AddResponseCompression(opts =>
 {
     opts.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(

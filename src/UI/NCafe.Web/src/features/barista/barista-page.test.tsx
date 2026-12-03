@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { HttpTransportType, type IHttpConnectionOptions } from '@microsoft/signalr'
 import {
   onlineManager, QueryClient, QueryClientProvider, type QueryFunction, type QueryFunctionContext,
 } from '@tanstack/react-query'
@@ -14,14 +15,19 @@ import { routes } from '@/router'
 import { noOrders, type HubOrder } from './orders'
 
 const hub = vi.hoisted(() => ({
+  withUrl: vi.fn<(url: string, options: IHttpConnectionOptions) => void>(),
   on: vi.fn<(name: string, handler: (order: HubOrder) => void) => void>(),
   onreconnected: vi.fn<(handler: () => void) => void>(),
   start: vi.fn(async () => {}),
 }))
 
-vi.mock('@microsoft/signalr', () => ({
+vi.mock('@microsoft/signalr', async () => ({
+  HttpTransportType: (await vi.importActual<typeof import('@microsoft/signalr')>('@microsoft/signalr')).HttpTransportType,
   HubConnectionBuilder: class {
-    withUrl() { return this }
+    withUrl(url: string, options: IHttpConnectionOptions) {
+      hub.withUrl(url, options)
+      return this
+    }
     withAutomaticReconnect() { return this }
     build() {
       return {
@@ -102,9 +108,21 @@ afterEach(() => {
   onlineManager.setOnline(true)
   // Sonner replays active toasts to the next test's Toaster.
   toast.dismiss()
+  hub.withUrl.mockClear()
   hub.on.mockClear()
   hub.onreconnected.mockClear()
   hub.start.mockClear()
+})
+
+test('connects to the order hub over WebSockets without negotiation', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([ana])))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+
+  expect(hub.withUrl).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orderHub`,
+    expect.objectContaining({ skipNegotiation: true, transport: HttpTransportType.WebSockets }),
+  )
 })
 
 test('shows live orders without fetching again and completes a ticket', async () => {
