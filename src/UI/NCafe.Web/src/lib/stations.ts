@@ -10,7 +10,7 @@ export const stations = {
   cashier: {
     path: '/cashier',
     title: 'Cashier',
-    description: 'Take orders at the counter.',
+    description: 'Take orders and payment at the counter.',
     icon: ShoppingBag,
   },
   barista: {
