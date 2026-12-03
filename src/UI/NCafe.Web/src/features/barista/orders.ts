@@ -37,6 +37,9 @@ export function fromHubOrder(order: HubOrder): BaristaOrder {
 
 export const startedSchema = z.object({ version: z.number().int().nonnegative() })
 
+/** How often an open, visible Barista board re-reads GET /orders: the backstop for hub messages it missed. */
+export const ordersReconcileInterval = 10_000
+
 /** One GET of Barista's open orders, the ledger clock when it was sent, and its send ordinal (strictly increasing). */
 export type FetchedOrders = { orders: BaristaOrder[]; since: number; sent: number }
 

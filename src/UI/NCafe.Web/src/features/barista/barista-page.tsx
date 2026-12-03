@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  focusManager, replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient,
+} from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -17,8 +19,9 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersSchema, recordCancellation,
-  recordCompletion, recordConflict, recordFailedCompletion, recordStart, startedSchema, type BaristaOrder, type OrdersData,
+  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval, ordersSchema,
+  recordCancellation, recordCompletion, recordConflict, recordFailedCompletion, recordStart, startedSchema,
+  type BaristaOrder, type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
 
@@ -60,6 +63,8 @@ export function BaristaPage() {
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
       return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
     },
+    // The next reconcile tick is the retry, as on Cashier and Pickup: a failing server gets one GET per interval, never a toast.
+    retry: false,
     // Runs on every write to this query, fetch results and setQueryData alike. The cache only ever holds OrdersData
     // built by this queryFn or the orders.ts functions.
     structuralSharing: (oldData, newData) =>
@@ -141,10 +146,21 @@ export function BaristaPage() {
   const unresolvedConflict = latestUnresolvedConflict(orders.data)
   const outOfDate = unresolvedConflict !== undefined && orders.fetchStatus !== 'fetching'
 
-  // Each conflict gets one reload, sent once nothing is fetching. If that reload fails, the alert's Retry takes over,
-  // so a failing server is not polled. A paused GET resumes by itself when the network returns.
+  // Each conflict gets one reload, sent once nothing is fetching; if it fails, the next reconcile tick or the alert's
+  // Retry follows. A paused GET resumes by itself when the network returns.
   const reloadedForConflict = useRef(0)
   const { refetch, fetchStatus } = orders
+
+  // Its own clock: TanStack restarts refetchInterval on every cache write, so hub messages and this page's own writes
+  // would keep postponing it. cancelRefetch: false, because refetch() would otherwise cancel a GET in flight and send
+  // another; a tick while a GET is in flight reuses that GET. A hidden tab skips ticks and reloads when it is shown.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (focusManager.isFocused()) void refetch({ cancelRefetch: false })
+    }, ordersReconcileInterval)
+    return () => clearInterval(timer)
+  }, [refetch])
+
   useEffect(() => {
     if (unresolvedConflict === undefined || fetchStatus !== 'idle') return
     if (unresolvedConflict <= reloadedForConflict.current) return

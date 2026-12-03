@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { HttpTransportType, type IHttpConnectionOptions } from '@microsoft/signalr'
 import {
-  onlineManager, QueryClient, QueryClientProvider, type QueryFunction, type QueryFunctionContext,
+  focusManager, onlineManager, QueryClient, QueryClientProvider, type QueryFunction, type QueryFunctionContext,
 } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,12 +12,13 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { ConfigProvider } from '@/lib/config-context'
 import { routes } from '@/router'
-import { noOrders, type HubOrder } from './orders'
+import { noOrders, ordersReconcileInterval, type HubOrder } from './orders'
 
 const hub = vi.hoisted(() => ({
   withUrl: vi.fn<(url: string, options: IHttpConnectionOptions) => void>(),
   on: vi.fn<(name: string, handler: (payload: unknown) => void) => void>(),
   onreconnected: vi.fn<(handler: () => void) => void>(),
+  onclose: vi.fn<(handler: () => void) => void>(),
   start: vi.fn(async () => {}),
 }))
 
@@ -34,7 +35,7 @@ vi.mock('@microsoft/signalr', async () => ({
         on: hub.on,
         onreconnecting() {},
         onreconnected: hub.onreconnected,
-        onclose() {},
+        onclose: hub.onclose,
         start: hub.start,
         stop: async () => {},
       }
@@ -98,6 +99,20 @@ function cancelOrder(id: string) {
   act(() => handler?.({ id }))
 }
 
+function reconnect() {
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+}
+
+/** The hub connection closed for good: SignalR's automatic reconnect gave up. */
+function closeConnection() {
+  act(() => hub.onclose.mock.lastCall?.[0]())
+}
+
+// Installed before render, so the page's reconcile interval runs on the fake clock.
+const useReconcileTimers = () => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+const toasts = () => document.querySelectorAll('[data-sonner-toast]')
+
 function versionConflict() {
   return Response.json(
     { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "BaristaOrder 'ana-order' was changed by someone else." },
@@ -112,13 +127,16 @@ function deferResponse(makeResponse: () => Response) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   onlineManager.setOnline(true)
+  focusManager.setFocused(undefined)
   // Sonner replays active toasts to the next test's Toaster.
   toast.dismiss()
   hub.withUrl.mockClear()
   hub.on.mockClear()
   hub.onreconnected.mockClear()
+  hub.onclose.mockClear()
   hub.start.mockClear()
 })
 
@@ -767,7 +785,7 @@ test('keeps a way to reload while a conflict is unresolved after a hub write cle
   await screen.findByText('Could not load orders')
   receiveOrder(ben)
   await screen.findByRole('article', { name: 'Ben' })
-  // The failed reload is not repeated by itself; Retry is how the page reloads now.
+  // The conflict's reload is sent once; the next comes from the reconcile tick or Retry.
   const urls = fetch.mock.calls.map(([url]) => url)
   const urlsAfterPost = urls.slice(urls.indexOf(`${baristaBaseAddress}/orders/prepared`) + 1)
   expect(urlsAfterPost).toEqual([`${baristaBaseAddress}/orders`])
@@ -999,7 +1017,7 @@ test('a version conflict after a failed reload still reloads once by itself', as
   expect(getsAfterPost()).toHaveLength(1)
 })
 
-test('a failed reload after a version conflict is not repeated until Retry, even after an earlier failure', async () => {
+test('a failed reload after a version conflict is sent once for that conflict, even after an earlier failure', async () => {
   // The reload after the conflict is held, so the page renders it in flight before it fails, as over a real network.
   const followUp = deferResponse(() => new Response(null, { status: 503 }))
   let reconnected = false
@@ -1088,6 +1106,239 @@ test('a reload after a hot reload of the page module still replaces the cached l
   renderBarista(queryClient)
 
   expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
+test('reconciles a missed new order and a missed cancel at the next periodic reload, without a toast', async () => {
+  // This tab missed Ben's announcement and Ana's cancel; only the next GET carries them.
+  useReconcileTimers()
+  let missed = false
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json(missed ? [cleo, benOrder] : [ana, cleo])
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+
+  missed = true
+  await advance(ordersReconcileInterval)
+
+  expect(await screen.findByRole('article', { name: 'Ben' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(toasts()).toHaveLength(0)
+})
+
+test('hub messages arriving faster than the interval do not postpone the periodic reload', async () => {
+  useReconcileTimers()
+  const getOrders = vi.fn(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  for (const customer of ['Ben', 'Dee', 'Eve']) {
+    await advance(3_000)
+    receiveOrder({ ...ben, id: `${customer.toLowerCase()}-order`, customer })
+    await screen.findByRole('article', { name: customer })
+  }
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+  await advance(1_000)
+
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+})
+
+test('a periodic tick while a reload is in flight neither sends a second GET nor cancels it', async () => {
+  // Cleo is only in the reconnect reload, so seeing her proves the held GET was stored.
+  useReconcileTimers()
+  const reload = deferResponse(() => Response.json([cleo]))
+  const reloadSent = signal()
+  let reloadSignal: AbortSignal | null | undefined
+  let isReconnecting = false
+  const getOrders = vi.fn((init?: RequestInit) => {
+    if (!isReconnecting) return Response.json([ana])
+    reloadSignal ??= init?.signal
+    reloadSent.release()
+    return reload.respond()
+  })
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders(init)
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+
+  isReconnecting = true
+  reconnect()
+  await act(() => reloadSent.reached)
+  const getsWithReload = getOrders.mock.calls.length
+  await advance(ordersReconcileInterval)
+
+  expect(getOrders).toHaveBeenCalledTimes(getsWithReload)
+  expect(reloadSignal?.aborted).toBe(false)
+  reload.release()
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+
+  await advance(ordersReconcileInterval)
+  expect(getOrders).toHaveBeenCalledTimes(getsWithReload + 1)
+})
+
+test('does not reload while the tab is hidden, and reloads when it is shown', async () => {
+  // Cleo is in every GET after the tab was hidden, so seeing her proves one was stored.
+  useReconcileTimers()
+  let hidden = false
+  const getOrders = vi.fn(() => Response.json(hidden ? [ana, cleo] : [ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  hidden = true
+  act(() => focusManager.setFocused(false))
+  await advance(3 * ordersReconcileInterval)
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+
+  act(() => focusManager.setFocused(true))
+  await screen.findByRole('article', { name: 'Cleo' })
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+  await advance(ordersReconcileInterval)
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 2)
+})
+
+test('a reconnect reloads once even while the tab is hidden', async () => {
+  const getOrders = vi.fn(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+  act(() => focusManager.setFocused(false))
+
+  reconnect()
+
+  await waitFor(() => expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1))
+})
+
+test('a failing periodic reload shows the load alert once, no toast, and the next reload clears it', async () => {
+  useReconcileTimers()
+  let answer = () => Response.json([ana])
+  const getOrders = vi.fn(() => answer())
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  // The client's default retries, so the page's own query options decide.
+  renderBarista(new QueryClient())
+  await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  answer = () => new Response(null, { status: 503 })
+  await advance(ordersReconcileInterval)
+  const alert = await screen.findByRole('alert')
+  expect(within(alert).getByText('Could not load orders')).toBeInTheDocument()
+  expect(within(alert).getByText('GET /orders failed (503)')).toBeInTheDocument()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByRole('article', { name: 'Ana' })).toBeInTheDocument()
+  expect(screen.getByText('1 open')).toBeInTheDocument()
+  expect(toasts()).toHaveLength(0)
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+
+  answer = () => Response.json([ana])
+  await advance(ordersReconcileInterval)
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 2)
+})
+
+test('restarts a closed hub connection and reloads the orders', async () => {
+  const getOrders = vi.fn(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+  await screen.findByText('Live')
+  const getsBefore = getOrders.mock.calls.length
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+  closeConnection()
+  expect(screen.getByText('Offline')).toBeInTheDocument()
+  await advance(5_000)
+
+  expect(hub.start).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('Live')).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+})
+
+test('keeps one pending restart when a failed start and a close both ask for one', async () => {
+  // SignalR 11 does not call onclose after a failed start, so this pins the hook's own rule rather than a client
+  // sequence. The page's queries notify through setTimeout too, so this test only watches the connection.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  hub.start.mockRejectedValueOnce(new Error('The hub is down'))
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([ana])))
+  renderBarista()
+  await advance(0)
+  expect(hub.start).toHaveBeenCalledTimes(1)
+
+  closeConnection()
+  await advance(5_000)
+
+  expect(hub.start).toHaveBeenCalledTimes(2)
+})
+
+test('does not reload on the first connect', async () => {
+  // The connection is held until the page has loaded, so every GET after that would be the connect's.
+  const started = signal()
+  hub.start.mockImplementationOnce(() => started.reached)
+  const getOrders = vi.fn(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  started.release()
+  await screen.findByText('Live')
+
+  expect(hub.start).toHaveBeenCalledTimes(1)
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+})
+
+test('a failed completion does not bring back a later remake that a reload sent after it omits (C64-1)', async () => {
+  // This tab sent Complete for v5; Cashier's remake reopened Ana at v7, another tab completed it, and the next GET
+  // omits her. The Complete then fails without a conflict. Cleo is only in that GET, so seeing her proves it was stored.
+  useReconcileTimers()
+  const prepared = deferResponse(() => new Response(null, { status: 502 }))
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json(posted() ? [cleo] : [anaStartedElsewhere])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(ticket).not.toBeInTheDocument())
+  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 7, remake: 1 })
+  await advance(ordersReconcileInterval)
+  await screen.findByRole('article', { name: 'Cleo' })
+  prepared.release()
+
+  expect(await screen.findByText("Could not complete Ana's order")).toBeInTheDocument()
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 })
 

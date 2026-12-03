@@ -7,6 +7,7 @@ export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'dis
 export function useOrderHub(baseAddress: string, handlers: {
   onOrder(order: BaristaOrder): void
   onCanceled(id: string): void
+  /** After an automatic reconnect or a restart after close; reloads even while the tab is hidden. */
   onReconnected(): void
 }): ConnectionState {
   const [state, setState] = useState<ConnectionState>('connecting')
@@ -28,6 +29,7 @@ export function useOrderHub(baseAddress: string, handlers: {
       .build()
     let disposed = false
     let retry: ReturnType<typeof setTimeout> | undefined
+    let connectedOnce = false
 
     connection.on('ReceiveOrder', (payload: unknown) => {
       if (disposed) return
@@ -48,18 +50,31 @@ export function useOrderHub(baseAddress: string, handlers: {
       latestHandlers.current.onReconnected()
     })
     connection.onclose(() => {
-      if (!disposed) setState('disconnected')
+      if (disposed) return
+      setState('disconnected')
+      // withAutomaticReconnect stops after its last delay (DefaultReconnectPolicy.ts:7); keep trying as on the first start.
+      scheduleStart()
     })
+
+    // One pending start at a time, whichever of a failed start or a close asked for it.
+    function scheduleStart() {
+      clearTimeout(retry)
+      retry = setTimeout(start, 5_000)
+    }
 
     async function start() {
       if (disposed) return
       try {
         await connection.start()
-        if (!disposed) setState('connected')
+        if (disposed) return
+        setState('connected')
+        // A restart after close missed what the hub sent meanwhile. The first start is covered by the board's reconcile.
+        if (connectedOnce) latestHandlers.current.onReconnected()
+        connectedOnce = true
       } catch {
         if (disposed) return
         setState('disconnected')
-        retry = setTimeout(start, 5_000)
+        scheduleStart()
       }
     }
 
