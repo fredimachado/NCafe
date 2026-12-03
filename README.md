@@ -84,6 +84,8 @@ All common interfaces and abstractions are here. For example:
 - **MessageBus Events**: Integration events used to communicate between microservices
 - **IProjectionService**: Contract used for building projections based on domain entity events
 - **Read Model**: Contract used to fetch and save read models (projections)
+- **IReadModelWriter**: Contract for a read model kept from integration messages instead of the service's own streams
+  (Cashier's product catalog); each write returns only once it is durable
 - **Basic exceptions**
 
 So, basically, this project is the core of our solution and will only contain the
@@ -138,6 +140,15 @@ In case the microservice needs to consume integration events, register the Rabbi
 service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
 notifies the Web UI through SignalR.
 
+Cashier also consumes: it keeps its product catalog from Admin's `ProductCreatedMessage` and `ProductDeletedMessage`
+(`ProductMessagesSubscriber`). The two messages arrive on two queues, so a delete can be handled before its create.
+The handlers are idempotent and order-independent: a create adds the product only if the catalog has no entry for it,
+and a delete writes a tombstone that a later create cannot replace. Each write is fsynced to Redis's append-only file
+(`WAITAOF`, sent on the same socket as the write) before the message is acknowledged, so Cashier requires Redis with
+`appendonly yes`, as the AppHost and compose run it. A write whose fsync check fails is visible in the catalog but not
+acknowledged until a redelivery succeeds. Each product message waits for about one fsync (up to 1 s with
+`appendfsync everysec`), so each queue handles about one product message per second.
+
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
 before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
 returns only after RabbitMQ confirms it, and throws when the message is unroutable (no bound queue), nacked, or not
@@ -162,22 +173,67 @@ Handlers must be idempotent because RabbitMQ can deliver a message more than onc
 Barista acknowledges a redelivered order it already stored without storing or announcing it again.
 Compensation is still pending (backlog 6.3).
 
+**Dead-lettered catalog messages.** Redis errors, an fsync timeout and a Redis without the append-only file are
+transient for Cashier's product consumer, so a Redis outage longer than the retry budget (four attempts, about 20 s)
+dead-letters product messages. An invalid create (empty id or name, price of zero or less) is dead-lettered at once.
+Until they are moved back, a dead-lettered delete leaves the product orderable and a dead-lettered create leaves it
+missing, unless the write was already applied before its durability check failed. To recover, fix the cause, then move
+each dead-letter queue that has messages back to its main queue, in any order (each product's state only moves
+forward). With Docker Compose:
+
+```sh
+docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management
+docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmqctl set_parameter shovel move-product-created '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"cashier-service.admin.product_created_message.dead-letter","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"cashier-service.admin.product_created_message","src-delete-after":"queue-length"}'
+docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmqctl set_parameter shovel move-product-deleted '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"cashier-service.admin.product_deleted_message.dead-letter","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"cashier-service.admin.product_deleted_message","src-delete-after":"queue-length"}'
+```
+
+Under Aspire, replace `docker compose -f infrastructure-compose.yaml exec rabbitmq` with `docker exec <container>`;
+`docker ps --filter name=rabbitmq` shows the container's name. Each shovel moves the messages present when it starts,
+keeps their properties (`message_id` included), and then deletes itself, so the same command can be run again later.
+In the management UI, with `rabbitmq_shovel_management` enabled, a queue's page has "Move messages" for the same move.
+
+#### Integration rule
+
+A service reads and writes only its own streams and its own Redis keys. Everything between services is an integration
+message on RabbitMQ. The event store is the outbox, with one relay per publishing service:
+
+| Service | Stream | Relay group | Publishes | To |
+|---|---|---|---|---|
+| Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage` | Barista |
+| Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductDeletedMessage` | Cashier |
+
+Cashier used to build its product list by subscribing to Admin's `$ce-product` stream. The broker is kept instead
+because:
+
+- the producer's events stay private: its mapper chooses what is public, and the pact pins that contract;
+- each consumer gets its own durable queue and dead-letter queue, competing consumers across instances, and its own
+  failure handling, none of which a direct stream read gives;
+- a consumer does not depend on the producer's storage, stream names or event types, so either side can change its
+  event store or schema alone;
+- the broker already carries Cashier to Barista, so all service-to-service traffic uses one transport.
+
+There is no in-place upgrade from a Cashier that read `$ce-product`: reset KurrentDB, RabbitMQ and Redis together
+(see [Reset KurrentDB, RabbitMQ and Redis together](#reset-together)).
+
 #### Outbox relay
 
 A service publishes integration messages from its own stored events, not from its command handlers. The event store
 is the outbox: there is no outbox table. `EventStoreOutboxRelay` (Infrastructure) is a hosted service that reads the
 service's category stream through a KurrentDB persistent subscription, asks the service's `IOutboxMessageMapper`
-what each event means, and publishes the result with the confirmed publisher described above. The Cashier API
-registers it with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`, and the mapper turns
-`OrderPlaced` into `OrderPlacedMessage`.
+what each event means, and publishes the result with the confirmed publisher described above. Each publishing API
+registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
+(`OrderPlaced` becomes `OrderPlacedMessage`), Admin with `builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore")`
+(`ProductCreated` and `ProductDeleted` become `ProductCreatedMessage` and `ProductDeletedMessage`).
 
-Settings (Cashier `appsettings.json`):
+Settings (each service's `appsettings.json`):
 
-- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier API
-  tests run without a broker or event store this way).
-- `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay`. The relay creates the group
-  if it is missing, from the start of the stream, with the `DispatchToSingle` strategy, `resolveLinkTos`, a message
-  timeout of 60 s and `maxRetryCount` from `EventStore:OutboxRelay:MaxRetryCount` (default 60, between 1 and 100).
+- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier and
+  Admin API tests run without a broker or event store this way).
+- `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay` for Cashier, `$ce-product`
+  and `admin-outbox-relay` for Admin. The relay creates the group if it is missing, from the start of the stream, with
+  the `DispatchToSingle` strategy, `resolveLinkTos`, a message timeout of 60 s and `maxRetryCount` from
+  `EventStore:OutboxRelay:MaxRetryCount` (default 60, between 1 and 100).
+- `RabbitMq:ExchangeName`: the exchange the service publishes to (`cashier` or `admin`).
 - `EventStore:OutboxRelay:InitialRetryDelay` and `MaxRetryDelay`: the backoff after a failed publish (defaults 1 s and
   30 s; the maximum may not exceed 30 s). Invalid settings stop the service at startup.
 
@@ -196,15 +252,20 @@ When a publish fails (broker down, no bound queue, nack, or no confirm within 10
 and asks KurrentDB to redeliver the event. With the defaults it waits 1, 2, 4, 8 and 16 s, then 30 s between
 attempts, so an outage of several minutes neither parks the event nor spins. KurrentDB delivers an event at most
 `maxRetryCount + 1` times (61 with the default, about 28 minutes). On the last delivery the relay parks the event
-and logs an Error with the event type, event id and order id that points to "Parked events" below.
+and logs an Error with the event type, event id and aggregate id that points to "Parked events" below.
 Per delivery the relay holds the event for at most the 10 s publish timeout plus 30 s of backoff, which stays
 below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
 
+**Retry window.** A product message is unroutable until Cashier has declared and bound its queues. If Cashier is not up
+within the group's retry window (`maxRetryCount + 1` deliveries: 61, about 28 minutes, with the defaults), Admin's relay
+parks those events. Once Cashier runs, replay the parked events (see "Parked events" below). Under Aspire, Admin waits
+for Cashier's `/alive`; Docker Compose and standalone runs have no start order.
+
 Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
 replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
-can publish an event again with the same `MessageId`. Barista ignores a duplicate order. Each event is in flight on
-one relay at a time (buffer size 1), so with two Cashier instances the events alternate between them rather than one
-standing by.
+can publish an event again with the same `MessageId`. Barista ignores a duplicate order, and Cashier's catalog is
+unchanged by a duplicate product message. Each event is in flight on one relay at a time (buffer size 1), so with two
+instances of a service the events alternate between them rather than one standing by.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
@@ -214,10 +275,11 @@ and does not consume the group, retrying with backoff until the group is fixed. 
 settings it cannot read.
 
 To change a setting, update the existing group in place: in the KurrentDB UI (Persistent Subscriptions, edit the
-`cashier-outbox-relay` group on `$ce-order` and set its message timeout or max retry count) or with
-`KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
+`cashier-outbox-relay` group on `$ce-order` or the `admin-outbox-relay` group on `$ce-product`, and set its message
+timeout or max retry count) or with `KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
 subscribes. Avoid deleting the group: the relay recreates it from `StartFrom` (the start of the stream), so it
-republishes every order (Barista ignores them as duplicates), and the group's parked events are lost.
+republishes every order or product event (Barista ignores the orders as duplicates, and Cashier's catalog ends in the
+same state), and the group's parked events are lost.
 
 `OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
 publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent
@@ -225,15 +287,23 @@ them already; an order whose old publish failed stays undelivered.
 
 ##### Parked events
 
-A parked event sits in the stream `$persistentsubscription-$ce-order::cashier-outbox-relay-parked`. Inspect it there
-first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent Subscriptions in the KurrentDB UI,
-then `$ce-order` / `cashier-outbox-relay`, then "Replay parked messages", or run:
+Each relay group has its own parked stream:
+
+| Service | Parked stream |
+|---|---|
+| Cashier | `$persistentsubscription-$ce-order::cashier-outbox-relay-parked` |
+| Admin | `$persistentsubscription-$ce-product::admin-outbox-relay-parked` |
+
+Inspect a parked event there first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent
+Subscriptions in the KurrentDB UI, then the stream and group (`$ce-order` / `cashier-outbox-relay` or `$ce-product` /
+`admin-outbox-relay`), then "Replay parked messages", or run the line for that group:
 
 ```sh
 curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-order/cashier-outbox-relay/replayParked
+curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-product/admin-outbox-relay/replayParked
 ```
 
-A replay can publish an order twice, and Barista ignores the duplicate.
+A replay can publish an event twice: Barista ignores a duplicate order, and Cashier's catalog ends in the same state.
 
 ##### Glossary
 
@@ -247,14 +317,23 @@ A replay can publish an order twice, and Barista ignores the duplicate.
 - **Message contract (pact)** is a file that records what a consumer expects a provider to publish.
 - **Consumer test** handles the example message and checks that the generated pact matches the committed one.
 - **Provider verification** checks the provider's actual publish against the committed pact.
+- **Integration rule**: a service reads and writes only its own streams and Redis keys; everything between services is
+  an integration message on RabbitMQ.
+- **Product catalog**: Cashier's copy of Admin's products, kept from product messages (`cashier:product` in Redis).
+- **Tombstone**: the catalog entry a delete leaves, so a late or repeated create cannot list the product again.
+- **Applied**: a catalog write that is visible in Cashier.
+- **Acknowledged delivery**: a product message whose write is applied, fsynced on the same Redis connection, and then
+  acknowledged to RabbitMQ.
 
 #### Message contracts
 
-Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`. Each pair
-uses `contracts/pacts/{Consumer}-{Provider}.json` with PactNet 5 message pacts (Pact V4). The tests are in each
+Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`, and Cashier's
+contract for Admin's `ProductCreatedMessage` and `ProductDeletedMessage` in `contracts/pacts/Cashier-Admin.json`
+(consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`).
+Each pair uses `contracts/pacts/{Consumer}-{Provider}.json` with PactNet 5 message pacts (Pact V4). The tests are in each
 service's `*.Api.Tests/Contracts` directory and run without a RabbitMQ or Pact broker.
 
-The contract requires every property in Barista's message record by name and JSON type, hyphenated GUIDs, and
+The contract requires every property in the consumer's message record by name and JSON type, hyphenated GUIDs, and
 at least one element per array. Other values can vary, and the provider can send extra properties. The pact also
 checks the exchange and routing key against the real `RabbitMqPublisher` call. Shared infrastructure supplies
 AMQP properties and tracing separately from the pact. The provider and infrastructure tests check `MessageId`
@@ -264,25 +343,27 @@ When changing the consumer, update its record and run the consumer tests. If the
 the pact and run the provider tests from the repository root.
 
 ```sh
+# Barista-Cashier
 dotnet test src/Barista/NCafe.Barista.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
 dotnet test src/Cashier/NCafe.Cashier.Api.Tests
+# Cashier-Admin
+dotnet test src/Cashier/NCafe.Cashier.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
+dotnet test src/Admin/NCafe.Admin.Api.Tests
 ```
 
 The update flag applies only to that consumer run. Commit the record and pact together. If the provider fails on
 a new field, it must start sending that field first.
 
-When changing the provider, run its tests against the committed pact. If a field rename would break Barista,
+When changing the provider, run its tests against the committed pact. If a field rename would break the consumer,
 keep sending the old field while adding the new one, or change the consumer first.
 
 For another message between the same services, add an `ExpectsToReceive` block to the pair's consumer test and a
 provider scenario with the same description. For a new pair, add a consumer test and a provider test in the
-respective API test projects. Phase 4 product messages will use `Cashier-Admin.json` and `Barista-Admin.json`,
-with verification in `NCafe.Admin.Api.Tests`. Add `contracts/**` to the paths in `admin-api.yml`. If a test
-project is added, have that workflow iterate test projects as `barista-api.yml` does. Phase 6.5's order-prepared
-message will use `Cashier-Barista.json`.
+respective API test projects, and add `contracts/**` to the provider's workflow paths (as in `admin-api.yml`).
+Phase 6.5's order-prepared message will use `Cashier-Barista.json`.
 
 PactNet 5.0.1 needs `WithHttpEndpoint` before `WithMessages` to verify message interactions.
-Both test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
+The contract test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
 environment before it starts, so PactNet's native library disables anonymous usage reporting.
 
 ### Web UI
@@ -336,6 +417,7 @@ Implementations for all external dependencies are defined in this project. Like:
 - Outbox relay (`EventStoreOutboxRelay`), which publishes integration messages from stored events
 - RabbitMQ publisher (confirmed) and consumer
 - Redis read model repository and projection store
+- Durable Redis read-model writer (`RedisReadModelWriter`), which returns only after the append-only file is fsynced
 
 There are some other implementations in here as well, like a Logging decorator.
 
@@ -385,8 +467,10 @@ service, described below.
 
 ### Projections
 
-Each API runs a projection service (a .NET `BackgroundService`) for its read model. It subscribes to the EventStore category
-stream of that model (ex.: `$ce-baristaOrder`) and updates the read model in Redis for each new event.
+Admin and Barista each run a projection service (a .NET `BackgroundService`) for their read model. It subscribes to the
+EventStore category stream of that model, which is the service's own stream (ex.: `$ce-baristaOrder`), and updates the read
+model in Redis for each new event. Cashier's product list is not a projection: it is a catalog kept from Admin's product
+messages (see "Web API" above), with no checkpoint, so it cannot rebuild itself.
 
 **Checkpoints.** A projection stores the position of the last event it applied, its checkpoint, next to its read models. A
 commit is one Redis script that writes the changed read model and the new checkpoint together, and only if the stored
@@ -412,7 +496,7 @@ digits and `-`) names each service's part of Redis, so services can share one Re
 | Key | Fields |
 |---|---|
 | `admin:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
-| `cashier:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
+| `cashier:product` | one field per product id, holding the product as JSON; deleted products stay as tombstones; written by the product consumer, no checkpoint |
 | `barista:baristaOrder` | one field per order id, holding the order as JSON, plus `$checkpoint` |
 
 **When Redis goes back in time.** Redis writes an append-only file every second (`appendonly yes`, `appendfsync everysec`),
@@ -420,16 +504,25 @@ so a crash or kill loses about one second of commits. A lost commit, a deleted k
 moves a projection's read models and its checkpoint back together, so the read side stays consistent, only older. A projection
 notices at its next event: it finds a checkpoint other than the one it expects, logs an Error saying the read side changed,
 subscribes again from the stored checkpoint (from the start if the key is gone) and rebuilds what was lost. Until that next
-event, an idle projection does not notice and the API serves the older read side. To rebuild a read side on purpose, delete
-its key (ex.: `DEL admin:product`) and create or change something of that type.
+event, an idle projection does not notice and the API serves the older read side. To rebuild a projected read side on
+purpose, delete its key (ex.: `DEL admin:product`) and create or change something of that type. This does not apply to
+`cashier:product`.
 
-**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's streams: if you delete
-KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores are linked in two
-more ways: the outbox relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's
-queue holds messages for orders that live in KurrentDB. So never reset one or two of them. With Docker Compose, use the
+Cashier's catalog has no checkpoint and cannot rebuild itself. Its acknowledged writes survive a crash, because each is
+fsynced before the message is acknowledged. A deleted key, a lost volume or a Redis restored from an older backup loses
+them for good; the recovery is to reset KurrentDB, RabbitMQ and Redis together (below).
+
+<a id="reset-together"></a>**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's
+streams: if you delete KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores
+are linked in more ways: each outbox relay's checkpoint in KurrentDB moves past an event once RabbitMQ has confirmed its
+message, so it is past messages that only RabbitMQ or Cashier's catalog in Redis now holds. Losing Redis does not rewind
+Admin's relay, and the relay does not replay products it already acknowledged. Barista's queue holds messages for orders
+that live in KurrentDB, and Cashier's product queues hold messages for products that live in KurrentDB. So never reset one
+or two of them. With Docker Compose, use the
 [full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
 `ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
-Rebuilding only the read side (above, `DEL <key>`) is safe, because it keeps the source events.
+Rebuilding only a projected read side (above, `DEL <key>`) is safe, because it keeps the source events; Cashier's
+catalog is the exception and needs the full reset.
 
 Glossary:
 
@@ -480,22 +573,22 @@ This starts EventStore, RabbitMQ and Redis. Redis has no password, so it listens
 
 <a id="full-reset"></a>To start over with empty data, remove the containers together with this Compose project's volumes. This resets
 KurrentDB, RabbitMQ and Redis together, as they must be: Redis's checkpoints are positions in KurrentDB, the outbox
-relay's checkpoint in KurrentDB has moved past messages that only RabbitMQ holds, and Barista's queue holds messages for
-orders that live in KurrentDB. A partial reset either loses orders (RabbitMQ alone: orders the relay already published but
-Barista never received) or creates orders without a Cashier history (KurrentDB and Redis alone: Barista still receives the
-queued messages). Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
+relays' checkpoints in KurrentDB have moved past messages that only RabbitMQ or Cashier's product catalog in Redis holds,
+and Barista's and Cashier's queues hold messages for orders and products that live in KurrentDB. A partial reset either
+loses orders (RabbitMQ alone: orders the relay already published but Barista never received) or creates orders without
+a Cashier history (KurrentDB and Redis alone: Barista still receives the queued messages). Compose finds the project's own volumes itself. If you started Compose with `-p`, pass the same option
 to every Compose command here. The commands are the same in bash and PowerShell.
 
     docker compose -f infrastructure-compose.yaml down -v
     docker compose -f infrastructure-compose.yaml up -d
 
-To rebuild only the read side and keep EventStore's data, empty Redis (it holds only the read models) and restart the
-APIs. They then project every event again from the start.
-
-    docker compose -f infrastructure-compose.yaml exec redis redis-cli FLUSHALL
+Emptying Redis alone (`redis-cli FLUSHALL`) is not a way to rebuild the read side: Admin's and Barista's projections
+would project every event again on restart, but Cashier's product catalog is kept from messages and would stay empty.
+Use the full reset above instead.
 
 The first start of Redis with the append-only file on a volume that only has the older snapshot (`dump.rdb`) starts with an
-empty read side. The projections then rebuild it from EventStore once, so nothing needs doing.
+empty read side. Admin's and Barista's projections rebuild from EventStore, but Cashier's catalog does not, so do the full
+reset above.
 
 ### Starting the microservices
 

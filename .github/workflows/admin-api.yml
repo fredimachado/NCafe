@@ -8,6 +8,7 @@ on:
       - 'src/Common/**'
       - 'src/Aspire/NCafe.ServiceDefaults/**'
       - 'global.json'
+      - 'contracts/**'
       - '.github/workflows/admin-api.yml'
       - 'Directory.*.props'
   workflow_dispatch:

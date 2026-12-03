@@ -26,7 +26,13 @@ internal sealed class AddItemToOrderHandler(
     public async Task<OrderVersion> Handle(AddItemToOrder command, CancellationToken cancellationToken)
     {
         var order = await _repository.GetById<Order>(command.OrderId, command.Version) ?? throw new OrderNotFoundException(command.OrderId);
-        var product = await _productReadRepository.GetById(command.ProductId) ?? throw new ProductNotFoundException(command.ProductId);
+        var product = await _productReadRepository.GetById(command.ProductId);
+        // Deleted takes effect for new adds once the tombstone is visible in the catalog; lines already on an order keep
+        // their own name and price.
+        if (product is null or { IsDeleted: true })
+        {
+            throw new ProductNotFoundException(command.ProductId);
+        }
 
         order.AddItem(new OrderItem(command.ProductId, product.Name, command.Quantity, product.Price));
 

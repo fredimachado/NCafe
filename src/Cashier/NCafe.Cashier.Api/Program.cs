@@ -1,5 +1,5 @@
 using MediatR;
-using NCafe.Cashier.Api.Projections;
+using NCafe.Cashier.Api.Messaging;
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Messages;
 using NCafe.Cashier.Domain.Queries;
@@ -15,10 +15,13 @@ builder.AddRabbitMQClient("rabbitmq");
 // Add services to the container.
 builder.AddEventStore("eventstore");
 builder.AddRedisReadModels("redis");
-builder.Services.AddEventStoreProjectionService<Product>(builder.Configuration)
-                .AddHostedService<ProductProjectionService>();
+// The product catalog is kept from Admin's product messages; Cashier reads no stream it does not own.
+builder.AddReadModelWriter<Product>("redis");
 
 builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore");
+
+builder.Services.AddRabbitMqConsumerService(builder.Configuration);
+builder.Services.AddScoped<ProductMessagesSubscriber>();
 
 builder.Services.AddMediatR<CreateOrder>();
 builder.Services.AddExceptionProblemDetails();
@@ -28,6 +31,10 @@ builder.Services.AddEndpointsApiExplorer()
 
 var app = builder.Build();
 app.UseExceptionHandler();
+
+app.UseMessageSubscriber()
+   .Subscribe<ProductCreatedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<ProductMessagesSubscriber>().Handle(message))
+   .Subscribe<ProductDeletedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<ProductMessagesSubscriber>().Handle(message));
 
 app.MapDefaultEndpoints();
 

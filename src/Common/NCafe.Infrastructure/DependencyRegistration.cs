@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NCafe.Core.MessageBus;
 using NCafe.Core.Projections;
@@ -12,6 +13,7 @@ using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.Http;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using NCafe.Infrastructure.ReadModels;
+using StackExchange.Redis;
 
 namespace NCafe.Infrastructure;
 
@@ -66,9 +68,46 @@ public static class DependencyRegistration
         return builder;
     }
 
+    // A durable writer for read models kept from integration messages (IReadModelWriter). Requires AddRedisReadModels,
+    // which binds ReadModelSettings. One writer connection serves every model type of the service.
+    public static IHostApplicationBuilder AddReadModelWriter<TModel>(this IHostApplicationBuilder builder, string connectionName)
+        where TModel : ReadModel
+    {
+        var connectionString = builder.Configuration.GetConnectionString(connectionName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            // Fail fast. Service shouldn't be able to start with invalid configuration.
+            throw new InvalidOperationException($"Invalid Redis configuration: ConnectionStrings:{connectionName} is required.");
+        }
+
+        // WAITAOF proves a write durable only on the one server that took it (ReadModelWriterConnection).
+        if (ConfigurationOptions.Parse(connectionString).EndPoints.Count != 1)
+        {
+            throw new InvalidOperationException(
+                $"Invalid Redis configuration: the read-model writer needs exactly one endpoint in ConnectionStrings:{connectionName}.");
+        }
+
+        if (builder.Services.Any(d => d.ServiceType == typeof(IProjectionService<TModel>)))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(TModel).Name} already has a projection; a read-model type has one writer.");
+        }
+
+        builder.Services.TryAddSingleton(_ => new ReadModelWriterConnection(connectionString));
+        builder.Services.AddSingleton<IReadModelWriter<TModel>, RedisReadModelWriter<TModel>>();
+
+        return builder;
+    }
+
     public static IServiceCollection AddEventStoreProjectionService<TModel>(this IServiceCollection services, IConfiguration configuration)
         where TModel : ReadModel
     {
+        if (services.Any(d => d.ServiceType == typeof(IReadModelWriter<TModel>)))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(TModel).Name} already has a read-model writer; a read-model type has one writer.");
+        }
+
         if (configuration.GetValue("EventStore:EnableProjections", false))
         {
             services.AddOptions<ProjectionResubscribeSettings>()

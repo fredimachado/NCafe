@@ -14,8 +14,10 @@ var redis = builder.AddRedis("redis")
 
 var adminApi = builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
     .WithReference(eventStore)
+    .WithReference(rabbitMq)
     .WithReference(redis)
     .WaitFor(eventStore)
+    .WaitFor(rabbitMq)
     .WaitFor(redis);
 
 var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj")
@@ -24,7 +26,12 @@ var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Ca
     .WithReference(redis)
     .WaitFor(eventStore)
     .WaitFor(rabbitMq)
-    .WaitFor(redis);
+    .WaitFor(redis)
+    .WithHttpHealthCheck("/alive");
+
+// Admin publishes product messages with mandatory routing, so they fail until Cashier has bound its queues. Cashier
+// answers /alive only after its consumer has declared and bound them.
+adminApi.WaitFor(cashierApi);
 
 var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
     .WithReference(eventStore)

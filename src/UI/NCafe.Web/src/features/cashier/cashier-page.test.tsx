@@ -97,6 +97,12 @@ const menuButton = async (name: RegExp) =>
 const addItem = (productId: string, version: number, orderId = 'order-1') =>
   ({ method: 'POST', path: '/orders/add-item', body: { orderId, productId, quantity: 1, version } })
 const createOrder = { method: 'POST', path: '/orders', body: { createdBy: 'cashier-1' } }
+const lineOf = (name: string) =>
+  within(order()).queryAllByRole('listitem').find((item) => within(item).queryByText(name)) ?? null
+const productNotFound = (productId: string) => Response.json(
+  { title: 'Not Found', status: 404, detail: `Product '${productId}' was not found.` },
+  { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+)
 
 async function addLattes(count: number, api: ReturnType<typeof stubApi>) {
   const user = userEvent.setup()
@@ -178,6 +184,159 @@ test('removing a line asks first and restores the whole line when the server ref
     { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 3, version: 3 } },
   ])
   expect(within(latteLine()).getByText('3')).toBeInTheDocument()
+})
+
+test('two refused adds on an existing line undo only their own increments', async () => {
+  let adds = 0
+  const api = stubApi({ 'POST /orders/add-item': () => (++adds === 1 ? undefined : productNotFound('latte')) })
+  renderPage()
+  await addLattes(1, api)
+  const latte = within(menu()).getByRole('button', { name: /Latte/ })
+
+  fireEvent.click(latte)
+  fireEvent.click(latte)
+
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(3))
+  await waitFor(() => expect(screen.getAllByText('Couldn’t add Latte')).toHaveLength(2))
+  await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
+  expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(4.9)}`)
+})
+
+test('a line cannot be decremented or removed while an add on it is pending, and removal then sends the settled quantity', async () => {
+  const held = deferWrite()
+  let adds = 0
+  const api = stubApi({ 'POST /orders/add-item': () => (++adds === 3 ? held.respond() : undefined) })
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await menuButton(/Mocha/))
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+
+  await user.click(await menuButton(/Latte/))
+
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(3))
+  expect(within(lineOf('Latte')!).getByText('2')).toBeInTheDocument()
+  expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeDisabled()
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+  expect(within(confirm).getByRole('button', { name: 'Remove' })).toBeDisabled()
+
+  held.release(productNotFound('latte'))
+
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Remove' })).toBeEnabled())
+  expect(within(confirm).getByText('1 × Latte will be taken off this order.')).toBeInTheDocument()
+  await user.click(within(confirm).getByRole('button', { name: 'Remove' }))
+
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  expect(lineOf('Latte')).toBeNull()
+  expect(api.ofPath('/orders/remove-item')).toEqual([
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 1, version: 2 } },
+  ])
+  expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(5.4)}`)
+})
+
+test('an add dropped with its ended order does not hold back the same line in the next order', async () => {
+  const mochaAdd = deferWrite()
+  const nextLatteAdd = deferWrite()
+  let latteAdds = 0
+  const api = stubApi({
+    'POST /orders/add-item': ({ body }) => (body as { productId: string }).productId === 'mocha'
+      ? mochaAdd.respond()
+      : ++latteAdds === 2 ? nextLatteAdd.respond() : undefined,
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+  // Back to back, so Latte's add is queued behind Mocha's and is dropped when Mocha's conflict ends the order.
+  fireEvent.click(await menuButton(/Mocha/))
+  fireEvent.click(await menuButton(/Latte/))
+  expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeDisabled()
+
+  mochaAdd.release(versionConflict())
+  await expectConflictEmptiedTheCart()
+
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(3))
+  expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeDisabled()
+  nextLatteAdd.release(Response.json({ version: 1 }, { status: 202 }))
+
+  await waitFor(() => expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeEnabled())
+  expect(api.writes().slice(3)).toEqual([createOrder, addItem('latte', 0, 'order-2')])
+})
+
+test('a refused decrement puts back only its own unit, after an add that settled behind it', async () => {
+  const decrement = deferWrite()
+  let removes = 0
+  const api = stubApi({ 'POST /orders/remove-item': () => (++removes === 1 ? decrement.respond() : undefined) })
+  renderPage()
+  const user = await addLattes(3, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove one Latte' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(await menuButton(/Latte/))
+  expect(within(latteLine()).getByText('3')).toBeInTheDocument()
+  decrement.release(new Response(null, { status: 500 }))
+
+  expect(await screen.findByText('Couldn’t update Latte')).toBeInTheDocument()
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(4))
+  await waitFor(() => expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeEnabled())
+  expect(within(latteLine()).getByText('4')).toBeInTheDocument()
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(2))
+  expect(api.ofPath('/orders/remove-item')[1]).toEqual(
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 4, version: 4 } },
+  )
+})
+
+test('a removal confirmed behind a decrement that is refused sends the shown units and leaves what the server has', async () => {
+  const decrement = deferWrite()
+  let removes = 0
+  const api = stubApi({ 'POST /orders/remove-item': () => (++removes === 1 ? decrement.respond() : undefined) })
+  renderPage()
+  const user = await addLattes(3, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove one Latte' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+  expect(within(confirm).getByText('2 × Latte will be taken off this order.')).toBeInTheDocument()
+  await user.click(within(confirm).getByRole('button', { name: 'Remove' }))
+  decrement.release(new Response(null, { status: 500 }))
+
+  expect(await screen.findByText('Couldn’t update Latte')).toBeInTheDocument()
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(2))
+  // The server had 3 after the refused decrement and the removal took 2.
+  expect(api.ofPath('/orders/remove-item')[1]).toEqual(
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 2, version: 3 } },
+  )
+  await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
+  expect(screen.queryByText('Couldn’t remove Latte')).not.toBeInTheDocument()
+})
+
+test('a Remove dialog closes when a refused first add takes its line away, and nothing is removed', async () => {
+  const add = deferWrite()
+  let adds = 0
+  const api = stubApi({ 'POST /orders/add-item': () => (++adds === 1 ? add.respond() : undefined) })
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(1))
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+
+  add.release(productNotFound('latte'))
+
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(lineOf('Latte')).toBeNull()
+
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(api.ofPath('/orders/remove-item')).toEqual([])
 })
 
 test("shows the server's reason when placing the order is refused", async () => {
