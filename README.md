@@ -332,8 +332,8 @@ instance sends `ReceiveOrder` (a placement, a reopened ticket, or a redelivery o
 Complete, or `OrderCanceled` with `{ id }`, the backplane passes it to clients connected to either instance. The API
 sends `OrderStarted` and `OrderCompleted` through `BoardAnnouncer` after the write: a failed send is logged and the
 HTTP answer still succeeds, so other tabs catch up on a later `GET /orders`. In the consumer a failed hub send fails
-the attempt; [retries](#failure-handling) run the handler again, which stores nothing and announces the current ticket
-while the order is open. If every attempt fails (for example Redis stays down), the message is dead-lettered although
+the attempt; the consumer's retries (see **Failure handling** above) run the handler again, which stores nothing and
+announces the current ticket while the order is open. If every attempt fails (for example Redis stays down), the message is dead-lettered although
 the order is stored, and boards catch up on their reconcile GET. The web client uses WebSockets only with
 `skipNegotiation: true`, so it connects in one request and needs no session affinity. WebSocket handshakes are outside
 the browser's CORS rules. `OrderHub` exposes no client-callable methods.
