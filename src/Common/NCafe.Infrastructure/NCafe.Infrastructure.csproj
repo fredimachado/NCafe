@@ -9,6 +9,7 @@
     <PackageReference Include="Aspire.StackExchange.Redis" />
     <PackageReference Include="CommunityToolkit.Aspire.KurrentDB" />
     <PackageReference Include="MediatR" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
