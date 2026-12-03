@@ -13,6 +13,7 @@ import { formatCurrency } from '@/lib/format'
 import { stations } from '@/lib/stations'
 import { cartItemsLabel, cartTotal } from './cart'
 import { OrderPanel } from './order-panel'
+import { OrdersPanel } from './orders-panel'
 import { PlaceOrderDialog } from './place-order-dialog'
 import { ProductGrid, ProductGridSkeleton } from './product-grid'
 import { useCart } from './use-cart'
@@ -51,38 +52,41 @@ export function CashierPage() {
       <PageHeader title={title} description={description} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8">
-        <section aria-label="Menu" className="@container pb-24 lg:pb-0">
-          {products.isPending ? (
-            <ProductGridSkeleton />
-          ) : products.isError ? (
-            <Empty className="min-h-64 border bg-card">
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><TriangleAlert /></EmptyMedia>
-                <EmptyTitle>Couldn’t load products</EmptyTitle>
-                <EmptyDescription>{products.error.message}</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" onClick={() => products.refetch()} disabled={products.isFetching}>
-                  <RotateCw className={products.isFetching ? 'animate-spin' : undefined} aria-hidden />
-                  Retry
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : products.data.length === 0 ? (
-            <Empty className="min-h-64 border bg-card">
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><ShoppingBag /></EmptyMedia>
-                <EmptyTitle>No products yet</EmptyTitle>
-                <EmptyDescription>Add products to the menu in Admin, then come back to take orders.</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button asChild><Link to={stations.admin.path}>Go to Admin</Link></Button>
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <ProductGrid products={products.data} cart={cart} onAdd={add} />
-          )}
-        </section>
+        <div className="grid gap-6 pb-24 lg:pb-0">
+          <section aria-label="Menu" className="@container">
+            {products.isPending ? (
+              <ProductGridSkeleton />
+            ) : products.isError ? (
+              <Empty className="min-h-64 border bg-card">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon"><TriangleAlert /></EmptyMedia>
+                  <EmptyTitle>Couldn’t load products</EmptyTitle>
+                  <EmptyDescription>{products.error.message}</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" onClick={() => products.refetch()} disabled={products.isFetching}>
+                    <RotateCw className={products.isFetching ? 'animate-spin' : undefined} aria-hidden />
+                    Retry
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : products.data.length === 0 ? (
+              <Empty className="min-h-64 border bg-card">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon"><ShoppingBag /></EmptyMedia>
+                  <EmptyTitle>No products yet</EmptyTitle>
+                  <EmptyDescription>Add products to the menu in Admin, then come back to take orders.</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button asChild><Link to={stations.admin.path}>Go to Admin</Link></Button>
+                </EmptyContent>
+              </Empty>
+            ) : (
+              <ProductGrid products={products.data} cart={cart} onAdd={add} />
+            )}
+          </section>
+          <OrdersPanel />
+        </div>
 
         <aside className="sticky top-6 hidden lg:block">{panel}</aside>
       </div>
