@@ -71,12 +71,17 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
     {
         PactFiles.RequireUsageTrackingDisabled();
         var placed = PlacedOrderEvent();
+        var canceled = CanceledOrderEvent();
         // The relay uses the stored event ID and aggregate ID.
-        var identity = new MessageIdentity(Guid.NewGuid(), placed.Id);
-        var published = await PublishCapture.PublishAsync(Configuration, PublishedFor(placed), identity);
+        var placedIdentity = new MessageIdentity(Guid.NewGuid(), placed.Id);
+        var canceledIdentity = new MessageIdentity(Guid.NewGuid(), canceled.Id);
+        var publishedPlaced = await PublishCapture.PublishAsync(Configuration, PublishedFor(placed), placedIdentity);
+        var publishedCanceled = await PublishCapture.PublishAsync(Configuration, PublishedFor(canceled), canceledIdentity);
 
-        published.MessageId.ShouldBe(identity.MessageId.ToString());
-        published.CorrelationId.ShouldBe(identity.CorrelationId.ToString());
+        publishedPlaced.MessageId.ShouldBe(placedIdentity.MessageId.ToString());
+        publishedPlaced.CorrelationId.ShouldBe(placedIdentity.CorrelationId.ToString());
+        publishedCanceled.MessageId.ShouldBe(canceledIdentity.MessageId.ToString());
+        publishedCanceled.CorrelationId.ShouldBe(canceledIdentity.CorrelationId.ToString());
 
         PactFiles.VerifyExclusively(() =>
         {
@@ -84,13 +89,9 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
             verifier
                 // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
                 .WithHttpEndpoint(new Uri("http://localhost"))
-                .WithMessages(scenarios => scenarios.Add("an order placed message", builder => builder
-                    .WithMetadata(new Dictionary<string, string>
-                    {
-                        ["exchange"] = published.Exchange,
-                        ["routingKey"] = published.RoutingKey,
-                    })
-                    .WithContent(() => JsonSerializer.Deserialize<JsonElement>(published.Body))))
+                .WithMessages(scenarios => scenarios
+                    .Add("an order placed message", builder => Scenario(builder, publishedPlaced))
+                    .Add("an order canceled message", builder => Scenario(builder, publishedCanceled)))
                 .WithFileSource(PactFiles.Committed("Barista", "Cashier"))
                 .Verify();
         });
@@ -98,8 +99,16 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
 
     private IConfiguration Configuration => factory.Services.GetRequiredService<IConfiguration>();
 
-    private static IBusMessage PublishedFor(Event placed)
-        => new CashierOutboxMapper().Map(placed).ShouldBeOfType<OutboxMapping.Publish>().Message;
+    private static void Scenario(PactNet.Verifier.Messaging.IMessageScenarioBuilder builder, PublishCapture.Published published) => builder
+        .WithMetadata(new Dictionary<string, string>
+        {
+            ["exchange"] = published.Exchange,
+            ["routingKey"] = published.RoutingKey,
+        })
+        .WithContent(() => JsonSerializer.Deserialize<JsonElement>(published.Body));
+
+    private static IBusMessage PublishedFor(Event @event)
+        => new CashierOutboxMapper().Map(@event).ShouldBeOfType<OutboxMapping.Publish>().Message;
 
     private static Event PlacedOrderEvent()
     {
@@ -107,5 +116,14 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
         order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Mocha", 1, 4m));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
         return order.GetPendingEvents().Last().ShouldBeOfType<OrderPlaced>();
+    }
+
+    private static Event CanceledOrderEvent()
+    {
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Mocha", 1, 4m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.Parse("2026-12-03T10:05:00+00:00"));
+        return order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>();
     }
 }
