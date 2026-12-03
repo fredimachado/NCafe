@@ -10,7 +10,10 @@ internal sealed class GetReadyOrdersHandler(IReadModelRepository<Order> orders) 
 {
     public async Task<Order[]> Handle(GetReadyOrders query, CancellationToken cancellationToken) =>
         [.. (await orders.GetAll())
-            .Where(order => order.Status == OrderStatus.Completed)
-            .OrderBy(order => order.CompletedAt)
+            .Where(order => order.Status == OrderStatus.Completed && order.Payment == PaymentStatus.Paid)
+            .OrderBy(ReadyAt)
             .ThenBy(order => order.PlacedAt)];
+
+    private static DateTimeOffset? ReadyAt(Order order) =>
+        order.PaidAt is { } paidAt && paidAt > order.CompletedAt ? paidAt : order.CompletedAt;
 }
