@@ -128,6 +128,9 @@ export function BaristaPage() {
       if (order) toast.warning(`${order.customerName}'s order was canceled`, { description: 'Stop preparing it.' })
     },
     onReconnected() {
+      // Whatever GET is in flight was sent before the connection came back. A refetch would cancel it only if the query
+      // had data, and reuse the first GET otherwise, so cancel it here: the reload is always sent after the reconnect.
+      void queryClient.cancelQueries({ queryKey: ordersKey }, { silent: true })
       void queryClient.invalidateQueries({ queryKey: ordersKey })
     },
   })

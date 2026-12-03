@@ -1301,6 +1301,30 @@ test('a failing periodic reload shows the load alert once, no toast, and the nex
   expect(getOrders).toHaveBeenCalledTimes(getsBefore + 2)
 })
 
+test('a reconnect while the first GET is pending sends a GET after the connection came back, even while hidden', async () => {
+  // The first GET was sent before the connection dropped: it lacks Cleo, placed meanwhile. Only a GET sent after the
+  // reconnect has her, and a hidden tab gets no tick or focus reload to repair it.
+  const first = deferResponse(() => Response.json([ana]))
+  let reconnected = false
+  const getOrders = vi.fn(() => reconnected ? Response.json([ana, cleo]) : first.respond())
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByText('Live')
+  const getsBefore = getOrders.mock.calls.length
+  act(() => focusManager.setFocused(false))
+
+  reconnected = true
+  reconnect()
+  first.release()
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Ana' })).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+})
+
 test('restarts a closed hub connection and reloads the orders', async () => {
   const getOrders = vi.fn(() => Response.json([ana]))
   vi.stubGlobal('fetch', vi.fn((url: string) => {
