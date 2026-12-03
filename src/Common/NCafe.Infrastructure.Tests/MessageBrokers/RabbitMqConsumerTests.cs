@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -332,6 +333,64 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     }
 
     [Fact]
+    public async Task TwoConsumersOnOneQueue_ShareTheMessagesAndHandleEachOnce()
+    {
+        // Each host holds the first message it gets until released. At prefetch 1 a held message keeps the broker from
+        // giving that host another, so the second message must go to the other host.
+        var handled = new ConcurrentQueue<(string Host, Guid Id)>();
+        var aHolding = Signal();
+        var bHolding = Signal();
+        var release = Signal();
+        var allSettled = Signal();
+        var settled = 0;
+        var messages = Enumerable.Range(0, 10).Select(_ => new TestMessage(Guid.NewGuid())).ToArray();
+        ConsumerLog Settles() => new((_, _) => { }, onMessage: text =>
+        {
+            // Logged after the delivery's ack: the event that a delivery was settled.
+            if (text == "Finished processing message." && Interlocked.Increment(ref settled) == messages.Length)
+            {
+                allSettled.TrySetResult();
+            }
+        });
+        Func<IServiceProvider, TestMessage, Task> Holding(string host, TaskCompletionSource holding) => async (_, message) =>
+        {
+            handled.Enqueue((host, message.Id));
+            if (holding.TrySetResult())
+            {
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+        };
+
+        using (var a = CreateConsumerHost(Holding("A", aHolding), consumerLog: Settles()))
+        using (var b = CreateConsumerHost(Holding("B", bHolding), consumerLog: Settles()))
+        {
+            await a.StartAsync();
+            await b.StartAsync();
+            await PublishAsync(a, messages[0]);
+            await PublishAsync(a, messages[1]);
+            await Task.WhenAll(aHolding.Task, bHolding.Task).WaitAsync(TimeSpan.FromSeconds(30));
+            (await PassiveDeclare(Queue)).ConsumerCount.ShouldBe(2u);
+
+            release.SetResult();
+            foreach (var message in messages[2..])
+            {
+                await PublishAsync(a, message);
+            }
+
+            await allSettled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await a.StopAsync();
+            await b.StopAsync();
+        }
+
+        // Closing both channels returns any unacknowledged delivery to the queue as ready. An ack sent before the close is
+        // processed first (one channel, in order), so no ready message proves every message was acknowledged.
+        handled.Select(h => h.Id).ShouldBe(messages.Select(m => m.Id), ignoreOrder: true);
+        handled.Select(h => h.Host).Distinct().Count().ShouldBe(2);
+        (await PassiveDeclare(Queue)).MessageCount.ShouldBe(0u);
+        (await PassiveDeclare(DeadLetterQueue)).MessageCount.ShouldBe(0u);
+    }
+
+    [Fact]
     public async Task ConsumerStartedBeforeAnyPublisher_DeclaresExchange()
     {
         using var host = CreateConsumerHost();
@@ -429,6 +488,15 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         return listener;
     }
 
+    private async Task<QueueDeclareOk> PassiveDeclare(string queue)
+    {
+        await using var connection = await broker.ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync();
+        return await channel.QueueDeclarePassiveAsync(queue);
+    }
+
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private async Task<byte[]> ReceiveBodyAsync(string queue)
     {
         await using var connection = await broker.ConnectAsync();
@@ -489,7 +557,9 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         return builder.Build();
     }
 
-    private sealed class ConsumerLog(Action<LogLevel, Exception?> onLog, Action<object>? onScope = null) : ILogger<RabbitMqConsumerService>
+    private sealed class ConsumerLog(
+        Action<LogLevel, Exception?> onLog, Action<object>? onScope = null, Action<string>? onMessage = null)
+        : ILogger<RabbitMqConsumerService>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
@@ -500,7 +570,11 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => onLog(logLevel, exception);
+            Func<TState, Exception?, string> formatter)
+        {
+            onLog(logLevel, exception);
+            onMessage?.Invoke(formatter(state, exception));
+        }
     }
 
     private sealed class AttemptScopeMarker;
