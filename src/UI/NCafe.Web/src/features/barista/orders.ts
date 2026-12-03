@@ -39,10 +39,10 @@ export const startedSchema = z.object({ version: z.number().int().nonnegative() 
 export const ordersReconcileInterval = 10_000
 
 /**
- * One orders GET: its send ordinal and the ledger clock when it was sent. Ordinals increase with each send and are unique.
- * Only a GET sent with nothing cached is not recorded at send, and it alone uses ordinal 1: a GET sent once anything is
- * cached (a hub message can fill the cache while that first GET is in flight) gets 2 or more, so it outranks it whichever
- * is stored last (see keepNewest).
+ * One orders GET: its send ordinal and the ledger clock when it was sent. Every GET sent with nothing cached uses ordinal
+ * 1 and is not recorded at send, but a second one is sent only after the first was cancelled (TanStack otherwise reuses
+ * the GET in flight), so at most one of them can be stored. A GET sent once anything is cached is recorded at send and
+ * gets 2 or more. So no two GETs that can be stored share an ordinal (see keepNewest).
  */
 export type SentGet = { sent: number; since: number }
 
@@ -172,7 +172,7 @@ export function recordFailedCompletion(data: OrdersData, attempted: BaristaOrder
 
 /**
  * The next GET: one ordinal above every GET this cache entry recorded, covering the ledger clock as it is now. With
- * something cached it is at least 2, above the unrecorded GET sent with nothing cached (1).
+ * something cached it is at least 2, above every GET sent with nothing cached (those use 1).
  */
 export function nextGet(data: OrdersData | undefined): SentGet {
   if (!data) return { sent: 1, since: 0 }
