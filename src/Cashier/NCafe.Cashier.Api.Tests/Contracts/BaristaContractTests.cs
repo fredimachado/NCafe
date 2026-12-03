@@ -46,12 +46,12 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
             var preparedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00");
 
             await MessageExpectations.Expect<OrderPreparationStartedMessage>(pact, OrderPreparationStarted,
-                new OrderPreparationStartedMessage(OrderId, startedAt), subscriber.Handle);
-            await MessageExpectations.Expect<OrderPreparedMessage>(pact, OrderPrepared, new OrderPreparedMessage(OrderId, preparedAt), subscriber.Handle);
+                new OrderPreparationStartedMessage(OrderId, startedAt, 1), subscriber.Handle);
+            await MessageExpectations.Expect<OrderPreparedMessage>(pact, OrderPrepared, new OrderPreparedMessage(OrderId, preparedAt, 1), subscriber.Handle);
 
-            A.CallTo(() => mediator.Send(new RecordOrderPreparing(OrderId, startedAt), A<CancellationToken>._))
+            A.CallTo(() => mediator.Send(new RecordOrderPreparing(OrderId, startedAt, 1), A<CancellationToken>._))
                 .MustHaveHappenedOnceExactly();
-            A.CallTo(() => mediator.Send(new RecordOrderCompleted(OrderId, preparedAt), A<CancellationToken>._))
+            A.CallTo(() => mediator.Send(new RecordOrderCompleted(OrderId, preparedAt, 1), A<CancellationToken>._))
                 .MustHaveHappenedOnceExactly();
 
             var committed = PactFiles.Committed("Cashier", "Barista");

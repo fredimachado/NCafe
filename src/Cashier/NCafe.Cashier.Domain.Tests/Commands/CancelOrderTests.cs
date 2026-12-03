@@ -332,7 +332,7 @@ public class CancelOrderTests
         order.RecordPayment(order.RequestCharge(new PaymentToken(Token), _clock.GetUtcNow().AddMinutes(-3)).Charge,
             new PaymentResult.Approved("ref-1"), _clock.GetUtcNow().AddMinutes(-3));
 
-    private void Started(Order order) => order.StartPreparation(_clock.GetUtcNow().AddMinutes(-2));
+    private void Started(Order order) => order.StartPreparation(_clock.GetUtcNow().AddMinutes(-2), remake: 0);
 
     private void Canceled(Order order) => order.Cancel(_clock.GetUtcNow().AddMinutes(-2));
 

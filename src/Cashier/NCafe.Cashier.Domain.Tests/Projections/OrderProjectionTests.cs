@@ -46,7 +46,7 @@ public class OrderProjectionTests
     {
         var projection = CreateReplay();
         var order = PlacedOrder();
-        order.StartPreparation(PlacedAt.AddMinutes(1));
+        order.StartPreparation(PlacedAt.AddMinutes(1), remake: 0);
 
         projection.Apply(order.GetPendingEvents());
 
@@ -58,8 +58,8 @@ public class OrderProjectionTests
     {
         var projection = CreateReplay();
         var order = PlacedOrder();
-        order.StartPreparation(PlacedAt.AddMinutes(1));
-        order.Complete(PlacedAt.AddMinutes(2));
+        order.StartPreparation(PlacedAt.AddMinutes(1), remake: 0);
+        order.Complete(PlacedAt.AddMinutes(2), remake: 0);
 
         projection.Apply(order.GetPendingEvents());
 
@@ -71,7 +71,7 @@ public class OrderProjectionTests
     {
         var projection = CreateReplay();
         var order = PlacedOrder();
-        order.Complete(PlacedAt.AddMinutes(2));
+        order.Complete(PlacedAt.AddMinutes(2), remake: 0);
 
         projection.Apply(order.GetPendingEvents());
 
@@ -86,12 +86,12 @@ public class OrderProjectionTests
         projection.Apply(order.GetPendingEvents());
         projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBeNull();
 
-        order.StartPreparation(PlacedAt.AddMinutes(1));
+        order.StartPreparation(PlacedAt.AddMinutes(1), remake: 0);
         projection.Apply(order.GetPendingEvents().TakeLast(1));
         projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBeNull();
 
         var completedAt = PlacedAt.AddMinutes(2);
-        order.Complete(completedAt);
+        order.Complete(completedAt, remake: 0);
         projection.Apply(order.GetPendingEvents().TakeLast(1));
 
         projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBe(completedAt);
@@ -103,7 +103,7 @@ public class OrderProjectionTests
         var projection = CreateReplay();
         var order = PlacedOrder();
         var completedAt = PlacedAt.AddMinutes(2);
-        order.Complete(completedAt);
+        order.Complete(completedAt, remake: 0);
         order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), completedAt).Charge, new PaymentResult.Approved("ref-1"), completedAt);
         order.HandOver(completedAt.AddMinutes(1));
 

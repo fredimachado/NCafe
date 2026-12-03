@@ -71,7 +71,7 @@ public class CancelOrderTests(CashierWebApplicationFactory<Program> factory) : I
     {
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
-        order.Complete(now);
+        order.Complete(now, remake: 0);
         order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), now).Charge, new PaymentResult.Approved("ref-1"), now);
         order.HandOver(now);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);

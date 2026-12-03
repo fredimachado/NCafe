@@ -7,6 +7,7 @@
       "contents": {
         "content": {
           "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+          "Remake": 1,
           "StartedAt": "2026-12-03T09:55:00+00:00"
         },
         "contentType": "application/json",
@@ -45,7 +46,8 @@
       "contents": {
         "content": {
           "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
-          "PreparedAt": "2026-12-03T10:00:00+00:00"
+          "PreparedAt": "2026-12-03T10:00:00+00:00",
+          "Remake": 1
         },
         "contentType": "application/json",
         "encoded": false

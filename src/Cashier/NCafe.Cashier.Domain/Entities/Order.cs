@@ -60,6 +60,9 @@ internal sealed class Order : AggregateRoot
     public decimal PaidAmount { get; private set; }
     public int RefundAttempts { get; private set; }
     public string RefundFailureReason { get; private set; }
+    // 0 for the original preparation, n for the nth remake. Cashier assigns it; Barista's progress messages echo it.
+    public int Remake { get; private set; }
+
     public bool OwesRefund => Status == OrderStatus.Canceled && Payment is PaymentStatus.Paid or PaymentStatus.RefundFailed;
 
     public void AddItem(OrderItem orderItem)
@@ -238,13 +241,14 @@ internal sealed class Order : AggregateRoot
     // The attempt advances only when an answer is stored, so a lost save repeats the same key.
     private RefundCharge NextRefund => new(Id, RefundAttempts + 1, PaidAmount, PaymentReference);
 
-    // An order moves forward from Placed to Preparing, Completed and HandedOver. Barista's messages can arrive out
-    // of order or be redelivered, so a step already reached or passed changes nothing, including after hand-over.
-    // Barista may also start or finish a drink before it hears of a cancel; that drink is written off, so progress on a
-    // canceled order changes nothing either.
-    public void StartPreparation(DateTimeOffset startedAt)
+    // Barista's progress messages carry the remake they belong to. Within one remake an order moves forward from
+    // Placed to Preparing, Completed and HandedOver; the messages can arrive out of order or be redelivered, so a step
+    // already reached or passed changes nothing, including after hand-over. Barista may also start or finish a drink
+    // before it hears of a cancel; that drink is written off, so progress on a canceled order changes nothing either.
+    public void StartPreparation(DateTimeOffset startedAt, int remake)
     {
         Guard.Against.Default(startedAt);
+        EnsureRemakeWasRequested(remake);
 
         switch (Status)
         {
@@ -259,9 +263,10 @@ internal sealed class Order : AggregateRoot
         }
     }
 
-    public void Complete(DateTimeOffset completedAt)
+    public void Complete(DateTimeOffset completedAt, int remake)
     {
         Guard.Against.Default(completedAt);
+        EnsureRemakeWasRequested(remake);
 
         switch (Status)
         {
@@ -272,6 +277,18 @@ internal sealed class Order : AggregateRoot
                 return;
             default:
                 throw new CannotPrepareOrderException(Id);
+        }
+    }
+
+    private void EnsureRemakeWasRequested(int remake)
+    {
+        Guard.Against.Negative(remake);
+
+        // Barista learns a remake number only from Cashier's own stored request, so a higher one is a broken message:
+        // ArgumentOutOfRangeException is permanent, so the consumer dead-letters it.
+        if (remake > Remake)
+        {
+            throw new ArgumentOutOfRangeException(nameof(remake), remake, $"Order '{Id}' has no remake {remake}; its latest is {Remake}.");
         }
     }
 

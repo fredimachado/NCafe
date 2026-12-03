@@ -41,7 +41,7 @@ public class RecordOrderProgressTests
         Loads(orderId, PlacedOrder(orderId));
 
         // Act
-        await _completed.Handle(new RecordOrderCompleted(orderId, completedAt), CancellationToken.None);
+        await _completed.Handle(new RecordOrderCompleted(orderId, completedAt, Remake: 0), CancellationToken.None);
 
         // Assert
         var (order, appended) = _saved.ShouldHaveSingleItem();
@@ -60,7 +60,7 @@ public class RecordOrderProgressTests
         Loads(orderId, PlacedOrder(orderId));
 
         // Act
-        await _preparing.Handle(new RecordOrderPreparing(orderId, startedAt), CancellationToken.None);
+        await _preparing.Handle(new RecordOrderPreparing(orderId, startedAt, Remake: 0), CancellationToken.None);
 
         // Assert
         var (order, appended) = _saved.ShouldHaveSingleItem();
@@ -79,7 +79,7 @@ public class RecordOrderProgressTests
 
         // Act
         var exception = await Record.ExceptionAsync(
-            () => _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow), CancellationToken.None));
+            () => _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None));
 
         // Assert
         exception.ShouldBeOfType<OrderNotFoundException>().OrderId.ShouldBe(orderId);
@@ -91,10 +91,10 @@ public class RecordOrderProgressTests
     {
         // Arrange: the completion is still pending on the fixture, so "nothing new" must not mean "nothing pending".
         var orderId = Guid.NewGuid();
-        Loads(orderId, PlacedOrder(orderId, o => o.Complete(DateTimeOffset.UtcNow)));
+        Loads(orderId, PlacedOrder(orderId, o => o.Complete(DateTimeOffset.UtcNow, remake: 0)));
 
         // Act
-        await _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow), CancellationToken.None);
+        await _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None);
 
         // Assert
         A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
@@ -105,10 +105,10 @@ public class RecordOrderProgressTests
     {
         // Arrange
         var orderId = Guid.NewGuid();
-        Loads(orderId, PlacedOrder(orderId, o => o.Complete(DateTimeOffset.UtcNow)));
+        Loads(orderId, PlacedOrder(orderId, o => o.Complete(DateTimeOffset.UtcNow, remake: 0)));
 
         // Act
-        await _preparing.Handle(new RecordOrderPreparing(orderId, DateTimeOffset.UtcNow), CancellationToken.None);
+        await _preparing.Handle(new RecordOrderPreparing(orderId, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None);
 
         // Assert
         A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
@@ -121,7 +121,7 @@ public class RecordOrderProgressTests
         var now = DateTimeOffset.UtcNow;
         Loads(id, HandedOverOrder(id, now));
 
-        await _completed.Handle(new RecordOrderCompleted(id, now), CancellationToken.None);
+        await _completed.Handle(new RecordOrderCompleted(id, now, Remake: 0), CancellationToken.None);
 
         A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
     }
@@ -133,7 +133,7 @@ public class RecordOrderProgressTests
         var now = DateTimeOffset.UtcNow;
         Loads(id, HandedOverOrder(id, now));
 
-        await _preparing.Handle(new RecordOrderPreparing(id, now), CancellationToken.None);
+        await _preparing.Handle(new RecordOrderPreparing(id, now, Remake: 0), CancellationToken.None);
 
         A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
     }
@@ -144,7 +144,7 @@ public class RecordOrderProgressTests
         // Arrange
         var orderId = Guid.NewGuid();
         var first = PlacedOrder(orderId);
-        var second = PlacedOrder(orderId, o => o.StartPreparation(DateTimeOffset.UtcNow));
+        var second = PlacedOrder(orderId, o => o.StartPreparation(DateTimeOffset.UtcNow, remake: 0));
         A.CallTo(() => _repository.GetLatest<Order>(orderId)).ReturnsNextFromSequence(first, second);
         var saves = 0;
         A.CallTo(() => _repository.Save(A<Order>._))
@@ -154,7 +154,7 @@ public class RecordOrderProgressTests
                 : Task.FromResult(5L));
 
         // Act
-        await _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow), CancellationToken.None);
+        await _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None);
 
         // Assert
         A.CallTo(() => _repository.GetLatest<Order>(orderId)).MustHaveHappenedTwiceExactly();
@@ -175,7 +175,7 @@ public class RecordOrderProgressTests
 
         // Act
         var exception = await Record.ExceptionAsync(
-            () => _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow), CancellationToken.None));
+            () => _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None));
 
         // Assert
         exception.ShouldBeOfType<AggregateConflictException>();
@@ -184,11 +184,23 @@ public class RecordOrderProgressTests
     }
 
     [Fact]
+    public async Task RecordOrderCompleted_ForAnUnrequestedRemake_ThrowsAndSavesNothing()
+    {
+        var orderId = Guid.NewGuid();
+        Loads(orderId, PlacedOrder(orderId));
+
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(
+            () => _completed.Handle(new RecordOrderCompleted(orderId, DateTimeOffset.UtcNow, Remake: 1), CancellationToken.None));
+
+        A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task RecordOrderPreparing_DefaultOrderId_ThrowsArgumentException()
     {
         // Act
         var exception = await Record.ExceptionAsync(
-            () => _preparing.Handle(new RecordOrderPreparing(Guid.Empty, DateTimeOffset.UtcNow), CancellationToken.None));
+            () => _preparing.Handle(new RecordOrderPreparing(Guid.Empty, DateTimeOffset.UtcNow, Remake: 0), CancellationToken.None));
 
         // Assert
         exception.ShouldBeAssignableTo<ArgumentException>();
@@ -201,7 +213,7 @@ public class RecordOrderProgressTests
     private Order HandedOverOrder(Guid id, DateTimeOffset completedAt) =>
         PlacedOrder(id, order =>
         {
-            order.Complete(completedAt);
+            order.Complete(completedAt, remake: 0);
             order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), completedAt).Charge, new PaymentResult.Approved("ref-1"), completedAt);
             order.HandOver(completedAt.AddMinutes(1));
         });

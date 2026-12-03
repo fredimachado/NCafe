@@ -77,7 +77,7 @@ public class GetReadyOrdersTests
         var order = new OrderEntity(Guid.NewGuid(), "cashier-1", PlacedAt.AddMinutes(-1));
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
         order.PlaceOrder(new Customer("Ana"), PlacedAt);
-        order.Complete(PlacedAt.AddMinutes(1));
+        order.Complete(PlacedAt.AddMinutes(1), remake: 0);
         var requested = order.RequestCharge(new PaymentToken("tok_approve"), PlacedAt.AddMinutes(2));
         order.RecordPayment(requested.Charge, new PaymentResult.Approved("ref-1"), PlacedAt.AddMinutes(2));
         projection.Apply(order.GetPendingEvents());

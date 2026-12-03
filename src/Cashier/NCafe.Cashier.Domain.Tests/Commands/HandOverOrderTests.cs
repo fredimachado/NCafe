@@ -23,7 +23,7 @@ public class HandOverOrderTests
     public async Task HandOver_CompletedOrder_SavesItHandedOverAtTheClockTime()
     {
         var order = PreparingOrder();
-        order.Complete(_clock.GetUtcNow().AddMinutes(-1));
+        order.Complete(_clock.GetUtcNow().AddMinutes(-1), remake: 0);
         Pay(order);
 
         await _handler.Handle(new HandOverOrder(order.Id, Version), CancellationToken.None);
@@ -61,7 +61,7 @@ public class HandOverOrderTests
     public async Task HandOver_AlreadyHandedOver_DoesNotSave()
     {
         var order = PreparingOrder();
-        order.Complete(_clock.GetUtcNow().AddMinutes(-2));
+        order.Complete(_clock.GetUtcNow().AddMinutes(-2), remake: 0);
         Pay(order);
         order.HandOver(_clock.GetUtcNow().AddMinutes(-1));
 
@@ -82,7 +82,7 @@ public class HandOverOrderTests
         var order = new Order(Guid.NewGuid(), "cashier-1", now.AddMinutes(-5));
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
         order.PlaceOrder(new Customer("Ana"), now.AddMinutes(-4));
-        order.StartPreparation(now.AddMinutes(-3));
+        order.StartPreparation(now.AddMinutes(-3), remake: 0);
         A.CallTo(() => _repository.GetById<Order>(order.Id, Version)).Returns(order);
         return order;
     }

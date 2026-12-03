@@ -20,7 +20,7 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
     {
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
-        order.Complete(now);
+        order.Complete(now, remake: 0);
         order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), now).Charge, new PaymentResult.Approved("ref-1"), now);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 4)).Returns(order);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 5)).Returns(order);
@@ -59,7 +59,7 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
     public async Task HandOver_OrderNotReady_ReturnsConflictProblem()
     {
         var order = PlacedOrder();
-        order.StartPreparation(DateTimeOffset.UtcNow);
+        order.StartPreparation(DateTimeOffset.UtcNow, remake: 0);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);
         using var client = factory.CreateClient();
 
@@ -76,7 +76,7 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
     public async Task HandOver_UnpaidReadyOrder_ReturnsConflictProblem()
     {
         var order = PlacedOrder();
-        order.Complete(DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);
         using var client = factory.CreateClient();
 
