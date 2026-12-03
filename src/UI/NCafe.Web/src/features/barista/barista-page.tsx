@@ -115,7 +115,7 @@ export function BaristaPage() {
         reloadAfterConflict(order)
         return
       }
-      record((data) => recordFailedCompletion(data, order.id))
+      record((data) => recordFailedCompletion(data, order))
       toast.error(`Could not complete ${order.customerName}'s order`, { description: error.message })
     },
   })

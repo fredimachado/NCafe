@@ -121,11 +121,15 @@ export function recordConflict(data: OrdersData, order: BaristaOrder): OrdersDat
   return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [order.id]: { at: clock, through: order.version } } }))
 }
 
-/** A Complete failed without a conflict: re-stamps the order's announcement, if any, so a GET sent before now cannot hide it. */
-export function recordFailedCompletion(data: OrdersData, id: string): OrdersData {
-  const mine = data.ledger.announced[id]
-  if (!mine) return data
-  return change(data, (l, clock) => ({ announced: { ...l.announced, [id]: { ...mine, at: clock } } }))
+/**
+ * A Complete of `attempted`, the copy whose version the page sent, failed without a conflict: re-stamps the order's
+ * announcement so a GET sent before now cannot hide it, but only when the announced copy is that preparation
+ * (version at or below the one sent). A later copy (a remake) keeps the clock it arrived with.
+ */
+export function recordFailedCompletion(data: OrdersData, attempted: BaristaOrder): OrdersData {
+  const mine = data.ledger.announced[attempted.id]
+  if (!mine || mine.order.version > attempted.version) return data
+  return change(data, (l, clock) => ({ announced: { ...l.announced, [attempted.id]: { ...mine, at: clock } } }))
 }
 
 /** The query's structuralSharing rule: the later-sent fetched list, the ledger with the higher clock, and every order any GET listed. */
