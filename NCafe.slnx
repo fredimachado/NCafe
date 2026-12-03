@@ -14,10 +14,12 @@
   <Folder Name="/Barista/">
     <Project Path="src/Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain/NCafe.Barista.Domain.csproj" />
+    <Project Path="src/Barista/NCafe.Barista.Worker/NCafe.Barista.Worker.csproj" />
   </Folder>
   <Folder Name="/Barista/tests/">
     <Project Path="src/Barista/NCafe.Barista.Api.Tests/NCafe.Barista.Api.Tests.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain.Tests/NCafe.Barista.Domain.Tests.csproj" />
+    <Project Path="src/Barista/NCafe.Barista.Worker.Tests/NCafe.Barista.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Cashier/">
     <Project Path="src/Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj" />

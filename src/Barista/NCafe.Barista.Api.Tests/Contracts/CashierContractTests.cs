@@ -4,7 +4,6 @@ using FakeItEasy;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Domain.Commands;
@@ -24,10 +23,9 @@ using OrderItem = NCafe.Barista.Domain.Messages.OrderItem;
 namespace NCafe.Barista.Api.Tests.Contracts;
 
 // Both directions of the conversation with Cashier: Barista as consumer of Barista-Cashier.json and as provider of
-// Cashier-Barista.json. The factory's host runs no relay (TestHost_RegistersNoOutboxRelay) and touches no KurrentDB;
-// only its configuration is used, so the exchange name comes from Barista's appsettings.json.
-public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> factory, ITestOutputHelper output)
-    : IClassFixture<BaristaWebApplicationFactory<Program>>
+// Cashier-Barista.json.
+// The publish exchange comes from the Barista worker's appsettings.json.
+public sealed class CashierContractTests(ITestOutputHelper output)
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
     internal const string OrderPlaced = "an order placed message";
@@ -160,7 +158,7 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
         })
         .WithContent(() => JsonSerializer.Deserialize<JsonElement>(published.Body));
 
-    private IConfiguration Configuration => factory.Services.GetRequiredService<IConfiguration>();
+    private IConfiguration Configuration => RepositoryFiles.WorkerSettings("Barista");
 
     private static IBusMessage PublishedFor(Event @event)
         => new BaristaOutboxMapper().Map(@event).ShouldBeOfType<OutboxMapping.Publish>().Message;

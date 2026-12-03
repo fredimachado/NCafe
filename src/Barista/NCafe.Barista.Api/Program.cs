@@ -2,11 +2,9 @@ using MediatR;
 using Microsoft.AspNetCore.ResponseCompression;
 using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Api.Messaging;
-using NCafe.Barista.Api.Projections;
 using NCafe.Barista.Domain.Commands;
 using NCafe.Barista.Domain.Messages;
 using NCafe.Barista.Domain.Queries;
-using NCafe.Barista.Domain.ReadModels;
 using NCafe.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,10 +16,6 @@ builder.AddRabbitMQClient("rabbitmq");
 // Add services to the container.
 builder.AddEventStore("eventstore");
 builder.AddRedisReadModels("redis");
-builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configuration)
-                .AddHostedService<BaristaOrderProjectionService>();
-
-builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore");
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 builder.Services.AddScoped<CashierMessagesSubscriber>();

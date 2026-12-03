@@ -5,10 +5,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.StackExchangeRedis;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using NCafe.Barista.Domain.ReadModels;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
@@ -23,15 +21,6 @@ public class BaristaWebApplicationFactory<TProgram> : WebApplicationFactory<TPro
     public IRepository FakeRepository { get; } = A.Fake<IRepository>();
     public IReadModelRepository<BaristaOrder> FakeReadModelRepository { get; } = A.Fake<IReadModelRepository<BaristaOrder>>();
 
-    // Runs inside WebApplication.CreateBuilder, before Program.cs reads these flags. ConfigureAppConfiguration in
-    // ConfigureWebHost is applied after registration and would leave the relay registered.
-    protected override void ConfigureWebApplicationBuilder(IHostApplicationBuilder builder) =>
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["EventStore:EnableProjections"] = "false",
-            ["EventStore:EnableOutboxRelay"] = "false",
-        });
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Tests");
@@ -42,21 +31,19 @@ public class BaristaWebApplicationFactory<TProgram> : WebApplicationFactory<TPro
             services.AddSingleton(FakeRepository);
             services.RemoveAll<IReadModelRepository<BaristaOrder>>();
             services.AddSingleton(FakeReadModelRepository);
-            services.RemoveAll<IProjectionService<BaristaOrder>>();
-            services.AddSingleton(A.Fake<IProjectionService<BaristaOrder>>());
             services.RemoveAll<IConnection>();
             services.AddSingleton(A.Fake<IConnection>());
         });
 
-        // ConfigureTestServices runs after Program.cs has registered its services and before the host starts. A registered
-        // relay fails the test here, before it could create or consume a group on the developer's KurrentDB.
+        // Reject these registrations before the host can start a projector or relay against the developer's services.
         builder.ConfigureTestServices(services =>
         {
             if (services.Any(d => d.ImplementationType == typeof(EventStoreOutboxRelay)
-                               || d.ServiceType == typeof(KurrentDBPersistentSubscriptionsClient)))
+                               || d.ServiceType == typeof(KurrentDBPersistentSubscriptionsClient)
+                               || d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IProjectionService<>)))
             {
                 throw new InvalidOperationException(
-                    "The test host registered the outbox relay. Set EventStore:EnableOutboxRelay to false in ConfigureWebApplicationBuilder.");
+                    "The API registered a projection or the outbox relay; they run in the worker (README, \"Workers\").");
             }
 
             if (!services.Any(d => d.ServiceType == typeof(HubLifetimeManager<>)

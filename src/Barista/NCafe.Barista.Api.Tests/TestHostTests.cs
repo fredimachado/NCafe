@@ -1,10 +1,16 @@
+using FakeItEasy;
 using KurrentDB.Client;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using NCafe.Barista.Api.Hubs;
+using NCafe.Barista.Domain.ReadModels;
+using NCafe.Contracts;
+using NCafe.Core.Projections;
 using NCafe.Infrastructure.EventStore;
+using NCafe.Infrastructure.ReadModels;
 using Shouldly;
 
 namespace NCafe.Barista.Api.Tests;
@@ -12,21 +18,32 @@ namespace NCafe.Barista.Api.Tests;
 public class TestHostTests(BaristaWebApplicationFactory<Program> factory) : IClassFixture<BaristaWebApplicationFactory<Program>>
 {
     [Fact]
-    public void TestHost_RegistersNoOutboxRelay()
+    public void TestHost_RunsNoProjectionOrRelay()
     {
+        var registrations = factory.Services.GetRequiredService<IServiceProviderIsService>();
+        registrations.IsService(typeof(IProjectionService<BaristaOrder>)).ShouldBeFalse();
         factory.Services.GetServices<IHostedService>().OfType<EventStoreOutboxRelay>().ShouldBeEmpty();
-        factory.Services.GetService<KurrentDBPersistentSubscriptionsClient>().ShouldBeNull();
+        registrations.IsService(typeof(KurrentDBPersistentSubscriptionsClient)).ShouldBeFalse();
     }
 
     [Fact]
-    public void TestHost_RefusesARegisteredRelay()
+    public void TestHost_ReadsTheKeyPrefixItsWorkerWrites()
     {
-        using var relayEnabled = new RelayEnabledFactory();
+        var apiPrefix = factory.Services.GetRequiredService<IOptions<ReadModelSettings>>().Value.KeyPrefix;
+        apiPrefix.ShouldBe(RepositoryFiles.WorkerSettings("Barista")["ReadModels:KeyPrefix"]);
+    }
 
-        var exception = Should.Throw<Exception>(() => relayEnabled.Services);
+    [Theory]
+    [InlineData("projection")]
+    [InlineData("relay")]
+    public void TestHost_RefusesAProjectionOrRelay(string injected)
+    {
+        using var withRegistration = new InjectedRegistrationFactory(injected);
+
+        var exception = Should.Throw<Exception>(() => withRegistration.Services);
 
         Causes(exception).OfType<InvalidOperationException>()
-            .ShouldContain(e => e.Message.StartsWith("The test host registered the outbox relay."));
+            .ShouldContain(e => e.Message.StartsWith("The API registered a projection or the outbox relay"));
     }
 
     [Fact]
@@ -44,17 +61,22 @@ public class TestHostTests(BaristaWebApplicationFactory<Program> factory) : ICla
         }
     }
 
-    // The guard throws while the host's services are built, before any hosted service starts, so no relay runs.
-    private sealed class RelayEnabledFactory : BaristaWebApplicationFactory<Program>
+    private sealed class InjectedRegistrationFactory(string injected) : BaristaWebApplicationFactory<Program>
     {
-        protected override void ConfigureWebApplicationBuilder(IHostApplicationBuilder builder)
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            base.ConfigureWebApplicationBuilder(builder);
-            // Added after the base flags, so this source wins and Program.cs registers the relay.
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            builder.ConfigureServices(services =>
             {
-                ["EventStore:EnableOutboxRelay"] = "true",
+                if (injected == "projection")
+                {
+                    services.AddSingleton(A.Fake<IProjectionService<BaristaOrder>>());
+                }
+                else
+                {
+                    services.AddHostedService<EventStoreOutboxRelay>();
+                }
             });
+            base.ConfigureWebHost(builder);
         }
     }
 }
