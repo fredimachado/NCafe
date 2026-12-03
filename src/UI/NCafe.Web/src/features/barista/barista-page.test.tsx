@@ -1174,6 +1174,32 @@ test('a page opened again with an unresolved conflict sends no reload after its 
   expect(within(screen.getByRole('alert')).getByText('Could not load orders')).toBeInTheDocument()
 })
 
+test('shows the load alert when a GET sent after a hub message fails and the first GET is stored after it', async () => {
+  // A reconnect's cancel cannot stop a GET that has already resolved, so the first GET (sent with nothing cached) can be
+  // stored after the reconnect GET was sent and failed. The page's own queryFn sends the reconnect GET here, so the test
+  // chooses that order.
+  const first = deferResponse(() => Response.json([ana]))
+  let reconnected = false
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return reconnected ? new Response(null, { status: 503 }) : first.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  renderBarista(queryClient)
+  await screen.findByText('Live')
+  receiveOrder(ben)
+  await screen.findByRole('article', { name: 'Ben' })
+
+  reconnected = true
+  await act(() => expect(sendOrdersQuery(queryClient)).rejects.toThrow('GET /orders failed (503)'))
+  first.release()
+
+  await screen.findByRole('article', { name: 'Ana' })
+  const alert = screen.getByRole('alert')
+  expect(within(alert).getByText('Could not load orders')).toBeInTheDocument()
+  expect(within(alert).getByText('GET /orders failed (503)')).toBeInTheDocument()
+})
+
 test('a GET sent after a hot reload outranks GETs still in flight from before it', async () => {
   // A hot reload re-evaluates barista-page.tsx while the cache keeps its GET log: two GETs sent after the stored list
   // are still in flight. Built through keepNewest, as the page's structuralSharing would store it.

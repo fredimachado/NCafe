@@ -530,9 +530,24 @@ test('gives each GET an ordinal above every GET sent before it, stored or not', 
   data = recordSentGet(data, nextGet(data))
   data = recordSentGet(data, nextGet(data))
 
-  expect(nextGet(data)).toEqual({ sent: 3, since: data.ledger.clock })
-  // The first GET is stored after the second was sent.
-  expect(nextGet(keepNewest(data, fetchResult([], { sent: 1, since: 0 }))).sent).toBe(3)
+  expect(nextGet(data)).toEqual({ sent: 4, since: data.ledger.clock })
+  // The first GET is stored after the others were sent.
+  expect(nextGet(keepNewest(data, fetchResult([], { sent: 1, since: 0 }))).sent).toBe(4)
+})
+
+test('a GET sent once a hub message filled the cache outranks the first GET, which went unrecorded', () => {
+  // The first GET was sent with nothing cached, so it is not in the log; a hub message then filled the cache.
+  const first = nextGet(undefined)
+  const announced = announceOrder(noOrders, benOrder)
+  const reconnect = nextGet(announced)
+  expect(reconnect).toEqual({ sent: 2, since: announced.ledger.clock })
+
+  // The first GET is stored after the reconnect GET was sent: a failure of the reconnect GET still shows.
+  const firstStored = keepNewest(recordSentGet(announced, reconnect), fetchResult([ana], first))
+  expect(failedLoad(recordFailedGet(firstStored, reconnect, 'down'))).toBe('down')
+  // And a list the reconnect GET stored is not replaced by the first GET stored after it.
+  const reconnectStored = keepNewest(announced, fetchResult([cleoOrder], reconnect))
+  expect(openOrders(keepNewest(reconnectStored, fetchResult([ana], first)))).toEqual([cleoOrder])
 })
 
 test('keeps the GET log through writes stored in any order', () => {
@@ -569,7 +584,7 @@ test('keeps the GET log through writes stored in any order', () => {
       expect(now.failed, `${story}: the newest failure dropped`).toBeGreaterThanOrEqual(highest.failed)
       highest = now
     })
-    expect(data.gets, steps.join(' → ')).toEqual({ sent: 2, since: gets[2].since, failed: { sent: 1, message: 'down' } })
+    expect(data.gets, steps.join(' → ')).toEqual({ ...gets[2], failed: { sent: gets[1].sent, message: 'down' } })
   }
 })
 

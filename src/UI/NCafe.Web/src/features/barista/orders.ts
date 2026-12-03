@@ -39,9 +39,10 @@ export const startedSchema = z.object({ version: z.number().int().nonnegative() 
 export const ordersReconcileInterval = 10_000
 
 /**
- * One orders GET: its send ordinal and the ledger clock when it was sent. Ordinals increase with each send and are unique
- * among the GETs that can be stored: only the first GET of an empty cache entry is not recorded at send, and a GET sent
- * while it is in flight cancels it, so it is never stored (see keepNewest).
+ * One orders GET: its send ordinal and the ledger clock when it was sent. Ordinals increase with each send and are unique.
+ * Only a GET sent with nothing cached is not recorded at send, and it alone uses ordinal 1: a GET sent once anything is
+ * cached (a hub message can fill the cache while that first GET is in flight) gets 2 or more, so it outranks it whichever
+ * is stored last (see keepNewest).
  */
 export type SentGet = { sent: number; since: number }
 
@@ -169,9 +170,13 @@ export function recordFailedCompletion(data: OrdersData, attempted: BaristaOrder
   return change(data, (l, clock) => ({ announced: { ...l.announced, [attempted.id]: { ...mine, at: clock } } }))
 }
 
-/** The next GET: one ordinal above every GET this cache entry recorded, covering the ledger clock as it is now. */
+/**
+ * The next GET: one ordinal above every GET this cache entry recorded, covering the ledger clock as it is now. With
+ * something cached it is at least 2, above the unrecorded GET sent with nothing cached (1).
+ */
 export function nextGet(data: OrdersData | undefined): SentGet {
-  return { sent: (data?.gets.sent ?? 0) + 1, since: data?.ledger.clock ?? 0 }
+  if (!data) return { sent: 1, since: 0 }
+  return { sent: Math.max(data.gets.sent, 1) + 1, since: data.ledger.clock }
 }
 
 /** Records that `get` was sent. Idempotent: recording it again, or an older send, changes nothing. */

@@ -56,8 +56,9 @@ export function BaristaPage() {
       const cached = client.getQueryData<OrdersData>(ordersKey)
       const get = nextGet(cached)
       // Kept with the cache entry, so a remount, a hot reload and the conflict reload see this GET while it is in flight
-      // and after it fails. With nothing cached the write would end the query's pending state; a GET sent while this one
-      // is in flight cancels it (TanStack's query.fetch), so its unrecorded ordinal is never stored twice.
+      // and after it fails. With nothing cached the write would end the query's pending state, so that GET goes
+      // unrecorded and alone uses ordinal 1 (nextGet): a reconnect cannot cancel it once it resolved, and any GET sent
+      // after something was cached outranks it whichever is stored last.
       if (cached) client.setQueryData<OrdersData>(ordersKey, (data = noOrders) => recordSentGet(data, get))
       let list: BaristaOrder[]
       try {
