@@ -63,6 +63,8 @@ public class CashierOutboxMapperTests
         new OrderCompleted(Guid.NewGuid(), DateTimeOffset.UtcNow),
         // The hand-over belongs to Cashier and never crosses services.
         new OrderHandedOver(Guid.NewGuid(), DateTimeOffset.UtcNow),
+        new OrderPaid(Guid.NewGuid(), 1, 4m, "payment-1", DateTimeOffset.UtcNow),
+        new OrderPaymentDeclined(Guid.NewGuid(), 1, 4m, "Card declined.", DateTimeOffset.UtcNow),
     };
 
     [Theory]
@@ -96,6 +98,23 @@ public class CashierOutboxMapperTests
         handedOver.Id.ShouldBe(id);
         handedOver.HandedOverAt.ShouldBe(handedOverAt);
         handedOver.HandedOverAt.Offset.ShouldBe(handedOverAt.Offset);
+    }
+
+    [Fact]
+    public void PaymentEvents_RoundTripThroughJson()
+    {
+        var id = Guid.NewGuid();
+        var paidAt = DateTimeOffset.Parse("2026-12-03T10:06:00+01:00");
+        var declinedAt = paidAt.AddMinutes(-1);
+
+        var paid = RoundTrip(new OrderPaid(id, 2, 8.50m, "payment-2", paidAt)).ShouldBeOfType<OrderPaid>();
+        var declined = RoundTrip(new OrderPaymentDeclined(id, 1, 8.50m, "Card declined.", declinedAt))
+            .ShouldBeOfType<OrderPaymentDeclined>();
+
+        (paid.Id, paid.Attempt, paid.Amount, paid.Reference, paid.PaidAt, paid.PaidAt.Offset)
+            .ShouldBe((id, 2, 8.50m, "payment-2", paidAt, paidAt.Offset));
+        (declined.Id, declined.Attempt, declined.Amount, declined.Reason, declined.DeclinedAt, declined.DeclinedAt.Offset)
+            .ShouldBe((id, 1, 8.50m, "Card declined.", declinedAt, declinedAt.Offset));
     }
 
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).
