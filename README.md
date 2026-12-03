@@ -359,7 +359,9 @@ SignalR's automatic reconnect gives up, the page restarts the connection every 5
 lagging projection can hide a fresh announcement until the first successful GET sent after the projection caught up is
 stored; that GET goes out within one interval plus the duration of any GET in flight at a tick. While GETs fail, the
 "Could not load orders" alert stays even when hub messages arrive; tickets already listed stay, and the next successful
-GET clears the alert.
+GET clears the alert. The page keeps the GETs it sent and the newest one that failed with its cached list, so leaving
+and reopening the page keeps the alert, and a version conflict's automatic reload is sent once even when the page is
+reopened.
 
 #### Integration rule
 
@@ -757,8 +759,8 @@ copy is shown again. A failed own Complete re-stamps only an announcement of the
 the one sent), so a later remake completed elsewhere is not brought back. A start the screen saw confirmed is never
 undone within the same preparation; a remake opens the next preparation unstarted, at a higher version. An order the hub
 said was canceled is never shown again, a remake announcement included. An order a GET lacks is shown only if the hub
-announced it after that GET was sent. Starting or completing a ticket never cancels a reload. The ledger lasts as long
-as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
+announced it after that GET was sent. Starting or completing a ticket never cancels a reload. The ledger and the GET log
+last as long as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
 
 The Pickup board keeps the versions it handed over or saw refused as stale in its cached query so a GET that reads a
 lagging projection cannot bring a name back.
@@ -854,6 +856,9 @@ Glossary:
 - **Ledger (Barista page)**: what one Barista screen learned itself (announced orders including redelivered copies and
   pushed starts, completions from its own Complete or from `OrderCompleted`, cancels from the hub, and writes refused
   with a version conflict), kept beside the last fetched list so a GET that read a lagging projection cannot undo it.
+- **GET log (Barista page)**: the orders GETs one Barista screen sent (the newest one's send order and the ledger clock
+  it covers) and the newest that failed, kept with the ledger; it decides the load alert and whether a version conflict
+  still needs its reload.
 - **Board reconcile**: the Barista page's own reload of `GET /orders` every 10 s while visible, on show, and on hub
   reconnect or restart after close, so a missed hub message or a lagging projection is corrected without a click.
 - **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made at this
