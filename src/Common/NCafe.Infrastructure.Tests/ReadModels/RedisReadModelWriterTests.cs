@@ -138,118 +138,13 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     }
 
     [Fact]
-    public async Task AddIfAbsent_StoresAbsentModel()
-    {
-        using var connection = new ReadModelWriterConnection(redis.ConnectionString);
-        var writer = CreateWriter(connection);
-        var widget = NewWidget("v1");
-
-        await writer.AddIfAbsent(widget);
-
-        (await Read(widget.Id)).ShouldBeEquivalentTo(widget);
-    }
-
-    [Fact]
-    public async Task AddIfAbsent_LeavesStoredModelUnchanged()
-    {
-        using var connection = new ReadModelWriterConnection(redis.ConnectionString);
-        var writer = CreateWriter(connection);
-        var first = NewWidget("v1");
-
-        await writer.AddIfAbsent(first);
-        await writer.AddIfAbsent(NewWidget("v2", first.Id));
-
-        (await Read(first.Id)).ShouldBeEquivalentTo(first);
-    }
-
-    [Fact]
-    public async Task Put_ReplacesStoredModel()
-    {
-        using var connection = new ReadModelWriterConnection(redis.ConnectionString);
-        var writer = CreateWriter(connection);
-        var first = NewWidget("v1");
-        var second = NewWidget("v2", first.Id);
-
-        await writer.Put(first);
-        await writer.Put(second);
-
-        (await Read(first.Id)).ShouldBeEquivalentTo(second);
-    }
-
-    [Fact]
-    public async Task Put_StoresAbsentModel()
-    {
-        using var connection = new ReadModelWriterConnection(redis.ConnectionString);
-        var writer = CreateWriter(connection);
-        var widget = NewWidget("v1");
-
-        await writer.Put(widget);
-
-        (await Read(widget.Id)).ShouldBeEquivalentTo(widget);
-    }
-
-    [Fact]
-    public async Task Put_RunsTheBracketOnTheWritersOwnSocket()
-    {
-        await using var monitor = await RedisMonitor.Start(redis);
-        using var connection = new ReadModelWriterConnection(redis.ConnectionString);
-        var writer = CreateWriter(connection);
-        await writer.Put(NewWidget("warm-up"));
-
-        var window = await monitor.Window(() => writer.Put(NewWidget("v1")));
-
-        var (address, steps) = Bracket(window);
-        steps.Select(line => line.Name).ShouldBe(["CLIENT ID", "HSET", "WAITAOF", "CLIENT ID"]);
-        steps[2].Arguments.ShouldBe(["1", "0", "2000"]);
-        (await monitor.Clients(WriterName)).Select(client => client.Address).ShouldContain(address);
-    }
-
-    [Fact]
-    public async Task RepeatedCreate_OnASecondWriter_WritesBackAndWaitsOnItsOwnSocket()
-    {
-        await using var monitor = await RedisMonitor.Start(redis);
-        using var hostA = CreateHost("shared-a");
-        using var hostB = CreateHost("shared-b");
-        var writerA = hostA.Services.GetRequiredService<IReadModelWriter<Widget>>();
-        var writerB = hostB.Services.GetRequiredService<IReadModelWriter<Widget>>();
-        // Connects each host's shared multiplexer, the one the service reads with.
-        await hostA.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase().PingAsync();
-        await hostB.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase().PingAsync();
-        var socketA = Bracket(await monitor.Window(() => writerA.AddIfAbsent(NewWidget("warm-up-a")))).Address;
-        var socketB = Bracket(await monitor.Window(() => writerB.AddIfAbsent(NewWidget("warm-up-b")))).Address;
-        socketB.ShouldNotBe(socketA, "each writer needs its own interactive socket");
-        var v1 = NewWidget("v1");
-
-        var window1 = await monitor.Window(() => writerA.AddIfAbsent(v1));
-        var window2 = await monitor.Window(() => writerB.AddIfAbsent(NewWidget("v2", v1.Id)));
-
-        var (addressA, stepsA) = Bracket(window1);
-        addressA.ShouldBe(socketA);
-        ScriptBracket(stepsA).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
-        var (addressB, steps) = Bracket(window2);
-        addressB.ShouldBe(socketB);
-        ScriptBracket(steps).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
-        (await monitor.Clients(WriterName)).Select(client => client.Address).ShouldContain(addressB);
-
-        // The script's own commands follow its EVAL: the stored value is read, then written back unchanged.
-        var evalIndex = window2.ToList().FindIndex(line => line.Address == addressB && line.Name is "EVAL" or "EVALSHA");
-        var script = window2.Skip(evalIndex + 1).TakeWhile(line => line.IsScript).ToList();
-        script.Select(line => line.Name).ShouldBe(["HGET", "HSET"]);
-        await using var reader = await ConnectionMultiplexer.ConnectAsync(redis.ConnectionString);
-        var stored = (string)(await reader.GetDatabase().HashGetAsync(Key, v1.Id.ToString()))!;
-        script[1].Arguments.ShouldBe([Key, v1.Id.ToString(), stored]);
-
-        (await Read(v1.Id)).ShouldBeEquivalentTo(v1);
-    }
-
-    [Fact]
     public async Task Reconnect_BetweenWriteAndWaitaof_FailsTheAttempt_AndTheRetryRewrites()
     {
         await using var monitor = await RedisMonitor.Start(redis);
         await using var admin = await redis.ConnectAdminAsync();
         using var connection = new ReadModelWriterConnection(redis.ConnectionString);
         var writer = CreateWriter(connection);
-        await writer.Put(NewWidget("warm-up"));
+        await writer.PutIfNewer(NewWidget("warm-up"));
         var widget = NewWidget("v1");
         string? victimAddress = null;
 
@@ -270,10 +165,10 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         after.Sockets.ShouldBeGreaterThan(before.Sockets);
 
         // What the consumer's next attempt runs.
-        var window = await monitor.Window(() => writer.Put(widget));
+        var window = await monitor.Window(() => writer.PutIfNewer(widget));
 
         var (address, steps) = Bracket(window);
-        steps.Select(line => line.Name).ShouldBe(["CLIENT ID", "HSET", "WAITAOF", "CLIENT ID"]);
+        ScriptBracket(steps).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
         address.ShouldNotBe(victimAddress);
         (await Read(widget.Id)).ShouldBeEquivalentTo(widget);
     }
@@ -341,7 +236,7 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         var writer = CreateWriter(connection);
         var widget = NewWidget("v1");
 
-        await Should.ThrowAsync<ArgumentException>(() => writer.Put(widget));
+        await Should.ThrowAsync<ArgumentException>(() => writer.PutIfNewer(widget));
 
         (await Read(widget.Id)).ShouldBeNull();
     }

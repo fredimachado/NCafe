@@ -13,19 +13,6 @@ internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connecti
     // transient like this one, so the message is retried either way.
     internal static readonly TimeSpan FsyncTimeout = TimeSpan.FromSeconds(2);
 
-    // KEYS[1] the hash; ARGV[1] model id, ARGV[2] model JSON. Returns 1 when added, 0 when an entry was stored.
-    // A stored entry is written back unchanged: WAITAOF covers only this client's own writes, so without a write a
-    // repeated create could be acknowledged while another instance's write of the entry is not yet fsynced.
-    private const string AddIfAbsentScript = """
-        local current = redis.call('HGET', KEYS[1], ARGV[1])
-        if current then
-          redis.call('HSET', KEYS[1], ARGV[1], current)
-          return 0
-        end
-        redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
-        return 1
-        """;
-
     // KEYS[1] the hash; ARGV[1] model id, ARGV[2] model JSON, ARGV[3] model Version. Returns 1 when stored, 0 when the
     // stored entry has the same or a higher version. The kept entry is written back unchanged: WAITAOF covers only this
     // client's own writes, so without a write a stale delivery could be acknowledged while another instance's newer
@@ -42,14 +29,6 @@ internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connecti
 
     private readonly IDatabase _database = connection.Database;
     private readonly RedisKey _key = ReadModelKeys.For<T>(settings.Value.KeyPrefix);
-
-    public Task AddIfAbsent(T model) =>
-        WriteDurably(database => database.ScriptEvaluateAsync(
-            AddIfAbsentScript, [_key], [model.Id.ToString(), ReadModelJson.Serialize(model)], CommandFlags.DemandMaster));
-
-    public Task Put(T model) =>
-        WriteDurably(database => database.HashSetAsync(
-            _key, model.Id.ToString(), ReadModelJson.Serialize(model), flags: CommandFlags.DemandMaster));
 
     public Task PutIfNewer(T model) =>
         WriteDurably(database => database.ScriptEvaluateAsync(

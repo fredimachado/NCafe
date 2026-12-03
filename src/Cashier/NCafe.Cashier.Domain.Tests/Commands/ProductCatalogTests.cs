@@ -144,22 +144,10 @@ public class ProductCatalogTests
         ? [items]
         : items.SelectMany((item, i) => Permutations(items.Remove(i, 1)).Select(rest => item + rest));
 
-    // The writer's semantics: AddIfAbsent keeps a stored entry, Put replaces it.
+    // The writer's semantics: the stored model is replaced only by a higher version.
     private sealed class InMemoryCatalog : IReadModelWriter<Product>, IReadModelRepository<Product>
     {
         private readonly Dictionary<Guid, Product> _products = [];
-
-        public Task AddIfAbsent(Product model)
-        {
-            _products.TryAdd(model.Id, model);
-            return Task.CompletedTask;
-        }
-
-        public Task Put(Product model)
-        {
-            _products[model.Id] = model;
-            return Task.CompletedTask;
-        }
 
         public Task PutIfNewer(Product model)
         {
