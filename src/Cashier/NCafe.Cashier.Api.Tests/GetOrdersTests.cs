@@ -77,4 +77,39 @@ public class GetOrdersTests(CashierWebApplicationFactory<Program> factory) : ICl
         declined.GetProperty("paidAt").ValueKind.ShouldBe(JsonValueKind.Null);
         declined.GetProperty("paymentDeclineReason").GetString().ShouldBe("Card declined (test card).");
     }
+
+    [Fact]
+    public async Task GetOrders_ReturnsACanceledOrderWithItsTimeRefundStatusAndReason()
+    {
+        const string canceledAt = "2026-12-03T10:02:00.1234567+00:00";
+        var id = Guid.NewGuid();
+        A.CallTo(() => factory.FakeOrderRepository.GetAll()).Returns(
+        [
+            new Order
+            {
+                Id = id,
+                Version = 6,
+                CustomerName = "Ana",
+                Items = [new OrderLine { ProductId = Guid.NewGuid(), Name = "Latte", Quantity = 1, UnitPrice = 4.5m }],
+                Total = 4.5m,
+                Status = OrderStatus.Canceled,
+                Payment = PaymentStatus.RefundFailed,
+                RefundFailureReason = "Refund failed (test card).",
+                PlacedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00"),
+                CanceledAt = DateTimeOffset.Parse(canceledAt),
+            },
+        ]);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/orders");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var orders = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var order = orders.RootElement.EnumerateArray().ShouldHaveSingleItem();
+        order.GetProperty("id").GetGuid().ShouldBe(id);
+        order.GetProperty("status").GetString().ShouldBe("Canceled");
+        order.GetProperty("payment").GetString().ShouldBe("RefundFailed");
+        order.GetProperty("refundFailureReason").GetString().ShouldBe("Refund failed (test card).");
+        order.GetProperty("canceledAt").GetString().ShouldBe(canceledAt);
+    }
 }

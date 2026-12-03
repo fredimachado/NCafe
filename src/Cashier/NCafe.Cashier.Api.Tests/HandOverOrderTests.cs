@@ -21,7 +21,7 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
         order.Complete(now);
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), now);
+        order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), now).Charge, new PaymentResult.Approved("ref-1"), now);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 4)).Returns(order);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 5)).Returns(order);
         // The factory's strict broker fake fails the request if it tries to publish.

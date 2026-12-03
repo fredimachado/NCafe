@@ -202,7 +202,7 @@ public class RecordOrderProgressTests
         PlacedOrder(id, order =>
         {
             order.Complete(completedAt);
-            order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), completedAt);
+            order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), completedAt).Charge, new PaymentResult.Approved("ref-1"), completedAt);
             order.HandOver(completedAt.AddMinutes(1));
         });
 

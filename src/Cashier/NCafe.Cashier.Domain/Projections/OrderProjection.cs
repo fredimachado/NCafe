@@ -28,6 +28,25 @@ public static class OrderProjection
             order.Payment = PaymentStatus.Declined;
             order.PaymentDeclineReason = @event.Reason;
         });
+        // Changes no field, but must be mapped: only a mapped event moves the view's version, and a view one revision
+        // behind the stream makes the screen's next write a version conflict.
+        projection.OnUpdate<OrderChargeRequested>(@event => @event.Id, (_, _) => { });
+        projection.OnUpdate<OrderCanceled>(@event => @event.Id, (@event, order) =>
+        {
+            order.Status = OrderStatus.Canceled;
+            order.CanceledAt = @event.CanceledAt;
+        });
+        projection.OnUpdate<OrderRefunded>(@event => @event.Id, (_, order) =>
+        {
+            order.Payment = PaymentStatus.Refunded;
+            order.RefundFailureReason = null;
+        });
+        projection.OnUpdate<OrderRefundFailed>(@event => @event.Id, (@event, order) =>
+        {
+            order.Payment = PaymentStatus.RefundFailed;
+            order.RefundFailureReason = @event.Reason;
+        });
+        // OrderAbandoned is a cart event: a cart never reaches the view.
     }
 
     private static Order Placed(OrderPlaced @event) => new()

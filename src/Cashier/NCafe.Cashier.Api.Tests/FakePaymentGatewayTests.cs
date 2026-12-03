@@ -46,5 +46,60 @@ public class FakePaymentGatewayTests
         elsewhere.ShouldBe(first);
     }
 
+    [Fact]
+    public async Task RefundFailingToken_ApprovesTheChargeWithARefundFailReference()
+    {
+        var result = await new FakePaymentGateway().Charge(Request(FakePaymentGateway.RefundFailingToken), CancellationToken.None);
+
+        result.ShouldBe(new PaymentResult.Approved($"fake-refund-fail-{Key}"));
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public async Task Refund_OfARefundFailingCharge_FailsOnlyTheFirstAttempt(int attempt, bool refunded)
+    {
+        var request = Refund($"fake-refund-fail-{Key}", attempt);
+
+        var result = await new FakePaymentGateway().Refund(request, CancellationToken.None);
+
+        result.ShouldBe(refunded
+            ? new RefundResult.Refunded($"fake-{request.IdempotencyKey}")
+            : new RefundResult.Failed("Refund failed (test card)."));
+    }
+
+    [Fact]
+    public async Task Refund_OfAnyOtherCharge_Refunds()
+    {
+        var request = Refund($"fake-{Key}", 1);
+
+        var result = await new FakePaymentGateway().Refund(request, CancellationToken.None);
+
+        result.ShouldBe(new RefundResult.Refunded($"fake-{request.IdempotencyKey}"));
+    }
+
+    [Theory]
+    [InlineData("fake-refund-fail-")]
+    [InlineData("fake-")]
+    public async Task SameRefundRequest_SameAnswerOnAnyInstance(string referencePrefix)
+    {
+        // A key no other test refunds, so state kept anywhere would show. The second instance stands for another
+        // cashier-api process, or this one after a restart.
+        var orderKey = $"{Guid.NewGuid():N}";
+        var request = new RefundRequest($"{orderKey}-refund-1", 1, $"{referencePrefix}{orderKey}-1", 9m);
+        var gateway = new FakePaymentGateway();
+
+        var first = await gateway.Refund(request, CancellationToken.None);
+        var again = await gateway.Refund(request, CancellationToken.None);
+        var elsewhere = await new FakePaymentGateway().Refund(request, CancellationToken.None);
+
+        again.ShouldBe(first);
+        elsewhere.ShouldBe(first);
+    }
+
     private static PaymentRequest Request(string token, string key = Key) => new(key, 9m, new PaymentToken(token));
+
+    private static RefundRequest Refund(string chargeReference, int attempt) =>
+        new($"0f8fad5bd9cb469fa16570867728950e-refund-{attempt}", attempt, chargeReference, 9m);
 }

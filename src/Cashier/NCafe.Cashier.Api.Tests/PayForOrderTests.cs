@@ -59,7 +59,7 @@ public class PayForOrderTests(CashierWebApplicationFactory<Program> factory) : I
     public async Task Pay_AlreadyPaid_ReturnsPaidAtTheSameVersion()
     {
         var order = PlacedOrder();
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), DateTimeOffset.UtcNow);
+        order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), DateTimeOffset.UtcNow).Charge, new PaymentResult.Approved("ref-1"), DateTimeOffset.UtcNow);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 5)).Returns(order);
         using var client = factory.CreateClient();
 
@@ -117,6 +117,26 @@ public class PayForOrderTests(CashierWebApplicationFactory<Program> factory) : I
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var problem = await ReadProblem(response);
         problem.Type.ShouldBe("https://tools.ietf.org/html/rfc9110#section-15.5.10");
+        problem.Detail.ShouldBe($"Cannot take payment for order '{order.Id}' when it is not placed.");
+        ChargesFor(order.Id).MustNotHaveHappened();
+        A.CallTo(() => factory.FakeRepository.Save(order)).MustNotHaveHappened();
+    }
+
+    // A canceled order's money is being returned, so a repeat pay is refused even when the order was paid.
+    [Fact]
+    public async Task Pay_CanceledPaidOrder_ReturnsConflictProblem()
+    {
+        var order = PlacedOrder();
+        order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), DateTimeOffset.UtcNow).Charge,
+            new PaymentResult.Approved("ref-1"), DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.UtcNow);
+        A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 5)).Returns(order);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 5, PaymentToken = "tok_approve" });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await ReadProblem(response);
         problem.Detail.ShouldBe($"Cannot take payment for order '{order.Id}' when it is not placed.");
         ChargesFor(order.Id).MustNotHaveHappened();
         A.CallTo(() => factory.FakeRepository.Save(order)).MustNotHaveHappened();

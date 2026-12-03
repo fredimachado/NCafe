@@ -1,7 +1,12 @@
+using NCafe.Cashier.Domain.Payments;
+using NCafe.Cashier.Domain.Projections;
 using NCafe.Cashier.Domain.Queries;
 using NCafe.Cashier.Domain.ReadModels;
+using NCafe.Cashier.Domain.Tests.Projections;
+using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.ReadModels;
 using System.Threading;
+using OrderEntity = NCafe.Cashier.Domain.Entities.Order;
 
 namespace NCafe.Cashier.Domain.Tests.Queries;
 
@@ -61,6 +66,27 @@ public class GetReadyOrdersTests
         var result = await GetReadyOrdersFrom(orders);
 
         result.ShouldBe(orders);
+    }
+
+    // C-I5a. Pickup's list comes from the view, so the order leaves it once the cancel is projected.
+    [Fact]
+    public async Task CancelingAReadyOrder_TakesItOffTheReadyList()
+    {
+        var projection = new ProjectionReplay<Order>();
+        OrderProjection.Register(projection);
+        var order = new OrderEntity(Guid.NewGuid(), "cashier-1", PlacedAt.AddMinutes(-1));
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.PlaceOrder(new Customer("Ana"), PlacedAt);
+        order.Complete(PlacedAt.AddMinutes(1));
+        var requested = order.RequestCharge(new PaymentToken("tok_approve"), PlacedAt.AddMinutes(2));
+        order.RecordPayment(requested.Charge, new PaymentResult.Approved("ref-1"), PlacedAt.AddMinutes(2));
+        projection.Apply(order.GetPendingEvents());
+        (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldHaveSingleItem().Id.ShouldBe(order.Id);
+
+        order.Cancel(PlacedAt.AddMinutes(3));
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+
+        (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldBeEmpty();
     }
 
     private static Order ReadyOrder(DateTimeOffset placedAt, DateTimeOffset completedAt) =>

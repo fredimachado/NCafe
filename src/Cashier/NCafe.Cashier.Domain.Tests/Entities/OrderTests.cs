@@ -180,7 +180,7 @@ public class OrderTests
         order.Complete(now);
         if (declined)
         {
-            order.RecordPayment(order.ChargeFor(), new PaymentResult.Declined("Card declined."), now);
+            order.RecordPayment(Request(order).Charge, new PaymentResult.Declined("Card declined."), now);
         }
         var before = order.GetPendingEvents().Count;
 
@@ -299,23 +299,56 @@ public class OrderTests
     [InlineData(nameof(OrderStatus.Placed))]
     [InlineData(nameof(OrderStatus.Preparing))]
     [InlineData(nameof(OrderStatus.Completed))]
-    public void ChargeFor_OnPlacedPreparingOrCompletedOrder_AsksForTheTotalAsAttemptOne(string status)
+    public void RequestCharge_OnPlacedPreparingOrCompletedOrder_RecordsTheRequestForAttemptOne(string status)
     {
         var order = PlacedOrderAt(Enum.Parse<OrderStatus>(status));
+        var requestedAt = DateTimeOffset.UtcNow;
 
-        var charge = order.ChargeFor();
+        var requested = order.RequestCharge(new PaymentToken(ApprovingToken), requestedAt);
 
-        charge.ShouldBe(new PaymentCharge(order.Id, 1, order.Total));
-        charge.IdempotencyKey.ShouldBe($"{order.Id:N}-1");
+        requested.Charge.ShouldBe(new PaymentCharge(order.Id, 1, order.Total));
+        requested.Charge.IdempotencyKey.ShouldBe($"{order.Id:N}-1");
+        requested.Token.ShouldBe(new PaymentToken(ApprovingToken));
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderChargeRequested>();
+        (@event.Id, @event.Attempt, @event.Amount, @event.PaymentToken, @event.RequestedAt)
+            .ShouldBe((order.Id, 1, order.Total, ApprovingToken, requestedAt));
+        order.UnresolvedCharge.ShouldBe(requested);
     }
 
     [Fact]
-    public void ChargeFor_OnNewOrder_ThrowsCannotPay()
+    public void RequestCharge_OnNewOrder_ThrowsCannotPay()
     {
         var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
         var before = order.GetPendingEvents().Count;
 
-        Should.Throw<CannotPayOrderException>(() => order.ChargeFor()).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPayOrderException>(() => Request(order)).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(nameof(OrderStatus.Canceled))]
+    [InlineData(nameof(OrderStatus.Abandoned))]
+    public void RequestCharge_OnCanceledOrAbandonedOrder_ThrowsCannotPay(string status)
+    {
+        var order = Enum.Parse<OrderStatus>(status) == OrderStatus.Canceled ? PlacedOrder() : CartOrder();
+        order.Cancel(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotPayOrderException>(() => Request(order)).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.UnresolvedCharge.ShouldBeNull();
+    }
+
+    // A repeat pay on a Paid order answers Paid, but not once the order is canceled: its money is being returned.
+    [Fact]
+    public void RequestCharge_OnACanceledPaidOrder_ThrowsCannotPay()
+    {
+        var order = CanceledPaidOrder();
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotPayOrderException>(() => Request(order)).OrderId.ShouldBe(order.Id);
 
         order.GetPendingEvents().Count.ShouldBe(before);
     }
@@ -330,7 +363,7 @@ public class OrderTests
         var order = PlacedOrderAt(initialStatus);
         var paidAt = DateTimeOffset.UtcNow;
 
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), paidAt);
+        order.RecordPayment(Request(order).Charge, new PaymentResult.Approved("payment-1"), paidAt);
 
         var paid = order.GetPendingEvents().Last().ShouldBeOfType<OrderPaid>();
         (paid.Id, paid.Attempt, paid.Amount, paid.Reference, paid.PaidAt)
@@ -343,7 +376,7 @@ public class OrderTests
     public void RecordPayment_Declined_RaisesDeclineAndTheNextChargeIsAttemptTwo()
     {
         var order = PlacedOrder();
-        var first = order.ChargeFor();
+        var first = Request(order).Charge;
         var declinedAt = DateTimeOffset.UtcNow;
 
         order.RecordPayment(first, new PaymentResult.Declined("Card declined."), declinedAt);
@@ -352,33 +385,37 @@ public class OrderTests
         (declined.Id, declined.Attempt, declined.Amount, declined.Reason, declined.DeclinedAt)
             .ShouldBe((order.Id, 1, order.Total, "Card declined.", declinedAt));
         order.Payment.ShouldBe(PaymentStatus.Declined);
-        var next = order.ChargeFor();
-        next.Attempt.ShouldBe(2);
-        next.IdempotencyKey.ShouldNotBe(first.IdempotencyKey);
+        var next = Request(order, "tok_other_card");
+        next.Charge.Attempt.ShouldBe(2);
+        next.Charge.IdempotencyKey.ShouldNotBe(first.IdempotencyKey);
+        next.Token.Value.ShouldBe("tok_other_card");
     }
 
+    // The gateway promises the first answer only for the same key and token, so the stored request is repeated as it was.
     [Fact]
-    public void ChargeFor_WithoutARecordedOutcome_ReturnsTheSameCharge()
+    public void RequestCharge_WhileAnAttemptIsUnresolved_ReturnsItWithItsStoredTokenAndRaisesNothing()
     {
         var order = PlacedOrder();
+        var first = Request(order, ApprovingToken);
         var before = order.GetPendingEvents().Count;
 
-        var first = order.ChargeFor();
-        var retry = order.ChargeFor();
+        var again = Request(order, "tok_decline");
 
-        retry.ShouldBe(first);
-        retry.IdempotencyKey.ShouldBe(first.IdempotencyKey);
+        again.ShouldBe(first);
+        again.Token.Value.ShouldBe(ApprovingToken);
+        again.Charge.IdempotencyKey.ShouldBe($"{order.Id:N}-1");
         order.GetPendingEvents().Count.ShouldBe(before);
+        order.UnresolvedCharge.ShouldBe(first);
     }
 
     [Fact]
-    public void ChargeFor_AfterPaid_ReturnsNullAndRaisesNothing()
+    public void RequestCharge_AfterPaid_ReturnsNullAndRaisesNothing()
     {
         var order = PlacedOrder();
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), DateTimeOffset.UtcNow);
+        Pay(order, DateTimeOffset.UtcNow);
         var before = order.GetPendingEvents().Count;
 
-        order.ChargeFor().ShouldBeNull();
+        Request(order).ShouldBeNull();
 
         order.GetPendingEvents().Count.ShouldBe(before);
         order.GetPendingEvents().OfType<OrderPaid>().ShouldHaveSingleItem();
@@ -388,7 +425,7 @@ public class OrderTests
     public void RecordPayment_ForAnAttemptAlreadyRecorded_ThrowsArgumentException()
     {
         var order = PlacedOrder();
-        var charge = order.ChargeFor();
+        var charge = Request(order).Charge;
         var result = new PaymentResult.Declined("Card declined.");
         var now = DateTimeOffset.UtcNow;
         order.RecordPayment(charge, result, now);
@@ -397,6 +434,34 @@ public class OrderTests
         Should.Throw<ArgumentException>(() => order.RecordPayment(charge, result, now));
 
         order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    // An answer is recorded only for an attempt whose request is stored, so no money is taken that a cancel cannot find.
+    [Fact]
+    public void RecordPayment_WithoutAStoredRequest_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<ArgumentException>(() => order.RecordPayment(
+            new PaymentCharge(order.Id, 1, order.Total), new PaymentResult.Approved("ref-1"), DateTimeOffset.UtcNow));
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Payment.ShouldBe(PaymentStatus.Unpaid);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAnswer_ResolvesTheCharge(bool approved)
+    {
+        var order = PlacedOrder();
+        var requested = Request(order);
+        PaymentResult result = approved ? new PaymentResult.Approved("ref-1") : new PaymentResult.Declined("Card declined.");
+
+        order.RecordPayment(requested.Charge, result, DateTimeOffset.UtcNow);
+
+        order.UnresolvedCharge.ShouldBeNull();
     }
 
     [Theory]
@@ -409,7 +474,7 @@ public class OrderTests
         PaymentResult result = approved ? new PaymentResult.Approved("payment-1") : new PaymentResult.Declined("Card declined.");
         var payment = approved ? PaymentStatus.Paid : PaymentStatus.Declined;
 
-        order.RecordPayment(order.ChargeFor(), result, now);
+        order.RecordPayment(Request(order).Charge, result, now);
         order.Status.ShouldBe(OrderStatus.Placed);
 
         order.StartPreparation(now.AddMinutes(1));
@@ -425,16 +490,302 @@ public class OrderTests
     public void RecordPayment_WithDefaultTime_ThrowsArgumentException()
     {
         var order = PlacedOrder();
+        var charge = Request(order).Charge;
         var before = order.GetPendingEvents().Count;
 
-        Should.Throw<ArgumentException>(() =>
-            order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), default));
+        Should.Throw<ArgumentException>(() => order.RecordPayment(charge, new PaymentResult.Approved("payment-1"), default));
 
         order.GetPendingEvents().Count.ShouldBe(before);
     }
 
+    [Fact]
+    public void Cancel_Cart_RaisesOrderAbandonedAndEndsAbandoned()
+    {
+        var order = CartOrder();
+        var abandonedAt = DateTimeOffset.UtcNow;
+
+        order.Cancel(abandonedAt);
+
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderAbandoned>();
+        (@event.Id, @event.AbandonedAt).ShouldBe((order.Id, abandonedAt));
+        order.Status.ShouldBe(OrderStatus.Abandoned);
+    }
+
+    [Theory]
+    [InlineData(nameof(OrderStatus.Placed))]
+    [InlineData(nameof(OrderStatus.Preparing))]
+    [InlineData(nameof(OrderStatus.Completed))]
+    public void Cancel_PlacedPreparingOrCompleted_RaisesOrderCanceled(string status)
+    {
+        var order = PlacedOrderAt(Enum.Parse<OrderStatus>(status));
+        var canceledAt = DateTimeOffset.UtcNow;
+
+        order.Cancel(canceledAt);
+
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>();
+        (@event.Id, @event.CanceledAt).ShouldBe((order.Id, canceledAt));
+        order.Status.ShouldBe(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public void Cancel_HandedOver_ThrowsCannotCancelAndRaisesNothing()
+    {
+        var order = ReadyOrder();
+        order.HandOver(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        var exception = Should.Throw<CannotCancelOrderException>(() => order.Cancel(DateTimeOffset.UtcNow));
+
+        exception.OrderId.ShouldBe(order.Id);
+        exception.Message.ShouldBe($"Cannot cancel order '{order.Id}' after it was handed over.");
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.HandedOver);
+    }
+
+    [Fact]
+    public void Cancel_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+
+        Should.Throw<ArgumentException>(() => order.Cancel(default));
+    }
+
+    [Fact]
+    public void CartWrites_AfterAbandon_AreRefused()
+    {
+        var order = CartOrder();
+        var latte = order.Items.ShouldHaveSingleItem().ProductId;
+        order.Cancel(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotAddItemToOrderException>(() => order.AddItem(new OrderItem(Guid.NewGuid(), "Mocha", 1, 5m)));
+        Should.Throw<CannotRemoveItemFromOrderException>(() => order.RemoveItem(latte, 1));
+        Should.Throw<CannotPlaceOrderException>(() => order.PlaceOrder(new Customer("Ana"), DateTimeOffset.UtcNow));
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Abandoned);
+    }
+
+    // An abandoned cart never reached Barista, so progress for it is a fault, as for a cart.
+    [Fact]
+    public void BaristaProgress_OnAbandonedCart_Throws()
+    {
+        var order = CartOrder();
+        order.Cancel(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Abandoned);
+    }
+
+    // C-I1. S = Barista's start message, C = its completion message, X = the cashier's cancel, in the order and repetition
+    // they arrive.
+    [Theory]
+    [InlineData("X")]
+    [InlineData("XS")]
+    [InlineData("XC")]
+    [InlineData("SX")]
+    [InlineData("CX")]
+    [InlineData("SXC")]
+    [InlineData("SCX")]
+    [InlineData("CXS")]
+    [InlineData("XSXC")]
+    [InlineData("CCXSS")]
+    public void BaristaProgress_AroundACancel_InAnyOrderAndRepetition_EndsCanceled(string steps)
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        foreach (var step in steps)
+        {
+            switch (step)
+            {
+                case 'S':
+                    order.StartPreparation(DateTimeOffset.UtcNow);
+                    break;
+                case 'C':
+                    order.Complete(DateTimeOffset.UtcNow);
+                    break;
+                default:
+                    order.Cancel(DateTimeOffset.UtcNow);
+                    break;
+            }
+        }
+
+        order.Status.ShouldBe(OrderStatus.Canceled);
+        var appended = order.GetPendingEvents().Skip(before).ToArray();
+        appended.OfType<OrderCanceled>().ShouldHaveSingleItem();
+        appended.SkipWhile(e => e is not OrderCanceled).Skip(1).ShouldBeEmpty();
+    }
+
+    // C-I2.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cancel_Twice_RaisesOneEvent(bool placed)
+    {
+        var order = placed ? PlacedOrder() : CartOrder();
+        var before = order.GetPendingEvents().Count;
+
+        order.Cancel(DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.UtcNow.AddMinutes(1));
+
+        order.GetPendingEvents().Skip(before).ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("Placed")]
+    [InlineData("CompletedAndPaid")]
+    [InlineData("Abandoned")]
+    public void RefundFor_NotCanceled_ThrowsCannotRefund(string state)
+    {
+        var order = state switch
+        {
+            "Placed" => PlacedOrder(),
+            "CompletedAndPaid" => ReadyOrder(),
+            _ => CartOrder(),
+        };
+        if (state == "Abandoned")
+        {
+            order.Cancel(DateTimeOffset.UtcNow);
+        }
+
+        var exception = Should.Throw<CannotRefundOrderException>(() => order.RefundFor());
+
+        exception.OrderId.ShouldBe(order.Id);
+        exception.Message.ShouldBe($"Cannot refund order '{order.Id}' unless it is canceled.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefundFor_CanceledButNotPaid_ReturnsNull(bool declined)
+    {
+        var order = PlacedOrder();
+        if (declined)
+        {
+            order.RecordPayment(Request(order).Charge, new PaymentResult.Declined("Card declined."), DateTimeOffset.UtcNow);
+        }
+        order.Cancel(DateTimeOffset.UtcNow);
+
+        order.RefundFor().ShouldBeNull();
+        order.OwesRefund.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RefundFor_OnACanceledPaidOrder_AsksForAttemptOneWithTheAmountAndReferencePaid()
+    {
+        var order = CanceledPaidOrder();
+
+        var refund = order.RefundFor();
+
+        refund.ShouldBe(new RefundCharge(order.Id, 1, order.Total, "ref-1"));
+        refund.IdempotencyKey.ShouldBe($"{order.Id:N}-refund-1");
+        order.OwesRefund.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void RecordRefund_Failed_KeepsTheReasonAndTheNextRefundIsAttemptTwo()
+    {
+        var order = CanceledPaidOrder();
+        var first = order.RefundFor();
+        var failedAt = DateTimeOffset.UtcNow;
+
+        order.RecordRefund(first, new RefundResult.Failed("Refund failed."), failedAt);
+
+        var failed = order.GetPendingEvents().Last().ShouldBeOfType<OrderRefundFailed>();
+        (failed.Id, failed.Attempt, failed.Amount, failed.Reason, failed.FailedAt)
+            .ShouldBe((order.Id, 1, order.Total, "Refund failed.", failedAt));
+        order.Payment.ShouldBe(PaymentStatus.RefundFailed);
+        order.RefundFailureReason.ShouldBe("Refund failed.");
+        order.OwesRefund.ShouldBeTrue();
+        var next = order.RefundFor();
+        next.Attempt.ShouldBe(2);
+        next.IdempotencyKey.ShouldNotBe(first.IdempotencyKey);
+    }
+
+    // C-I3. F = the gateway fails the refund, R = it refunds.
+    [Theory]
+    [InlineData("R")]
+    [InlineData("FR")]
+    [InlineData("FFR")]
+    public void Refund_InAnySequenceOfFailuresAndRetries_RefundsThePaidAmountOnce(string answers)
+    {
+        var order = CanceledPaidOrder();
+        var before = order.GetPendingEvents().Count;
+        var now = DateTimeOffset.UtcNow;
+
+        foreach (var answer in answers)
+        {
+            var refund = order.RefundFor();
+            RefundResult result = answer == 'R' ? new RefundResult.Refunded($"refund-{refund.Attempt}") : new RefundResult.Failed("Refund failed.");
+            order.RecordRefund(refund, result, now);
+
+            // An answer for an attempt already recorded is refused, whether the order still owes the refund or not.
+            Should.Throw<ArgumentException>(() => order.RecordRefund(refund, result, now));
+        }
+
+        order.RefundFor().ShouldBeNull();
+        order.Payment.ShouldBe(PaymentStatus.Refunded);
+        order.RefundFailureReason.ShouldBeNull();
+        var appended = order.GetPendingEvents().Skip(before).ToArray();
+        appended.OfType<OrderRefunded>().ShouldHaveSingleItem().Amount.ShouldBe(order.PaidAmount);
+        order.PaidAmount.ShouldBe(order.Total);
+        appended.Select(e => e switch
+        {
+            OrderRefunded refunded => refunded.Attempt,
+            OrderRefundFailed failed => failed.Attempt,
+            _ => 0,
+        }).ShouldBe(Enumerable.Range(1, answers.Length));
+    }
+
+    // C-I4 (narrowed). The gateway may hold money for an unresolved attempt, so its answer is stored before the cancel.
+    [Fact]
+    public void ACanceledOrder_NeverHoldsAnUnresolvedCharge()
+    {
+        var order = PlacedOrder();
+        var requested = Request(order);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<InvalidOperationException>(() => order.Cancel(DateTimeOffset.UtcNow));
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Placed);
+
+        order.RecordPayment(requested.Charge, new PaymentResult.Approved("ref-1"), DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.UtcNow);
+
+        order.Status.ShouldBe(OrderStatus.Canceled);
+        order.UnresolvedCharge.ShouldBeNull();
+        order.RefundFor().ShouldBe(new RefundCharge(order.Id, 1, order.Total, "ref-1"));
+        Should.Throw<CannotPayOrderException>(() => Request(order));
+        order.UnresolvedCharge.ShouldBeNull();
+    }
+
+    // C-I5b.
+    [Fact]
+    public void CancelAndHandOver_NeverBothHappen()
+    {
+        var canceled = ReadyOrder();
+        canceled.Cancel(DateTimeOffset.UtcNow);
+        Should.Throw<CannotHandOverOrderException>(() => canceled.HandOver(DateTimeOffset.UtcNow));
+        canceled.Status.ShouldBe(OrderStatus.Canceled);
+
+        var handedOver = ReadyOrder();
+        handedOver.HandOver(DateTimeOffset.UtcNow);
+        Should.Throw<CannotCancelOrderException>(() => handedOver.Cancel(DateTimeOffset.UtcNow));
+        handedOver.Status.ShouldBe(OrderStatus.HandedOver);
+    }
+
+    private const string ApprovingToken = "tok_approve";
+
+    private static RequestedCharge Request(Order order, string token = ApprovingToken) =>
+        order.RequestCharge(new PaymentToken(token), DateTimeOffset.UtcNow);
+
     private static void Pay(Order order, DateTimeOffset at) =>
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), at);
+        order.RecordPayment(Request(order).Charge, new PaymentResult.Approved("ref-1"), at);
 
     private static Order PlacedOrderAt(OrderStatus status)
     {
@@ -451,11 +802,33 @@ public class OrderTests
         return order;
     }
 
-    private static Order PlacedOrder()
+    private static Order CartOrder()
     {
         var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
         order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        return order;
+    }
+
+    private static Order PlacedOrder()
+    {
+        var order = CartOrder();
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        return order;
+    }
+
+    // Completed and paid: what Pickup hands over.
+    private static Order ReadyOrder()
+    {
+        var order = PlacedOrderAt(OrderStatus.Completed);
+        Pay(order, DateTimeOffset.UtcNow);
+        return order;
+    }
+
+    private static Order CanceledPaidOrder()
+    {
+        var order = PlacedOrder();
+        Pay(order, DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.UtcNow);
         return order;
     }
 }

@@ -117,6 +117,28 @@ public class CashierOutboxMapperTests
             .ShouldBe((id, 1, 8.50m, "Card declined.", declinedAt, declinedAt.Offset));
     }
 
+    [Fact]
+    public void CancelChargeAndRefundEvents_RoundTripThroughJson()
+    {
+        var id = Guid.NewGuid();
+        var at = DateTimeOffset.Parse("2026-12-03T10:06:00+01:00");
+
+        var abandoned = RoundTrip(new OrderAbandoned(id, at)).ShouldBeOfType<OrderAbandoned>();
+        var canceled = RoundTrip(new OrderCanceled(id, at)).ShouldBeOfType<OrderCanceled>();
+        var requested = RoundTrip(new OrderChargeRequested(id, 2, 8.50m, "tok_approve", at)).ShouldBeOfType<OrderChargeRequested>();
+        var refunded = RoundTrip(new OrderRefunded(id, 2, 8.50m, "refund-2", at)).ShouldBeOfType<OrderRefunded>();
+        var failed = RoundTrip(new OrderRefundFailed(id, 1, 8.50m, "Refund failed.", at)).ShouldBeOfType<OrderRefundFailed>();
+
+        (abandoned.Id, abandoned.AbandonedAt, abandoned.AbandonedAt.Offset).ShouldBe((id, at, at.Offset));
+        (canceled.Id, canceled.CanceledAt, canceled.CanceledAt.Offset).ShouldBe((id, at, at.Offset));
+        (requested.Id, requested.Attempt, requested.Amount, requested.PaymentToken, requested.RequestedAt, requested.RequestedAt.Offset)
+            .ShouldBe((id, 2, 8.50m, "tok_approve", at, at.Offset));
+        (refunded.Id, refunded.Attempt, refunded.Amount, refunded.Reference, refunded.RefundedAt, refunded.RefundedAt.Offset)
+            .ShouldBe((id, 2, 8.50m, "refund-2", at, at.Offset));
+        (failed.Id, failed.Attempt, failed.Amount, failed.Reason, failed.FailedAt, failed.FailedAt.Offset)
+            .ShouldBe((id, 1, 8.50m, "Refund failed.", at, at.Offset));
+    }
+
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).
     private static Event RoundTrip(Event @event)
     {
