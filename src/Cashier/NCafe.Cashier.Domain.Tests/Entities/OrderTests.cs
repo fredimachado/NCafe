@@ -1,6 +1,7 @@
 ﻿using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
 using NCafe.Cashier.Domain.Exceptions;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ValueObjects;
 
 namespace NCafe.Cashier.Domain.Tests.Entities;
@@ -269,6 +270,159 @@ public class OrderTests
         var order = PlacedOrder();
 
         Should.Throw<ArgumentException>(() => order.Complete(default));
+    }
+
+    [Theory]
+    [InlineData(nameof(OrderStatus.Placed))]
+    [InlineData(nameof(OrderStatus.Preparing))]
+    [InlineData(nameof(OrderStatus.Completed))]
+    public void ChargeFor_OnPlacedPreparingOrCompletedOrder_AsksForTheTotalAsAttemptOne(string status)
+    {
+        var order = PlacedOrderAt(Enum.Parse<OrderStatus>(status));
+
+        var charge = order.ChargeFor();
+
+        charge.ShouldBe(new PaymentCharge(order.Id, 1, order.Total));
+        charge.IdempotencyKey.ShouldBe($"{order.Id:N}-1");
+    }
+
+    [Fact]
+    public void ChargeFor_OnNewOrder_ThrowsCannotPay()
+    {
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotPayOrderException>(() => order.ChargeFor()).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(nameof(OrderStatus.Placed))]
+    [InlineData(nameof(OrderStatus.Preparing))]
+    [InlineData(nameof(OrderStatus.Completed))]
+    public void RecordPayment_Approved_RaisesOrderPaidAndKeepsPreparationStatus(string status)
+    {
+        var initialStatus = Enum.Parse<OrderStatus>(status);
+        var order = PlacedOrderAt(initialStatus);
+        var paidAt = DateTimeOffset.UtcNow;
+
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), paidAt);
+
+        var paid = order.GetPendingEvents().Last().ShouldBeOfType<OrderPaid>();
+        (paid.Id, paid.Attempt, paid.Amount, paid.Reference, paid.PaidAt)
+            .ShouldBe((order.Id, 1, order.Total, "payment-1", paidAt));
+        order.Payment.ShouldBe(PaymentStatus.Paid);
+        order.Status.ShouldBe(initialStatus);
+    }
+
+    [Fact]
+    public void RecordPayment_Declined_RaisesDeclineAndTheNextChargeIsAttemptTwo()
+    {
+        var order = PlacedOrder();
+        var first = order.ChargeFor();
+        var declinedAt = DateTimeOffset.UtcNow;
+
+        order.RecordPayment(first, new PaymentResult.Declined("Card declined."), declinedAt);
+
+        var declined = order.GetPendingEvents().Last().ShouldBeOfType<OrderPaymentDeclined>();
+        (declined.Id, declined.Attempt, declined.Amount, declined.Reason, declined.DeclinedAt)
+            .ShouldBe((order.Id, 1, order.Total, "Card declined.", declinedAt));
+        order.Payment.ShouldBe(PaymentStatus.Declined);
+        var next = order.ChargeFor();
+        next.Attempt.ShouldBe(2);
+        next.IdempotencyKey.ShouldNotBe(first.IdempotencyKey);
+    }
+
+    [Fact]
+    public void ChargeFor_WithoutARecordedOutcome_ReturnsTheSameCharge()
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        var first = order.ChargeFor();
+        var retry = order.ChargeFor();
+
+        retry.ShouldBe(first);
+        retry.IdempotencyKey.ShouldBe(first.IdempotencyKey);
+        order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    [Fact]
+    public void ChargeFor_AfterPaid_ReturnsNullAndRaisesNothing()
+    {
+        var order = PlacedOrder();
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        order.ChargeFor().ShouldBeNull();
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.GetPendingEvents().OfType<OrderPaid>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void RecordPayment_ForAnAttemptAlreadyRecorded_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+        var charge = order.ChargeFor();
+        var result = new PaymentResult.Declined("Card declined.");
+        var now = DateTimeOffset.UtcNow;
+        order.RecordPayment(charge, result, now);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<ArgumentException>(() => order.RecordPayment(charge, result, now));
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BaristaProgress_AfterPaymentOrDecline_AdvancesAndKeepsPayment(bool approved)
+    {
+        var order = PlacedOrder();
+        var now = DateTimeOffset.UtcNow;
+        PaymentResult result = approved ? new PaymentResult.Approved("payment-1") : new PaymentResult.Declined("Card declined.");
+        var payment = approved ? PaymentStatus.Paid : PaymentStatus.Declined;
+
+        order.RecordPayment(order.ChargeFor(), result, now);
+        order.Status.ShouldBe(OrderStatus.Placed);
+
+        order.StartPreparation(now.AddMinutes(1));
+        order.Status.ShouldBe(OrderStatus.Preparing);
+        order.Payment.ShouldBe(payment);
+
+        order.Complete(now.AddMinutes(2));
+        order.Status.ShouldBe(OrderStatus.Completed);
+        order.Payment.ShouldBe(payment);
+    }
+
+    [Fact]
+    public void RecordPayment_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<ArgumentException>(() =>
+            order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("payment-1"), default));
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    private static Order PlacedOrderAt(OrderStatus status)
+    {
+        var order = PlacedOrder();
+        if (status == OrderStatus.Preparing)
+        {
+            order.StartPreparation(DateTimeOffset.UtcNow);
+        }
+        else if (status == OrderStatus.Completed)
+        {
+            order.Complete(DateTimeOffset.UtcNow);
+        }
+
+        return order;
     }
 
     private static Order PlacedOrder()
