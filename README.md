@@ -885,8 +885,6 @@ Web UI (`web-ui`, a Vite dev server).
 It prints a link to the dashboard. Barista runs as two replicas, each with its own dashboard row and
 `service.instance.id`. For `aspire wait`, use the replica's name from the dashboard.
 
-![Aspire dashboard](images/aspire-dashboard.png?raw=true)
-
 ## Run with docker
 
 In order to run the solution, you need the following:
@@ -978,8 +976,6 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
    Placed with a **Remake** badge (**Remake 2** for a second remake) and keeps its payment badge. Open Barista tabs show
    the ticket again with a **Remake** mark and the toast `Remake · {name}`. Start and complete it, then hand it over
    on the Pickup page. To try a refund on the remade order, cancel it before that hand-over.
-
-![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
 Or, you can use Swagger for example:
 
