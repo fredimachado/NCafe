@@ -100,7 +100,10 @@ internal class RabbitMqConsumerService(
             }
             finally
             {
-                if (Interlocked.Decrement(ref _inFlight) == 0 && _stopping.IsCancellationRequested)
+                Interlocked.Decrement(ref _inFlight);
+                // The count is read again after the stop flag: the value this decrement returned can be stale by then, when
+                // a delivery on another channel was admitted before the stop began and is still running.
+                if (_stopping.IsCancellationRequested && Volatile.Read(ref _inFlight) == 0)
                 {
                     _drained.TrySetResult();
                 }
@@ -241,10 +244,11 @@ internal class RabbitMqConsumerService(
             foreach (var (key, entry) in _consumers)
             {
                 // Closed, or found already closed: only now does the entry leave _consumers.
-                if (await StopStep(key, entry, consumerTags.GetValueOrDefault(key), ct => entry.Channel.CloseAsync(ct), cancellationToken)
+                var consumerTag = consumerTags.GetValueOrDefault(key);
+                if (await StopStep(key, entry, consumerTag, ct => entry.Channel.CloseAsync(ct), cancellationToken)
                     && _consumers.TryRemove(key, out _))
                 {
-                    entry.Channel.Dispose();
+                    DisposeChannel(entry.Channel, consumerTag);
                 }
             }
         }
@@ -256,7 +260,7 @@ internal class RabbitMqConsumerService(
             {
                 if (_consumers.TryRemove(key, out _))
                 {
-                    _ = AbortThenDispose(entry.Channel);
+                    _ = AbortThenDispose(entry.Channel, consumerTags.GetValueOrDefault(key));
                 }
             }
         }
@@ -285,7 +289,7 @@ internal class RabbitMqConsumerService(
             _logger.LogWarning(ex, "Stopping consumer {ConsumerTag} failed; aborting its channel.", consumerTag);
             if (_consumers.TryRemove(key, out _))
             {
-                _ = AbortThenDispose(entry.Channel);
+                _ = AbortThenDispose(entry.Channel, consumerTag);
             }
 
             return false;
@@ -311,7 +315,7 @@ internal class RabbitMqConsumerService(
 
     // Runs synchronously up to the abort's first incomplete await, so the abort is issued before StopAsync returns, which
     // never waits for it: the client's abort waits for a running handler. The channel is disposed only once it completed.
-    private async Task AbortThenDispose(IChannel channel)
+    private async Task AbortThenDispose(IChannel channel, string consumerTag)
     {
         try
         {
@@ -323,7 +327,21 @@ internal class RabbitMqConsumerService(
             _logger.LogDebug(ex, "Aborting a channel at stop failed.");
         }
 
-        channel.Dispose();
+        DisposeChannel(channel, consumerTag);
+    }
+
+    // The client's Dispose rethrows a server-initiated close that failed. Such a failure must not end the stop before the
+    // other channels, nor fault an abandoned abort task unobserved.
+    private void DisposeChannel(IChannel channel, string consumerTag)
+    {
+        try
+        {
+            channel.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Disposing the channel of consumer {ConsumerTag} failed.", consumerTag);
+        }
     }
 
     public void Dispose()
@@ -334,7 +352,7 @@ internal class RabbitMqConsumerService(
         {
             if (_consumers.TryRemove(key, out var entry))
             {
-                entry.Channel.Dispose();
+                DisposeChannel(entry.Channel, entry.ConsumerTag);
             }
         }
     }
