@@ -34,6 +34,10 @@ https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 
 </details>
 
+These animations and the CQRS diagram further down are generated. To change one, edit `tools/diagrams/animations.mjs` or
+`tools/diagrams/cqrs.mjs` and run it with Node from the repository root, for example
+`node tools/diagrams/animations.mjs`; it rewrites the SVGs in `images/`.
+
 ### Tech stack:
 
 - **.NET 11**
