@@ -7,4 +7,6 @@ public interface IOrderHubClient
 {
     Task ReceiveOrder(Order order);
     Task OrderCanceled(CanceledOrder order);
+    Task OrderStarted(Order order);
+    Task OrderCompleted(CompletedOrder order);
 }
