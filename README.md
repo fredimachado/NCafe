@@ -165,6 +165,10 @@ and tries again, up to three times, before the consumer's own retries take over.
 step it already reached or passed changes nothing and the message is acknowledged. A message for an unknown order, or
 for an order that was never placed, is dead-lettered on its first attempt.
 
+Cashier projects its own `order-{id}` streams into an order view with each placed order's current status. `GET /orders`
+(`GET /cashier/orders` through the gateway) returns the latest 20, newest placed first. If your existing demo data predates
+`OrderPlaced.Total`, [reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the view.
+
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
 before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
 returns only after RabbitMQ confirms it, and throws when the message is unroutable (no bound queue), nacked, or not
@@ -498,9 +502,10 @@ cannot both write. The repository loads the aggregate at that version, or answer
 `/problems/version-conflict` and "… was changed by someone else"; the screen then reloads (or, in Cashier, starts the
 order again) and never re-sends the write by itself. Domain conflicts, such as placing an empty order, are also `409`
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
-version are Admin's `GET /products` and Barista's `GET /orders`, and Barista's live `ReceiveOrder` message carries it
-too. Cashier has no order read: it gets the order's version from the `POST /orders`, `/orders/add-item` and
-`/orders/remove-item` responses; add-item also returns the line's name and unit price as the order stores them.
+version are Admin's `GET /products` and Barista's and Cashier's `GET /orders`. Barista's live `ReceiveOrder` message
+carries it too. The cart gets the order's version from the `POST /orders`, `/orders/add-item` and `/orders/remove-item`
+responses. Add-item also returns the line's name and unit price as the order stores them. Once the order is placed,
+Cashier's `GET /orders` includes its version.
 `GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
 `POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
 A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
@@ -517,10 +522,10 @@ service, described below.
 
 ### Projections
 
-Admin and Barista each run a projection service (a .NET `BackgroundService`) for their read model. It subscribes to the
-EventStore category stream of that model, which is the service's own stream (ex.: `$ce-baristaOrder`), and updates the read
-model in Redis for each new event. Cashier's product list is not a projection: it is a catalog kept from Admin's product
-messages (see "Web API" above), with no checkpoint, so it cannot rebuild itself.
+Admin, Barista and Cashier each run a projection service (a .NET `BackgroundService`) for their read model. It subscribes
+to the service's own EventStore category stream, such as `$ce-baristaOrder`, and applies mapped events to the read model
+in Redis. Cashier's order view starts at `OrderPlaced` and skips cart events. Cashier keeps its product catalog from
+Admin's product messages (see "Web API" above), with no checkpoint, so it cannot rebuild itself.
 
 **Checkpoints.** A projection stores the position of the last event it applied, its checkpoint, next to its read models. A
 commit is one Redis script that writes the changed read model and the new checkpoint together, and only if the stored
@@ -547,6 +552,7 @@ digits and `-`) names each service's part of Redis, so services can share one Re
 |---|---|
 | `admin:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
 | `cashier:product` | one field per product id, holding the product as JSON with Admin's revision; deleted products stay as tombstones at the delete's revision; written by the product consumer, no checkpoint |
+| `cashier:order` | one field per placed order id, holding the order view as JSON, plus `$checkpoint` |
 | `barista:baristaOrder` | one field per order id, holding the order as JSON, plus `$checkpoint` |
 
 **When Redis goes back in time.** Redis writes an append-only file every second (`appendonly yes`, `appendfsync everysec`),
@@ -584,9 +590,12 @@ Glossary:
 - **Key prefix**: the per-service namespace of the read side in Redis (`ReadModels:KeyPrefix`).
 - **Commit**: one Redis script that writes a read model and its checkpoint together, only if the stored checkpoint equals
   the known checkpoint.
-- **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products and Barista orders
-  show it, Cashier's write responses return it, and commands send it back. Admin's product messages carry it, and
-  Cashier's catalog keeps the highest per product.
+- **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products, Barista orders,
+  and Cashier's order view show it. Cashier's write responses return it, and commands send it back. Admin's product
+  messages carry it, and Cashier's catalog keeps the highest per product.
+- **Order view**: Cashier's read model of a placed order (`cashier:order`). It starts when the cart becomes a placed
+  order and uses the total carried by `OrderPlaced`.
+- **Order status**: Placed, Preparing or Completed. Redis and the API write the status by name.
 - **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made (an
   integration message). `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 

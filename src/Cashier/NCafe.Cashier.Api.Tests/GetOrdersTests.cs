@@ -1,0 +1,51 @@
+using FakeItEasy;
+using NCafe.Cashier.Domain.ReadModels;
+using Shouldly;
+using System.Net;
+using System.Text.Json;
+
+namespace NCafe.Cashier.Api.Tests;
+
+public class GetOrdersTests(CashierWebApplicationFactory<Program> factory) : IClassFixture<CashierWebApplicationFactory<Program>>
+{
+    [Fact]
+    public async Task GetOrders_ReturnsEachOrderWithItsStatusByNameAndItsVersion()
+    {
+        const string placedAt = "2026-12-03T10:00:00.1234567+00:00";
+        var id = Guid.NewGuid();
+        var latte = Guid.NewGuid();
+        A.CallTo(() => factory.FakeOrderRepository.GetAll()).Returns(
+        [
+            new Order
+            {
+                Id = id,
+                Version = 4,
+                CustomerName = "Ana",
+                Items = [new OrderLine { ProductId = latte, Name = "Latte", Quantity = 2, UnitPrice = 4.5m }],
+                Total = 9m,
+                Status = OrderStatus.Preparing,
+                PlacedAt = DateTimeOffset.Parse(placedAt),
+            },
+        ]);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/orders");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var orders = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var order = orders.RootElement.EnumerateArray().ShouldHaveSingleItem();
+        order.GetProperty("id").GetGuid().ShouldBe(id);
+        order.GetProperty("version").GetInt64().ShouldBe(4);
+        order.GetProperty("customerName").GetString().ShouldBe("Ana");
+        var line = order.GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
+        line.GetProperty("productId").GetGuid().ShouldBe(latte);
+        line.GetProperty("name").GetString().ShouldBe("Latte");
+        line.GetProperty("quantity").GetInt32().ShouldBe(2);
+        line.GetProperty("unitPrice").GetDecimal().ShouldBe(4.5m);
+        order.GetProperty("total").GetDecimal().ShouldBe(9m);
+        var status = order.GetProperty("status");
+        status.ValueKind.ShouldBe(JsonValueKind.String);
+        status.GetString().ShouldBe("Preparing");
+        order.GetProperty("placedAt").GetString().ShouldBe(placedAt);
+    }
+}

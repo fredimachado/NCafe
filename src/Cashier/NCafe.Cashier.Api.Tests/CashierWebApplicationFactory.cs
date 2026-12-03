@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NCafe.Cashier.Domain.ReadModels;
+using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
 using NCafe.Core.Repositories;
 using NCafe.Infrastructure.EventStore;
@@ -25,6 +26,8 @@ public class CashierWebApplicationFactory<TProgram>
     public IRepository FakeRepository => _repository;
     public IReadModelRepository<Product> FakeProductRepository => _productRepository;
     public IReadModelWriter<Product> FakeProductWriter { get; } = A.Fake<IReadModelWriter<Product>>();
+    public IReadModelRepository<Order> FakeOrderRepository { get; } = A.Fake<IReadModelRepository<Order>>();
+    public IProjectionService<Order> FakeOrderProjection { get; } = A.Fake<IProjectionService<Order>>();
 
     // Any call to any member throws, so a broker call anywhere in a request fails that request.
     public IConnection UnreachableBroker { get; } = A.Fake<IConnection>(options => options.Strict());
@@ -35,12 +38,13 @@ public class CashierWebApplicationFactory<TProgram>
         _productRepository = A.Fake<IReadModelRepository<Product>>();
     }
 
-    // Runs inside WebApplication.CreateBuilder, before Program.cs reads this flag. It belongs to this host only;
+    // Runs inside WebApplication.CreateBuilder, before Program.cs reads these flags. They belong to this host only;
     // an environment variable would stay set for every later host in the test process.
     protected override void ConfigureWebApplicationBuilder(IHostApplicationBuilder builder) =>
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["EventStore:EnableOutboxRelay"] = "false",
+            ["EventStore:EnableProjections"] = "false",
         });
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -60,10 +64,13 @@ public class CashierWebApplicationFactory<TProgram>
                 d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(RabbitMqConsumerService)));
 
             services.RemoveAll<IReadModelWriter<Product>>();
+            services.RemoveAll<IProjectionService<Order>>();
 
             services.AddSingleton(_repository);
             services.AddSingleton(_productRepository);
             services.AddSingleton(FakeProductWriter);
+            services.AddSingleton(FakeOrderProjection);
+            services.AddSingleton(FakeOrderRepository);
             // Registered as an instance, so the container never calls Dispose on the strict fake.
             services.AddSingleton(UnreachableBroker);
         });
