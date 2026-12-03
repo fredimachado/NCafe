@@ -54,10 +54,11 @@ I wrote some documentation below for those who are starting on this journey. I h
   - [Web UI](#web-ui)
   - [Gateway](#gateway)
   - [Infrastructure](#infrastructure)
-- [NCafe's CQRS + Event Sourcing implementation](#ncafes-cqrs-event-sourcing-implementation)
+- [NCafe's CQRS + Event Sourcing implementation](#ncafes-cqrs--event-sourcing-implementation)
   - [Command](#command)
   - [Query](#query)
   - [Projections](#projections)
+- [Running the checks](#running-the-checks)
 - [Run with .NET Aspire](#run-with-net-aspire)
 - [Run with docker](#run-with-docker)
   - [Starting the infrastructure containers](#starting-the-infrastructure-containers)
@@ -318,8 +319,8 @@ is a write-off). `RemakeOrder` loads the latest revision and retries a conflicti
 ticket under a remake number above the one it holds. A canceled ticket, or a number it already holds or passed, stores
 nothing and returns `Reopened` with the current ticket while the order is open, or `Ignored` once it is closed, so a
 remake and a cancel handled in either order, any number of times, end with the ticket canceled.
-`GET /orders` excludes canceled tickets and lists a reopened ticket again, sorted by its original placement time, so a
-remake comes ahead of orders placed after it. Start or Complete on a canceled order returns 409 with detail
+`GET /orders` excludes canceled tickets and lists reopened tickets again. The board sorts by the time Barista first
+recorded each ticket. A remake keeps that time. Start or Complete on a canceled order returns 409 with detail
 `Order '{id}' was canceled.`
 
 Both API instances serve `GET /orders` from the Redis hash `barista:baristaOrder`. The `barista-worker` projects it
@@ -491,8 +492,9 @@ Each relay group has its own parked stream:
 
 Inspect a parked event there first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent
 Subscriptions in the KurrentDB UI, then the stream and group (`$ce-order` / `cashier-outbox-relay`, `$ce-product` /
-`admin-outbox-relay` or `$ce-baristaOrder` / `barista-outbox-relay`), then "Replay parked messages", or run the line
-for that group:
+`admin-outbox-relay` or `$ce-baristaOrder` / `barista-outbox-relay`), then "Replay parked messages". You can also run
+the command for that group below. The URLs use Compose's KurrentDB port 2113. Under Aspire, use the `eventstore`
+endpoint from the dashboard in place of `http://localhost:2113`.
 
 ```sh
 curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-order/cashier-outbox-relay/replayParked
@@ -667,7 +669,9 @@ The Docker image builds the SPA and serves it with nginx. Its entrypoint writes 
 from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Docker Compose reads the gateway URLs
 on `http://localhost:5050` from `.env-local`.
 
-For standalone development, run the three APIs and the three workers with their default profiles and start the gateway with
+For standalone development, start with
+[Starting the infrastructure containers](#starting-the-infrastructure-containers).
+Then run the three APIs and the three workers with their default profiles. Start the gateway with
 `dotnet run --project src/Gateway/NCafe.Gateway` from the repo root. The default `public/config.json` uses the
 gateway on `http://localhost:5050`. With Node.js 24, run the following commands from `src/UI/NCafe.Web` and open
 `http://localhost:5173`.
@@ -692,6 +696,10 @@ The gateway reuses pooled upstream connections by default. `Upstream:PooledConne
 pooled connection stays reusable; unset keeps .NET's default. Aspire sets it to `00:00:00` because its proxy
 balances Barista's two replicas per TCP connection, so each forwarded request and hub connection opens a new
 connection and spreads across both replicas.
+
+Under Aspire, if every Barista replica is stopped, the Aspire proxy holds the connection open. A request such as
+`GET /barista/orders` waits about 100 seconds, YARP's default activity timeout, before the gateway returns 504.
+Start a Barista replica and retry.
 
 The gateway owns CORS. Set `Cors:AllowedOrigins` to the exact origins that serve the SPA.
 
@@ -871,6 +879,30 @@ Glossary:
   revision: an integration message, or a payment gateway's answer recorded after `PayForOrder` checked the screen's
   version. `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 
+## Running the checks
+
+The [PR workflow](.github/workflows/pr.yml) runs the .NET checks from the repository root. Start Docker first so
+Testcontainers can launch the backend test dependencies. Run these commands from the root in a shell such as Git Bash.
+
+```sh
+dotnet restore
+dotnet build -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
+dotnet test -c Release --no-build \
+  --logger console --logger trx --logger html \
+  --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true" \
+  --results-directory ./TestResults --blame \
+  -- RunConfiguration.CollectSourceInformation=true
+```
+
+Run the web checks from `src/UI/NCafe.Web`.
+
+```sh
+npm ci
+npm run lint
+npm test
+npm run build
+```
+
 ## Run with .NET Aspire
 
 .NET Aspire is an opinionated, cloud ready stack for building observable, production ready, distributed applications.
@@ -980,7 +1012,7 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 Or, you can use Swagger for example:
 
 1. Create a product via the POST `/products` endpoint in **Admin**
-2. Get a product Id using the GET `/products` endpoint in **Admin**; each product also shows its `version`
+2. Get the product ID from GET `/products` in **Cashier** once the product appears in Cashier's catalog.
 3. Create an order via the POST `/orders` endpoint in **Cashier**, it will return the order's `id` and `version`
 4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**, sending the `version` the last Cashier
    response returned; each response returns the next one
@@ -1003,14 +1035,17 @@ Or, you can use Swagger for example:
 
 ### EventStore
 
-You can check all the events in KurrentDB by going to the `Stream Browser`
-in [http://localhost:2113/](http://localhost:2113/).
+Open KurrentDB's Stream Browser to inspect events. With Compose, use [port 2113](http://localhost:2113/).
+With Aspire, open the `eventstore` endpoint from the dashboard.
 
 ![EventStore Screenshot](images/eventstore.png?raw=true)
 
 ### RabbitMQ
 
-You can check the message queue in [http://localhost:15672/](http://localhost:15672/).
+Open the RabbitMQ management UI to inspect queues. With Compose, use [port 15672](http://localhost:15672/).
+The login is set by `RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS` in
+[infrastructure-compose.yaml](infrastructure-compose.yaml).
+With Aspire, open the RabbitMQ management endpoint from the dashboard.
 
 ### Stopping everything
 
