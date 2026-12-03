@@ -142,11 +142,26 @@ test('ignores an announcement of an order the page already knows', () => {
 })
 
 test('hides an order after a version conflict until a fetch sent after it is stored', () => {
-  const conflicted = recordConflict(store(undefined, [ana], 0, 1), ana.id)
+  const conflicted = recordConflict(store(undefined, [ana], 0, 1), ana)
   const clock = conflicted.ledger.clock
 
   expect(openOrders(store(conflicted, [ana], clock - 1, 2))).toEqual([])
   expect(openOrders(store(conflicted, [anaStarted], clock, 2))).toEqual([anaStarted])
+})
+
+test("a stale write's conflict never hides a newer copy the page already holds", () => {
+  // Another tab completed Ana; this page still showed v0 and its Start was refused just after the remake arrived.
+  const remade = { ...ana, version: 3, remake: 1 }
+  const listed = store(undefined, [ana], 0, 1)
+  const conflicted = recordConflict(announceOrder(listed, remade), ana)
+  const clock = conflicted.ledger.clock
+
+  expect(openOrders(conflicted)).toEqual([remade])
+  expect(openOrders(store(conflicted, [ana], clock - 1, 2))).toEqual([remade])
+  expect(latestUnresolvedConflict(conflicted)).toBe(clock)
+
+  const withoutRemake = recordConflict(listed, ana)
+  expect(openOrders(store(withoutRemake, [ana], withoutRemake.ledger.clock - 1, 2))).toEqual([])
 })
 
 test('keeps a ledger change made after the fetch was sent', () => {
@@ -287,7 +302,7 @@ test('shows exactly the fetched list, less what this page completed, once a fetc
   data = announceOrder(data, benOrder)
   data = recordStart(data, anaStarted)
   data = recordCompletion(data, cleoOrder)
-  data = recordConflict(data, deeOrder.id)
+  data = recordConflict(data, deeOrder)
   const anaNewer = { ...anaStarted, version: 2 }
   const cleoFetched = { ...cleoOrder, version: 1 }
   const deeFetched = { ...deeOrder, version: 3 }
@@ -304,7 +319,7 @@ test('keeps the later-sent list when an older GET is stored last', () => {
   expect(stored.listed).toEqual({ [cleoOrder.id]: cleoOrder, [benOrder.id]: benOrder })
   expect(openOrders(stored)).toEqual([cleoOrder])
 
-  const conflicted = recordConflict(store(undefined, [deeOrder], 0, 1), deeOrder.id)
+  const conflicted = recordConflict(store(undefined, [deeOrder], 0, 1), deeOrder)
   const clock = conflicted.ledger.clock
   const afterBoth = store(store(conflicted, [deeOrder], clock, 3), [deeOrder], clock - 1, 2)
   expect(openOrders(afterBoth)).toEqual([deeOrder])
@@ -333,14 +348,14 @@ test('a failed completion keeps an announced ticket that a reload sent meanwhile
 test('reports the newest unresolved conflict until a GET sent after it is stored', () => {
   expect(latestUnresolvedConflict(noOrders)).toBeUndefined()
   expect(latestUnresolvedConflict(undefined)).toBeUndefined()
-  const conflicted = recordConflict(store(undefined, [ana, benOrder], 0, 1), ana.id)
+  const conflicted = recordConflict(store(undefined, [ana, benOrder], 0, 1), ana)
   const clock = conflicted.ledger.clock
 
   expect(latestUnresolvedConflict(conflicted)).toBe(clock)
   expect(latestUnresolvedConflict(store(conflicted, [], clock - 1, 2))).toBe(clock)
   expect(latestUnresolvedConflict(store(conflicted, [], clock, 2))).toBeUndefined()
 
-  const both = recordConflict(conflicted, benOrder.id)
+  const both = recordConflict(conflicted, benOrder)
   expect(latestUnresolvedConflict(both)).toBe(both.ledger.clock)
   expect(latestUnresolvedConflict(store(both, [], clock, 2))).toBe(both.ledger.clock)
 })

@@ -74,7 +74,7 @@ export function BaristaPage() {
   // The reload itself is the effect below, so a GET in flight is not cancelled: it settles first, and the next GET's
   // `since` covers the conflict.
   function reloadAfterConflict(order: BaristaOrder) {
-    record((data) => recordConflict(data, order.id))
+    record((data) => recordConflict(data, order))
     toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
   }
 
