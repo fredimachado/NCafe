@@ -567,7 +567,7 @@ in the same state, and Cashier ignores progress its order already reached or tha
   `OrderRemakeRequestedMessage`. Barista records it under the same event name.
 - **Ticket**: Barista's view of an open order for the board and the hub: id, stream revision, remake, customer, items,
   placement time and optional `preparationStartedAt`. Built by the aggregate (`ToTicket`) and mapped to the hub `Order`.
-- **Reopened ticket**: a Barista ticket a remake made open again: not completed, not canceled, at the remake's version,
+- **Reopened ticket**: a Barista ticket a remake made open again: not started, not completed, at the remake's version,
   announced through `ReceiveOrder`. A redelivery announces its current state while the order stays open.
 - **Stale progress message**: a progress message whose remake number is below the order's current one. Cashier
   acknowledges it and changes nothing.
