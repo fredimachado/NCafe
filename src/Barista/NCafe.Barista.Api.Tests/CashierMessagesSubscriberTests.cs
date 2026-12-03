@@ -6,6 +6,7 @@ using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Domain.Commands;
 using NCafe.Barista.Domain.Messages;
 using NCafe.Shared.Hubs;
+using Shouldly;
 using Order = NCafe.Shared.Hubs.Order;
 using OrderItem = NCafe.Barista.Domain.Messages.OrderItem;
 
@@ -33,7 +34,7 @@ public sealed class CashierMessagesSubscriberTests
         await _subscriber.Handle(NewMessage());
 
         A.CallTo(() => _clients.SendCoreAsync("ReceiveOrder",
-                A<object?[]>.That.Matches(args => ((Order)args[0]!).Version == 7), CancellationToken.None))
+                A<object?[]>.That.Matches(args => ((Order)args[0]!).Version == 7 && ((Order)args[0]!).Remake == 0), CancellationToken.None))
             .MustHaveHappenedOnceExactly();
     }
 
@@ -92,6 +93,44 @@ public sealed class CashierMessagesSubscriberTests
         await _subscriber.Handle(message);
 
         A.CallTo(() => _mediator.Send(command, CancellationToken.None)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task Reopened_AnnouncesTheTicketAtTheRemakeVersionToEveryClient()
+    {
+        var message = new OrderRemakeRequestedMessage(Guid.NewGuid(), 1, DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
+        var placedAt = DateTimeOffset.Parse("2026-12-03T09:00:00+00:00");
+        A.CallTo(() => _mediator.Send(new RemakeOrder(message.Id, 1, message.RequestedAt), CancellationToken.None))
+            .Returns<RemakeOrderResult>(new RemakeOrderResult.Reopened(9, 1, "Ana",
+                [new NCafe.Barista.Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 2, 3.5m)], placedAt));
+        Order? announced = null;
+        A.CallTo(() => _clients.SendCoreAsync("ReceiveOrder", A<object?[]>._, CancellationToken.None))
+            .Invokes((string _, object?[] args, CancellationToken _) => announced = args.ShouldHaveSingleItem().ShouldBeOfType<Order>());
+
+        await _subscriber.Handle(message);
+
+        announced = announced.ShouldNotBeNull();
+        announced.Id.ShouldBe(message.Id);
+        announced.Version.ShouldBe(9);
+        announced.Remake.ShouldBe(1);
+        announced.Customer.ShouldBe("Ana");
+        announced.OrderPlacedAt.ShouldBe(placedAt);
+        announced.OrderItems.ShouldBe([new NCafe.Shared.Hubs.OrderItem("Latte", 2)]);
+        A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task RemakeIgnored_AnnouncesNothing()
+    {
+        var message = new OrderRemakeRequestedMessage(Guid.NewGuid(), 1, DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
+        A.CallTo(() => _mediator.Send(new RemakeOrder(message.Id, 1, message.RequestedAt), CancellationToken.None))
+            .Returns<RemakeOrderResult>(new RemakeOrderResult.Ignored());
+
+        await _subscriber.Handle(message);
+
+        A.CallTo(() => _mediator.Send(new RemakeOrder(message.Id, 1, message.RequestedAt), CancellationToken.None))
+            .MustHaveHappenedOnceExactly();
         A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 

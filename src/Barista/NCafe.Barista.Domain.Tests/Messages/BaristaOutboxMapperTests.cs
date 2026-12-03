@@ -14,8 +14,8 @@ public class BaristaOutboxMapperTests
     [Fact]
     public void CompletedOrder_RoundTripsThroughJson_MapsToOrderPreparedMessage()
     {
-        // Arrange
-        var order = NewOrder();
+        // Arrange: a remade order, so the remake number is not the default 0.
+        var order = RemadeOrder();
         order.CompletePreparation();
         var prepared = order.GetPendingEvents().Last().ShouldBeOfType<OrderPrepared>();
 
@@ -24,14 +24,14 @@ public class BaristaOutboxMapperTests
 
         // Assert
         mapping.ShouldBeOfType<OutboxMapping.Publish>().Message
-            .ShouldBe(new OrderPreparedMessage(order.Id, prepared.OrderPreparedAt));
+            .ShouldBe(new OrderPreparedMessage(order.Id, prepared.OrderPreparedAt, 1));
     }
 
     [Fact]
     public void StartedOrder_RoundTripsThroughJson_MapsToOrderPreparationStartedMessage()
     {
-        // Arrange
-        var order = NewOrder();
+        // Arrange: a remade order, so the remake number is not the default 0.
+        var order = RemadeOrder();
         order.StartPreparation();
         var started = order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>();
 
@@ -40,7 +40,16 @@ public class BaristaOutboxMapperTests
 
         // Assert
         mapping.ShouldBeOfType<OutboxMapping.Publish>().Message
-            .ShouldBe(new OrderPreparationStartedMessage(order.Id, started.PreparationStartedAt));
+            .ShouldBe(new OrderPreparationStartedMessage(order.Id, started.PreparationStartedAt, 1));
+    }
+
+    [Fact]
+    public void RemakeRequest_IsIgnored()
+    {
+        // Barista's OrderRemakeRequested is Cashier's fact received from the bus.
+        var remade = RemadeOrder().GetPendingEvents().Last().ShouldBeOfType<OrderRemakeRequested>();
+
+        _sut.Map(RoundTrip(remade)).ShouldBeOfType<OutboxMapping.Ignore>();
     }
 
     [Fact]
@@ -76,6 +85,14 @@ public class BaristaOutboxMapperTests
 
     private static BaristaOrder NewOrder() =>
         new(Guid.NewGuid(), [new ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m)], "John Doe");
+
+    private static BaristaOrder RemadeOrder()
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+        return order;
+    }
 
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).
     private static Event RoundTrip(Event @event)

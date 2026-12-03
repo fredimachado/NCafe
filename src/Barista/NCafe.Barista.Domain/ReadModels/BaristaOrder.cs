@@ -12,6 +12,7 @@ public sealed class BaristaOrder : AggregateReadModel
     public bool IsCompleted { get; set; }
     public bool IsCanceled { get; set; }
     public DateTimeOffset? CanceledAt { get; set; }
+    public int Remake { get; set; }
 }
 
 public sealed class BaristaOrderItem

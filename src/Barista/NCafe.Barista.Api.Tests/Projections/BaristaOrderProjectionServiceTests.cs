@@ -21,7 +21,7 @@ public class BaristaOrderProjectionServiceTests
                 updates.Add((getId, update)));
         using var service = new BaristaOrderProjectionService(projections);
         var id = Guid.NewGuid();
-        var started = new OrderPreparationStarted(id) { PreparationStartedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00") };
+        var started = new OrderPreparationStarted(id, 0) { PreparationStartedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00") };
         var model = new BaristaOrder { Id = id, CustomerName = "Ana", Items = [] };
 
         var (getId, update) = updates.ShouldHaveSingleItem();
@@ -50,6 +50,34 @@ public class BaristaOrderProjectionServiceTests
         getId(canceled).ShouldBe(id);
         model.IsCanceled.ShouldBeTrue();
         model.CanceledAt.ShouldBe(canceled.CanceledAt);
+    }
+
+    [Fact]
+    public void OrderRemakeRequested_ReopensTheTicket()
+    {
+        var projections = A.Fake<IProjectionService<BaristaOrder>>();
+        var updates = new List<(GetModelId<OrderRemakeRequested> GetId, ModelUpdate<OrderRemakeRequested, BaristaOrder> Update)>();
+        A.CallTo(() => projections.OnUpdate(A<GetModelId<OrderRemakeRequested>>._, A<ModelUpdate<OrderRemakeRequested, BaristaOrder>>._))
+            .Invokes((GetModelId<OrderRemakeRequested> getId, ModelUpdate<OrderRemakeRequested, BaristaOrder> update) =>
+                updates.Add((getId, update)));
+        using var service = new BaristaOrderProjectionService(projections);
+        var id = Guid.NewGuid();
+        var remade = new OrderRemakeRequested(id, 2, DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
+        var model = new BaristaOrder
+        {
+            Id = id, CustomerName = "Ana", Items = [], Remake = 1, IsCompleted = true,
+            PreparationStartedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00"),
+            OrderPreparedAt = DateTimeOffset.Parse("2026-12-03T10:05:00+00:00"),
+        };
+
+        var (getId, update) = updates.ShouldHaveSingleItem();
+        update(remade, model);
+
+        getId(remade).ShouldBe(id);
+        model.IsCompleted.ShouldBeFalse();
+        model.PreparationStartedAt.ShouldBeNull();
+        model.OrderPreparedAt.ShouldBeNull();
+        model.Remake.ShouldBe(2);
     }
 
     [Fact]

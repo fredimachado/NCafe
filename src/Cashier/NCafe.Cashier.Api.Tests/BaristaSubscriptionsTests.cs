@@ -23,7 +23,7 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id)).ReturnsLazily(() => PlacedOrder(id));
         var save = HoldSave(id, out var called);
 
-        var handled = Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow));
+        var handled = Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow, Remake: 0));
         await called.WaitAsync(Timeout);
 
         handled.IsCompleted.ShouldBeFalse();
@@ -42,7 +42,7 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         save.SetException(new InvalidOperationException("KurrentDB is unreachable."));
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(
-            () => Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow)).WaitAsync(Timeout));
+            () => Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow, Remake: 0)).WaitAsync(Timeout));
 
         exception.Message.ShouldBe("KurrentDB is unreachable.");
     }
@@ -54,7 +54,7 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id)).Returns(Task.FromResult<Order>(null!));
 
         var exception = await Should.ThrowAsync<OrderNotFoundException>(
-            () => Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow)).WaitAsync(Timeout));
+            () => Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow, Remake: 0)).WaitAsync(Timeout));
 
         exception.OrderId.ShouldBe(id);
     }
@@ -65,11 +65,11 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         var id = Guid.NewGuid();
         var preparedAt = DateTimeOffset.UtcNow;
         A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id))
-            .ReturnsNextFromSequence(PlacedOrder(id), PlacedOrder(id, o => o.Complete(preparedAt)));
+            .ReturnsNextFromSequence(PlacedOrder(id), PlacedOrder(id, o => o.Complete(preparedAt, remake: 0)));
         A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).Returns(4L);
 
-        await Deliver(new OrderPreparedMessage(id, preparedAt)).WaitAsync(Timeout);
-        await Deliver(new OrderPreparedMessage(id, preparedAt)).WaitAsync(Timeout);
+        await Deliver(new OrderPreparedMessage(id, preparedAt, Remake: 0)).WaitAsync(Timeout);
+        await Deliver(new OrderPreparedMessage(id, preparedAt, Remake: 0)).WaitAsync(Timeout);
 
         A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustHaveHappenedOnceExactly();
     }
@@ -81,7 +81,7 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id)).ReturnsLazily(() => PlacedOrder(id));
         var save = HoldSave(id, out var called);
 
-        var handled = Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow));
+        var handled = Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow, Remake: 0));
         await called.WaitAsync(Timeout);
 
         handled.IsCompleted.ShouldBeFalse();
@@ -96,9 +96,35 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     {
         var id = Guid.NewGuid();
         A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id))
-            .ReturnsLazily(() => PlacedOrder(id, o => o.Complete(DateTimeOffset.UtcNow)));
+            .ReturnsLazily(() => PlacedOrder(id, o => o.Complete(DateTimeOffset.UtcNow, remake: 0)));
 
-        await Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow)).WaitAsync(Timeout);
+        await Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow, Remake: 0)).WaitAsync(Timeout);
+
+        A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task OrderPrepared_FromAnEarlierPreparation_IsAcknowledgedWithoutSaving()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id))
+            .ReturnsLazily(() => PlacedOrder(id, o => o.Complete(now, remake: 0), o => o.RequestRemake(now)));
+
+        await Deliver(new OrderPreparedMessage(id, now, Remake: 0)).WaitAsync(Timeout);
+
+        A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task OrderPrepared_ForAnUnrequestedRemake_Throws()
+    {
+        var id = Guid.NewGuid();
+        A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id)).ReturnsLazily(() => PlacedOrder(id));
+
+        // An ArgumentException is permanent, so the consumer dead-letters the message (MessageFailureClassifier).
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(
+            () => Deliver(new OrderPreparedMessage(id, DateTimeOffset.UtcNow, Remake: 1)).WaitAsync(Timeout));
 
         A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
     }

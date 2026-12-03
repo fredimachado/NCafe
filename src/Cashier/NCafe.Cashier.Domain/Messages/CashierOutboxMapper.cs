@@ -16,6 +16,8 @@ public sealed class CashierOutboxMapper : IOutboxMessageMapper
             placed.Items.Select(i => new OrderItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray(),
             placed.Customer.Name)),
         OrderCanceled canceled => new OutboxMapping.Publish(new OrderCanceledMessage(canceled.Id, canceled.CanceledAt)),
+        OrderRemakeRequested remake => new OutboxMapping.Publish(
+            new OrderRemakeRequestedMessage(remake.Id, remake.Remake, remake.RequestedAt)),
         _ => new OutboxMapping.Ignore(),
     };
 }

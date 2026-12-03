@@ -60,6 +60,29 @@ public class CashierOutboxMapperTests
     }
 
     [Fact]
+    public void RemakeRequest_RoundTripsThroughJson_MapsToOrderRemakeRequestedMessage()
+    {
+        // Arrange
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
+        var requestedAt = DateTimeOffset.Parse("2026-12-03T10:10:00+02:00");
+        order.RequestRemake(requestedAt);
+        var remade = order.GetPendingEvents().Last().ShouldBeOfType<OrderRemakeRequested>();
+
+        // Act
+        var mapping = _sut.Map(RoundTrip(remade));
+
+        // Assert
+        var message = mapping.ShouldBeOfType<OutboxMapping.Publish>().Message.ShouldBeOfType<OrderRemakeRequestedMessage>();
+        message.Id.ShouldBe(order.Id);
+        message.Remake.ShouldBe(1);
+        message.RequestedAt.ShouldBe(requestedAt);
+        message.RequestedAt.Offset.ShouldBe(requestedAt.Offset);
+    }
+
+    [Fact]
     public void LegacyOrderPlacedJson_IsSkipped()
     {
         // Arrange: an OrderPlaced stored before the event carried its items.
