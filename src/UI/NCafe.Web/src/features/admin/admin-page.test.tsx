@@ -357,6 +357,37 @@ test('edits a product and waits for the projection to show the new version', asy
   expect(projectedReads).toBe(2)
 })
 
+test('after an edit whose poll gives up, returning to the tab loads the new revision', async () => {
+  const flatWhite = { ...latte, name: 'Flat white', version: 4 }
+  let caughtUp = false
+  stubProducts(() => (caughtUp ? [flatWhite] : [latte]))
+  const user = userEvent.setup()
+  renderApp()
+  await user.click(await screen.findByRole('button', { name: 'Edit Latte' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit product' })
+  const name = within(dialog).getByRole('textbox', { name: 'Name' })
+  await user.clear(name)
+  await user.type(name, 'Flat white')
+
+  // The projection lags behind every read of the poll.
+  const save = within(dialog).getByRole('button', { name: 'Save changes' })
+  vi.useFakeTimers()
+  await act(async () => {
+    save.click()
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(screen.getByText('Flat white saved')).toBeInTheDocument()
+  await act(async () => vi.advanceTimersByTimeAsync(5_000))
+  expect(screen.getByRole('cell', { name: 'Latte' })).toBeInTheDocument()
+
+  caughtUp = true
+  await act(async () => {
+    window.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(screen.getByRole('cell', { name: 'Flat white' })).toBeInTheDocument()
+})
+
 test('an edit version conflict closes the dialog, says so and reloads the menu', async () => {
   // Mocha is only in the reads after the PUT, so seeing it proves the menu was reloaded.
   const changed = () => fetch.mock.calls.some(([, init]) => init?.method === 'PUT')

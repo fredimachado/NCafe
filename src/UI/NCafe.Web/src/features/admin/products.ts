@@ -32,7 +32,6 @@ export function useProducts(): UseQueryResult<Product[]> {
       return visibleProducts
     },
     retry: false,
-    refetchOnWindowFocus: false,
   })
 }
 
