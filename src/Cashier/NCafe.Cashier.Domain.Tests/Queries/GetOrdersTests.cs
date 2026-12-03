@@ -33,6 +33,48 @@ public class GetOrdersTests
         result.ShouldNotContain(orders[0]);
     }
 
+    // The screen's Retry refund is on the order's row, so an order that owes a refund stays listed whatever its age.
+    [Theory]
+    [InlineData(nameof(PaymentStatus.RefundFailed))]
+    [InlineData(nameof(PaymentStatus.Paid))]
+    public async Task KeepsAnOrderThatOwesARefund_BehindTwentyNewerOrders(string payment)
+    {
+        var owing = new Order { PlacedAt = FirstPlacedAt, Status = OrderStatus.Canceled, Payment = Enum.Parse<PaymentStatus>(payment) };
+        var newer = NewerOrders(GetOrders.Limit);
+
+        var result = await GetOrdersFrom([owing, .. newer]);
+
+        result.ShouldBe([.. newer.Reverse(), owing]);
+    }
+
+    [Fact]
+    public async Task DropsARefundedOrder_BehindTwentyNewerOrders()
+    {
+        var refunded = new Order { PlacedAt = FirstPlacedAt, Status = OrderStatus.Canceled, Payment = PaymentStatus.Refunded };
+        var newer = NewerOrders(GetOrders.Limit);
+
+        var result = await GetOrdersFrom([refunded, .. newer]);
+
+        result.ShouldBe(newer.Reverse());
+    }
+
+    // An order that owes a refund and is among the newest is listed once.
+    [Fact]
+    public async Task ListsARecentOrderThatOwesARefundOnce()
+    {
+        var owing = new Order { PlacedAt = FirstPlacedAt.AddHours(1), Status = OrderStatus.Canceled, Payment = PaymentStatus.RefundFailed };
+        var older = NewerOrders(GetOrders.Limit);
+
+        var result = await GetOrdersFrom([.. older, owing]);
+
+        result.Length.ShouldBe(GetOrders.Limit);
+        result[0].ShouldBeSameAs(owing);
+        result.Count(order => order == owing).ShouldBe(1);
+    }
+
+    private static Order[] NewerOrders(int count) =>
+        [.. Enumerable.Range(1, count).Select(index => new Order { PlacedAt = FirstPlacedAt.AddMinutes(index) })];
+
     private static Task<Order[]> GetOrdersFrom(Order[] orders)
     {
         var repository = A.Fake<IReadModelRepository<Order>>();
