@@ -264,6 +264,58 @@ test('an add dropped with its ended order does not hold back the same line in th
   expect(api.writes().slice(3)).toEqual([createOrder, addItem('latte', 0, 'order-2')])
 })
 
+test('a refused decrement puts back only its own unit, after an add that settled behind it', async () => {
+  const decrement = deferWrite()
+  let removes = 0
+  const api = stubApi({ 'POST /orders/remove-item': () => (++removes === 1 ? decrement.respond() : undefined) })
+  renderPage()
+  const user = await addLattes(3, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove one Latte' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(await menuButton(/Latte/))
+  expect(within(latteLine()).getByText('3')).toBeInTheDocument()
+  decrement.release(new Response(null, { status: 500 }))
+
+  expect(await screen.findByText('Couldn’t update Latte')).toBeInTheDocument()
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(4))
+  await waitFor(() => expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeEnabled())
+  expect(within(latteLine()).getByText('4')).toBeInTheDocument()
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(2))
+  expect(api.ofPath('/orders/remove-item')[1]).toEqual(
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 4, version: 4 } },
+  )
+})
+
+test('a removal confirmed behind a decrement that is refused sends the shown units and leaves what the server has', async () => {
+  const decrement = deferWrite()
+  let removes = 0
+  const api = stubApi({ 'POST /orders/remove-item': () => (++removes === 1 ? decrement.respond() : undefined) })
+  renderPage()
+  const user = await addLattes(3, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove one Latte' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+  expect(within(confirm).getByText('2 × Latte will be taken off this order.')).toBeInTheDocument()
+  await user.click(within(confirm).getByRole('button', { name: 'Remove' }))
+  decrement.release(new Response(null, { status: 500 }))
+
+  expect(await screen.findByText('Couldn’t update Latte')).toBeInTheDocument()
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(2))
+  // The server had 3 after the refused decrement and the removal took 2.
+  expect(api.ofPath('/orders/remove-item')[1]).toEqual(
+    { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 2, version: 3 } },
+  )
+  await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
+  expect(screen.queryByText('Couldn’t remove Latte')).not.toBeInTheDocument()
+})
+
 test("shows the server's reason when placing the order is refused", async () => {
   const detail = 'The customer name must have at least 2 characters.'
   const api = stubApi({
