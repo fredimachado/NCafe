@@ -21,17 +21,7 @@ internal static class PactFiles
     internal const string MessageVerifierMutexName = @"Global\NCafe.PactMessageVerifier";
 
     public static FileInfo Committed(string consumer, string provider)
-    {
-        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "NCafe.slnx")))
-            {
-                return new FileInfo(Path.Combine(directory.FullName, "contracts", "pacts", $"{consumer}-{provider}.json"));
-            }
-        }
-
-        throw new DirectoryNotFoundException($"Could not find NCafe.slnx above {AppContext.BaseDirectory}.");
-    }
+        => new(Path.Combine(RepositoryFiles.Root().FullName, "contracts", "pacts", $"{consumer}-{provider}.json"));
 
     public static void RequireUsageTrackingDisabled()
         => Assert.True(Environment.GetEnvironmentVariable("PACT_DO_NOT_TRACK") == "true",

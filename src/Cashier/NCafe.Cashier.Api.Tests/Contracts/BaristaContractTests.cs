@@ -2,7 +2,6 @@ using System.Text.Json;
 using FakeItEasy;
 using MediatR;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using NCafe.Cashier.Api.Messaging;
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
@@ -22,8 +21,7 @@ namespace NCafe.Cashier.Api.Tests.Contracts;
 
 // Both directions of the conversation with Barista: Cashier as provider of Barista-Cashier.json and as consumer of
 // Cashier-Barista.json.
-public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> factory, ITestOutputHelper output)
-    : IClassFixture<CashierWebApplicationFactory<Program>>
+public sealed class BaristaContractTests(ITestOutputHelper output)
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
     internal const string OrderPreparationStarted = "an order preparation started message";
@@ -103,7 +101,8 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
         });
     }
 
-    private IConfiguration Configuration => factory.Services.GetRequiredService<IConfiguration>();
+    // The publish exchange comes from the Cashier worker's appsettings.json.
+    private IConfiguration Configuration => RepositoryFiles.WorkerSettings("Cashier");
 
     private static void Scenario(PactNet.Verifier.Messaging.IMessageScenarioBuilder builder, PublishCapture.Published published) => builder
         .WithMetadata(new Dictionary<string, string>

@@ -2,10 +2,12 @@
   <Folder Name="/Admin/">
     <Project Path="src/Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj" />
     <Project Path="src/Admin/NCafe.Admin.Domain/NCafe.Admin.Domain.csproj" />
+    <Project Path="src/Admin/NCafe.Admin.Worker/NCafe.Admin.Worker.csproj" />
   </Folder>
   <Folder Name="/Admin/tests/">
     <Project Path="src/Admin/NCafe.Admin.Api.Tests/NCafe.Admin.Api.Tests.csproj" />
     <Project Path="src/Admin/NCafe.Admin.Domain.Tests/NCafe.Admin.Domain.Tests.csproj" />
+    <Project Path="src/Admin/NCafe.Admin.Worker.Tests/NCafe.Admin.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Aspire/">
     <Project Path="src/Aspire/NCafe.AppHost/NCafe.AppHost.csproj" />
@@ -14,18 +16,22 @@
   <Folder Name="/Barista/">
     <Project Path="src/Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain/NCafe.Barista.Domain.csproj" />
+    <Project Path="src/Barista/NCafe.Barista.Worker/NCafe.Barista.Worker.csproj" />
   </Folder>
   <Folder Name="/Barista/tests/">
     <Project Path="src/Barista/NCafe.Barista.Api.Tests/NCafe.Barista.Api.Tests.csproj" />
     <Project Path="src/Barista/NCafe.Barista.Domain.Tests/NCafe.Barista.Domain.Tests.csproj" />
+    <Project Path="src/Barista/NCafe.Barista.Worker.Tests/NCafe.Barista.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Cashier/">
     <Project Path="src/Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj" />
     <Project Path="src/Cashier/NCafe.Cashier.Domain/NCafe.Cashier.Domain.csproj" />
+    <Project Path="src/Cashier/NCafe.Cashier.Worker/NCafe.Cashier.Worker.csproj" />
   </Folder>
   <Folder Name="/Cashier/tests/">
     <Project Path="src/Cashier/NCafe.Cashier.Api.Tests/NCafe.Cashier.Api.Tests.csproj" />
     <Project Path="src/Cashier/NCafe.Cashier.Domain.Tests/NCafe.Cashier.Domain.Tests.csproj" />
+    <Project Path="src/Cashier/NCafe.Cashier.Worker.Tests/NCafe.Cashier.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Gateway/">
     <Project Path="src/Gateway/NCafe.Gateway/NCafe.Gateway.csproj" />
@@ -56,6 +62,7 @@
   </Folder>
   <Folder Name="/Solution Items/contracts/">
     <File Path="contracts/PactFiles.cs" />
+    <File Path="contracts/RepositoryFiles.cs" />
     <File Path="contracts/pacts/Barista-Cashier.json" />
   </Folder>
   <Folder Name="/Solution Items/workflows/">

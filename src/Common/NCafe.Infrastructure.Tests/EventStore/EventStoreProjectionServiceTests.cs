@@ -626,7 +626,6 @@ public sealed class EventStoreProjectionServiceTests(KurrentDbFixture eventStore
         {
             ["ConnectionStrings:eventstore"] = eventStore.ConnectionString,
             ["ConnectionStrings:redis"] = redis.ConnectionString,
-            ["EventStore:EnableProjections"] = "true",
             ["EventStore:Resubscribe:InitialDelay"] = initialDelay,
             ["EventStore:Resubscribe:MaxDelay"] = maxDelay,
             ["ReadModels:KeyPrefix"] = keyPrefix,

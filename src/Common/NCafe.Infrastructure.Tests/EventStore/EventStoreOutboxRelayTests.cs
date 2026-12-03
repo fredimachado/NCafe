@@ -406,7 +406,6 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
             ["ConnectionStrings:eventstore"] = eventStore.ConnectionString,
             ["ConnectionStrings:rabbitmq"] = broker.ConnectionString,
             ["RabbitMq:ExchangeName"] = _exchange,
-            ["EventStore:EnableOutboxRelay"] = "true",
             ["EventStore:OutboxRelay:Stream"] = Stream,
             ["EventStore:OutboxRelay:GroupName"] = _group,
             ["EventStore:OutboxRelay:InitialRetryDelay"] = initialRetryDelay,

@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\contracts\PactFiles.cs" Link="Contracts\PactFiles.cs" />
+    <Compile Include="..\..\..\contracts\RepositoryFiles.cs" Link="Contracts\RepositoryFiles.cs" />
   </ItemGroup>
 
   <ItemGroup>

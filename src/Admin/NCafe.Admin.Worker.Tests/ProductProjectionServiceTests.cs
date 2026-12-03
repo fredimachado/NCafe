@@ -1,12 +1,12 @@
 using FakeItEasy;
-using NCafe.Admin.Api.Projections;
+using NCafe.Admin.Worker.Projections;
 using NCafe.Admin.Domain.Events;
 using NCafe.Admin.Domain.ReadModels;
 using NCafe.Core.Projections;
 using Shouldly;
 using ProductEntity = NCafe.Admin.Domain.Entities.Product;
 
-namespace NCafe.Admin.Api.Tests;
+namespace NCafe.Admin.Worker.Tests;
 
 public class ProductProjectionServiceTests
 {

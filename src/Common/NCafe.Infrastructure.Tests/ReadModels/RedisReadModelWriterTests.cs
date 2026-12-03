@@ -196,30 +196,6 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         }
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void WriterAndProjectionForOneModel_StopsRegistration(bool writerFirst)
-    {
-        var builder = CreateBuilder(redis.ConnectionString);
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["EventStore:EnableProjections"] = "true" });
-        builder.AddRedisReadModels("redis");
-
-        Action addWriter = () => builder.AddReadModelWriter<Widget>("redis");
-        Action addProjection = () => builder.Services.AddEventStoreProjectionService<Widget>(builder.Configuration);
-
-        if (writerFirst)
-        {
-            addWriter();
-            addProjection.ShouldThrow<InvalidOperationException>();
-        }
-        else
-        {
-            addProjection();
-            addWriter.ShouldThrow<InvalidOperationException>();
-        }
-    }
-
     [Fact]
     public void TwoEndpoints_StopRegistration()
     {

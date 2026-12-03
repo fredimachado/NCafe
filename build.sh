@@ -1,7 +1,15 @@
 #!/bin/bash
 set -e
 
-projectPaths=("src/Admin/NCafe.Admin.Api" "src/Barista/NCafe.Barista.Api" "src/Cashier/NCafe.Cashier.Api" "src/Gateway/NCafe.Gateway")
+projectPaths=(
+	"src/Admin/NCafe.Admin.Api"
+	"src/Admin/NCafe.Admin.Worker"
+	"src/Barista/NCafe.Barista.Api"
+	"src/Barista/NCafe.Barista.Worker"
+	"src/Cashier/NCafe.Cashier.Api"
+	"src/Cashier/NCafe.Cashier.Worker"
+	"src/Gateway/NCafe.Gateway"
+)
 
 echo "Restoring packages for all projects..."
 dotnet restore

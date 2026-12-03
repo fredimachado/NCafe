@@ -346,8 +346,8 @@ internal class RabbitMqConsumerService(
 
     public void Dispose()
     {
-        // The connection belongs to the container and is shared (the outbox relay publishes on it); only our channels are
-        // ours. A stop takes the entries it closes or aborts, so what is left here was never reached by one.
+        // The connection belongs to the container and is shared; only our channels are ours.
+        // A stop takes the entries it closes or aborts, so what is left here was never reached by one.
         foreach (var key in _consumers.Keys)
         {
             if (_consumers.TryRemove(key, out var entry))

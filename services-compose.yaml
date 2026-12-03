@@ -32,6 +32,33 @@ services:
     networks:
       - ncafe
 
+  admin-worker:
+    build:
+      context: src/Admin/NCafe.Admin.Worker/
+    container_name: ncafe-admin-worker
+    restart: unless-stopped
+    env_file: .env-local
+    networks:
+      - ncafe
+
+  cashier-worker:
+    build:
+      context: src/Cashier/NCafe.Cashier.Worker/
+    container_name: ncafe-cashier-worker
+    restart: unless-stopped
+    env_file: .env-local
+    networks:
+      - ncafe
+
+  barista-worker:
+    build:
+      context: src/Barista/NCafe.Barista.Worker/
+    container_name: ncafe-barista-worker
+    restart: unless-stopped
+    env_file: .env-local
+    networks:
+      - ncafe
+
   web-ui:
     build:
       context: src/UI/NCafe.Web/

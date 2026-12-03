@@ -1,4 +1,3 @@
-using KurrentDB.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,12 +13,11 @@ namespace NCafe.Infrastructure.Tests.EventStore;
 public sealed class OutboxRelayRegistrationTests
 {
     [Fact]
-    public void DisabledRelay_RegistersNothing()
+    public void Relay_IsRegisteredWithoutAFlag()
     {
-        using var host = CreateHost(new() { ["EventStore:EnableOutboxRelay"] = "false" });
+        var builder = CreateBuilder([]);
 
-        host.Services.GetService<KurrentDBPersistentSubscriptionsClient>().ShouldBeNull();
-        host.Services.GetServices<IHostedService>().OfType<EventStoreOutboxRelay>().ShouldBeEmpty();
+        builder.Services.ShouldContain(descriptor => descriptor.ImplementationType == typeof(EventStoreOutboxRelay));
     }
 
     [Theory]
@@ -32,18 +30,18 @@ public sealed class OutboxRelayRegistrationTests
     [InlineData("EventStore:OutboxRelay:MaxRetryCount", "101")]
     public async Task InvalidRelaySettings_StopStartup(string key, string value, string? otherKey = null, string? otherValue = null)
     {
-        var settings = new Dictionary<string, string?> { ["EventStore:EnableOutboxRelay"] = "true", [key] = value };
+        var settings = new Dictionary<string, string?> { [key] = value };
         if (otherKey is not null)
         {
             settings[otherKey] = otherValue;
         }
 
-        using var host = CreateHost(settings);
+        using var host = CreateBuilder(settings).Build();
 
         await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
     }
 
-    private static IHost CreateHost(Dictionary<string, string?> settings)
+    private static HostApplicationBuilder CreateBuilder(Dictionary<string, string?> settings)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration.Sources.Clear();
@@ -56,7 +54,7 @@ public sealed class OutboxRelayRegistrationTests
         });
         builder.Configuration.AddInMemoryCollection(settings);
         builder.AddEventStoreOutboxRelay<NoMapper>("eventstore");
-        return builder.Build();
+        return builder;
     }
 
     public sealed class NoMapper : IOutboxMessageMapper

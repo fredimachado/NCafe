@@ -2,7 +2,7 @@
 using NCafe.Barista.Domain.ReadModels;
 using NCafe.Core.Projections;
 
-namespace NCafe.Barista.Api.Projections;
+namespace NCafe.Barista.Worker.Projections;
 
 public class BaristaOrderProjectionService : BackgroundService
 {

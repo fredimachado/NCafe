@@ -1,11 +1,11 @@
 using FakeItEasy;
-using NCafe.Barista.Api.Projections;
+using NCafe.Barista.Worker.Projections;
 using NCafe.Barista.Domain.Events;
 using NCafe.Barista.Domain.ReadModels;
 using NCafe.Core.Projections;
 using Shouldly;
 
-namespace NCafe.Barista.Api.Tests.Projections;
+namespace NCafe.Barista.Worker.Tests.Projections;
 
 public class BaristaOrderProjectionServiceTests
 {

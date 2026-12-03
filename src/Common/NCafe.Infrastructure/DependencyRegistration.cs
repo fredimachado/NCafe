@@ -129,20 +129,17 @@ public static class DependencyRegistration
                 $"{typeof(TModel).Name} already has a read-model writer; a read-model type has one writer.");
         }
 
-        if (configuration.GetValue("EventStore:EnableProjections", false))
-        {
-            services.AddOptions<ProjectionResubscribeSettings>()
-                    .Bind(configuration.GetSection(ProjectionResubscribeSettings.SectionName))
-                    .Validate(settings => settings.InitialDelay > TimeSpan.Zero,
-                        "EventStore:Resubscribe:InitialDelay must be greater than zero.")
-                    .Validate(settings => settings.MaxDelay >= settings.InitialDelay,
-                        "EventStore:Resubscribe:MaxDelay must not be less than InitialDelay.")
-                    .Validate(settings => settings.MaxDelay <= TimeSpan.FromMinutes(5),
-                        "EventStore:Resubscribe:MaxDelay must not exceed 5 minutes.")
-                    .ValidateOnStart();
+        services.AddOptions<ProjectionResubscribeSettings>()
+                .Bind(configuration.GetSection(ProjectionResubscribeSettings.SectionName))
+                .Validate(settings => settings.InitialDelay > TimeSpan.Zero,
+                    "EventStore:Resubscribe:InitialDelay must be greater than zero.")
+                .Validate(settings => settings.MaxDelay >= settings.InitialDelay,
+                    "EventStore:Resubscribe:MaxDelay must not be less than InitialDelay.")
+                .Validate(settings => settings.MaxDelay <= TimeSpan.FromMinutes(5),
+                    "EventStore:Resubscribe:MaxDelay must not exceed 5 minutes.")
+                .ValidateOnStart();
 
-            services.AddSingleton<IProjectionService<TModel>, EventStoreProjectionService<TModel>>();
-        }
+        services.AddSingleton<IProjectionService<TModel>, EventStoreProjectionService<TModel>>();
 
         return services;
     }
@@ -150,11 +147,6 @@ public static class DependencyRegistration
     public static IHostApplicationBuilder AddEventStoreOutboxRelay<TMapper>(this IHostApplicationBuilder builder, string connectionName)
         where TMapper : class, IOutboxMessageMapper
     {
-        if (!builder.Configuration.GetValue("EventStore:EnableOutboxRelay", false))
-        {
-            return builder;
-        }
-
         var connectionString = builder.Configuration.GetConnectionString(connectionName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
