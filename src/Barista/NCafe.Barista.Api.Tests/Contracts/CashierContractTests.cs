@@ -99,15 +99,18 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
         publishedPrepared.MessageId.ShouldBe(preparedIdentity.MessageId.ToString());
         publishedPrepared.CorrelationId.ShouldBe(preparedIdentity.CorrelationId.ToString());
 
-        using var verifier = new PactVerifier("Barista", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
-        verifier
-            // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
-            .WithHttpEndpoint(new Uri("http://localhost"))
-            .WithMessages(scenarios => scenarios
-                .Add("an order preparation started message", builder => Scenario(builder, publishedStarted))
-                .Add("an order prepared message", builder => Scenario(builder, publishedPrepared)))
-            .WithFileSource(PactFiles.Committed("Cashier", "Barista"))
-            .Verify();
+        PactFiles.VerifyExclusively(() =>
+        {
+            using var verifier = new PactVerifier("Barista", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
+            verifier
+                // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
+                .WithHttpEndpoint(new Uri("http://localhost"))
+                .WithMessages(scenarios => scenarios
+                    .Add("an order preparation started message", builder => Scenario(builder, publishedStarted))
+                    .Add("an order prepared message", builder => Scenario(builder, publishedPrepared)))
+                .WithFileSource(PactFiles.Committed("Cashier", "Barista"))
+                .Verify();
+        });
     }
 
     private static void Scenario(PactNet.Verifier.Messaging.IMessageScenarioBuilder builder, PublishCapture.Published published) => builder
