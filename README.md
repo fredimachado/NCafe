@@ -737,7 +737,8 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
-4. Take payment in the dialog that opens (or later from the Orders list); try **Use declining test card** to see a decline
+4. Take payment in the dialog that opens; try **Use declining test card**, then **Take payment** from the Orders row and
+   **Charge** so the order is Paid
 5. Start the order in the Barista page (optional), then complete it
 6. Hand the order over on the Pickup page
 
@@ -752,8 +753,9 @@ Or, you can use Swagger for example:
    response returned; each response returns the next one
 5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`; the
    response is `{version, total}`
-6. Take payment via POST `/orders/pay` in **Cashier** with that `version` and a `paymentToken` (use `tok_decline` to
-   see a decline); the response is `{version, payment, declineReason}`
+6. Take payment via POST `/orders/pay` in **Cashier** with that `version` and a `paymentToken` (optional: first
+   `tok_decline`, then pay again with the returned `version` and any other token); the response is
+   `{version, payment, declineReason}`
 7. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
    Barista's GET `/orders`; it returns the next `version`
 8. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
