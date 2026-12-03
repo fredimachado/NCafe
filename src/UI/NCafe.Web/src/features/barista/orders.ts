@@ -38,8 +38,23 @@ export const startedSchema = z.object({ version: z.number().int().nonnegative() 
 /** How often an open, visible Barista board re-reads GET /orders: the backstop for hub messages it missed. */
 export const ordersReconcileInterval = 10_000
 
-/** One GET of Barista's open orders, the ledger clock when it was sent, and its send ordinal (strictly increasing). */
-export type FetchedOrders = { orders: BaristaOrder[]; since: number; sent: number }
+/**
+ * One orders GET: its send ordinal and the ledger clock when it was sent. Every GET sent with nothing cached uses ordinal
+ * 1 and is not recorded at send, but a second one is sent only after the first was cancelled (TanStack otherwise reuses
+ * the GET in flight), so at most one of them can be stored. A GET sent once anything is cached is recorded at send and
+ * gets 2 or more. So no two GETs that can be stored share an ordinal (see keepNewest).
+ */
+export type SentGet = { sent: number; since: number }
+
+/** One GET of Barista's open orders: the list, its send ordinal and the ledger clock when it was sent. */
+export type FetchedOrders = SentGet & { orders: BaristaOrder[] }
+
+/**
+ * The orders GETs this cache entry sent. `sent`/`since` describe the newest GET sent, whether it is in flight, stored or
+ * failed; `failed` is the newest-sent GET that failed. It lives as long as the ledger, so a remount or a hot reload of
+ * the page sees every GET sent before it. keepNewest only ever raises it.
+ */
+export type GetLog = SentGet & { failed: { sent: number; message: string } | null }
 
 /**
  * What this page learned on its own, which a GET can be too old to show. Lives in the orders query's cache entry, so it
@@ -73,12 +88,14 @@ export type OrdersData = {
    * GETs can read the projection on either side of a write, so the one that decides the list can hold an older copy.
    */
   listed: Record<string, BaristaOrder>
+  gets: GetLog
 }
 
 export const noOrders: OrdersData = {
   fetched: null,
   ledger: { clock: 0, announced: {}, started: {}, completed: {}, canceled: {}, conflicted: {} },
   listed: {},
+  gets: { sent: 0, since: 0, failed: null },
 }
 
 function change(data: OrdersData, edit: (ledger: Ledger, clock: number) => Partial<Omit<Ledger, 'clock'>>): OrdersData {
@@ -153,10 +170,37 @@ export function recordFailedCompletion(data: OrdersData, attempted: BaristaOrder
   return change(data, (l, clock) => ({ announced: { ...l.announced, [attempted.id]: { ...mine, at: clock } } }))
 }
 
-/** The query's structuralSharing rule: the later-sent fetched list, the ledger with the higher clock, and every order any GET listed. */
+/**
+ * The next GET: one ordinal above every GET this cache entry recorded, covering the ledger clock as it is now. With
+ * something cached it is at least 2, above every GET sent with nothing cached (those use 1).
+ */
+export function nextGet(data: OrdersData | undefined): SentGet {
+  if (!data) return { sent: 1, since: 0 }
+  return { sent: Math.max(data.gets.sent, 1) + 1, since: data.ledger.clock }
+}
+
+/** Records that `get` was sent. Idempotent: recording it again, or an older send, changes nothing. */
+export function recordSentGet(data: OrdersData, get: SentGet): OrdersData {
+  return { ...data, gets: mergeGets(data.gets, { ...get, failed: null }) }
+}
+
+/** Records that `get` failed. It also counts as sent, so a failure written to an entry that held no log yet starts one. */
+export function recordFailedGet(data: OrdersData, get: SentGet, message: string): OrdersData {
+  return { ...data, gets: mergeGets(data.gets, { ...get, failed: { sent: get.sent, message } }) }
+}
+
+/** A GET's result as the query stores it: the list and its send record; no ledger and no listed ids of its own. */
+export function fetchResult(orders: BaristaOrder[], get: SentGet): OrdersData {
+  return { fetched: { orders, ...get }, ledger: noOrders.ledger, listed: {}, gets: { ...get, failed: null } }
+}
+
+/**
+ * The query's structuralSharing rule: the later-sent fetched list, the ledger with the higher clock, every order any GET
+ * listed, and the GET log merged upward (the higher `sent` and `since`, and the later-sent failure).
+ */
 export function keepNewest(current: OrdersData = noOrders, incoming: OrdersData): OrdersData {
-  // TanStack can store an older GET after a newer one, so the later-sent list wins. Send ordinals are unique, so a tie
-  // is the same GET written again by setQueryData.
+  // TanStack can store an older GET after a newer one, so the later-sent list wins. Ordinals come from the cache entry's
+  // GET log; among stored GETs a tie is the same GET written again by setQueryData.
   const fetched = !current.fetched || (incoming.fetched && incoming.fetched.sent >= current.fetched.sent)
     ? incoming.fetched
     : current.fetched
@@ -167,7 +211,24 @@ export function keepNewest(current: OrdersData = noOrders, incoming: OrdersData)
   for (const order of [...Object.values(incoming.listed), ...(incoming.fetched?.orders ?? [])]) {
     listed[order.id] = newest(listed[order.id], order)
   }
-  return { fetched, ledger, listed }
+  const gets = mergeGets(current.gets, incoming.gets)
+  return { fetched, ledger, listed, gets }
+}
+
+function mergeGets(current: GetLog, incoming: GetLog): GetLog {
+  const failed = !incoming.failed || (current.failed && current.failed.sent >= incoming.failed.sent)
+    ? current.failed
+    : incoming.failed
+  return { sent: Math.max(current.sent, incoming.sent), since: Math.max(current.since, incoming.since), failed }
+}
+
+/**
+ * The message of the newest-sent GET that failed, while no list sent after it is stored. Hub messages and this page's
+ * own writes mark the query successful, so the load alert follows the GETs themselves.
+ */
+export function failedLoad(data: OrdersData | undefined): string | undefined {
+  const failed = data?.gets.failed
+  return failed && failed.sent > (data.fetched?.sent ?? 0) ? failed.message : undefined
 }
 
 /** The clock of the newest version conflict still waiting for a GET sent after it, if any. */
@@ -175,6 +236,17 @@ export function latestUnresolvedConflict(data: OrdersData | undefined): number |
   if (!data) return undefined
   const waiting = Object.values(data.ledger.conflicted).map(({ at }) => at).filter((at) => isAwaitingReload(data, at))
   return waiting.length > 0 ? Math.max(...waiting) : undefined
+}
+
+/**
+ * The clock of the newest unresolved conflict that still needs its automatic reload: no GET was sent after it. A GET
+ * sent after it that is in flight, paused after it ran, or failed counts, so each conflict gets one reload. Undefined
+ * when there is none. A clock, not a flag: the page's effect depends on it, and a new conflict must change it.
+ */
+export function conflictAwaitingReload(data: OrdersData | undefined): number | undefined {
+  if (!data) return undefined
+  const conflict = latestUnresolvedConflict(data)
+  return conflict !== undefined && conflict > data.gets.since ? conflict : undefined
 }
 
 /** The tickets to show, oldest first. */
