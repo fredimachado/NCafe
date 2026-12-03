@@ -154,8 +154,8 @@ public class RecordOrderProgressTests
 
         // Assert
         exception.ShouldBeOfType<AggregateConflictException>();
-        A.CallTo(() => _repository.GetLatest<Order>(orderId)).MustHaveHappened(OrderProgress.MaxAttempts, Times.Exactly);
-        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappened(OrderProgress.MaxAttempts, Times.Exactly);
+        A.CallTo(() => _repository.GetLatest<Order>(orderId)).MustHaveHappened(3, Times.Exactly);
+        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappened(3, Times.Exactly);
     }
 
     [Fact]
