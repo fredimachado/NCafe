@@ -39,7 +39,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Cashier should be able to remove products from the order
 - [x] Admin should be able to delete products
 - [x] Cashier should be able to cancel order
-- [x] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
+- [x] Publish `OrderPlacedMessage` when Cashier places an order
 - [x] Use a database for the read models (projections)
 - [x] Move projection services to their own microservice so reads and writes are separate
 - [x] Admin should be able to edit products
@@ -82,9 +82,10 @@ All common interfaces and abstractions are here. For example:
 - **IEvent and Event**: Base for events that represent domain entity state changes
 - **IRepository**: Contract used to fetch and save domain entities
 - **IOutboxMessageMapper**: Contract that tells the outbox relay which stored events become integration messages
-- **MessageBus Events**: Integration events used to communicate between microservices
+- **IBusMessage**: Interface for integration messages. Each bounded context defines its own message records.
 - **IProjectionService**: Contract used for building projections based on domain entity events
-- **Read Model**: Contract used to fetch and save read models (projections)
+- **ReadModel**: Base class for read models, with an `Id`
+- **IReadModelRepository<T>**: Read-only contract for fetching read models
 - **IReadModelWriter**: Contract for a read model kept from integration messages instead of the service's own streams
   (Cashier's product catalog); keeps the highest revision per aggregate; each write returns only once it is durable
 - **Basic exceptions**
@@ -210,9 +211,9 @@ That replay can be the first charge the gateway ever saw (the process stopped be
 the refund that follows returns it. If that refund fails, the row shows **Refund failed** with the reason and
 **Retry refund**. If the gateway cannot be reached while a charge is still unresolved, the cancel fails (500), nothing
 is saved, and the cashier tries again later. A refund left due because the process crashed after the cancel, or because
-the gateway threw on refund, shows **Refund due** with **Retry refund**; there is no automatic retry. An unresolved
-charge on an order nobody pays or cancels stays unresolved: the row still shows Unpaid with Take payment, which repeats
-the same key. The fake's `tok_refund_fail` is approved with a reference that makes attempt 1 of its refund fail with
+the gateway threw on refund, shows **Refund due** with **Retry refund**; there is no automatic retry. The row keeps its
+previous payment status until Cashier stores the charge answer. **Take payment** retries with the stored key and token.
+The fake's `tok_refund_fail` is approved with a reference that makes attempt 1 of its refund fail with
 `Refund failed (test card).` and attempt 2 onwards succeed. End state, in any order of placement, cancel, Start,
 Complete and progress messages: Cashier is Canceled (or Abandoned for a cart); Barista has the cancel recorded and the
 order is not open; at most one refund is recorded; the order is never handed over after the cancel; a canceled order
@@ -266,12 +267,17 @@ RabbitMQ 4.4 quorum queues also dead-letter a message to this queue if repeated 
 take its broker-side delivery count above the default limit of 20. Changing the arguments declared for these
 queues requires a new queue name or manual deletion of the old queue.
 
-Handlers must be idempotent because RabbitMQ can deliver a message more than once.
+<a id="idempotent-handlers"></a>Handlers must be idempotent because RabbitMQ can deliver a message more than once.
 Barista acknowledges a redelivered placement or remake without storing again. While the order is open it announces the
 ticket's current state through `ReceiveOrder` so a missed hub send is resent; once the order is completed or canceled,
-or was never placed, it announces nothing. A redelivered cancel stores nothing when already applied and still broadcasts
-`OrderCanceled` so a missed hub send is resent. Cashier acknowledges a progress message its order already reached,
-including after a cancel, and one from an earlier preparation, without storing anything. When Barista finishes a drink
+or was never placed, it announces nothing. For a cancel, Barista handles three cases.
+
+- If a placed ticket's cancel still needs to be recorded, Barista saves it and sends `OrderCanceled`.
+- If Barista already canceled a previously placed ticket, it resends `OrderCanceled` without appending another event.
+- If the cancel arrived before placement, Barista records it once and sends no hub message on any delivery.
+
+Cashier acknowledges progress it already recorded, progress after a cancel, and progress from an earlier preparation
+without storing anything. When Barista finishes a drink
 that Cashier has already canceled, the drink is written off: Cashier keeps the cancel, and a Paid order is refunded (or
 left **Refund due** for **Retry refund**). A charge answer lost to a crash is found again from its stored request on the
 next Take payment or Cancel.
@@ -332,9 +338,9 @@ instance sends `ReceiveOrder` (a placement, a reopened ticket, or a redelivery o
 Complete, or `OrderCanceled` with `{ id }`, the backplane passes it to clients connected to either instance. The API
 sends `OrderStarted` and `OrderCompleted` through `BoardAnnouncer` after the write: a failed send is logged and the
 HTTP answer still succeeds, so other tabs catch up on a later `GET /orders`. In the consumer a failed hub send fails
-the attempt; the consumer's retries (see **Failure handling** above) run the handler again, which stores nothing and
-announces the current ticket while the order is open. If every attempt fails (for example Redis stays down), the message is dead-lettered although
-the order is stored, and boards catch up on their reconcile GET. The web client uses WebSockets only with
+the attempt. The consumer runs the handler again under the [redelivery rules above](#idempotent-handlers).
+If every attempt fails, for example because Redis stays down, the message goes to the dead-letter queue. The order
+change is already stored, and boards catch up on their reconcile GET. The web client uses WebSockets only with
 `skipNegotiation: true`, so it connects in one request and needs no session affinity. WebSocket handshakes are outside
 the browser's CORS rules. `OrderHub` exposes no client-callable methods.
 
@@ -430,15 +436,16 @@ relay to Barista's consumer. Missing or malformed trace metadata only starts a n
 When a publish fails (broker down, no bound queue, nack, or no confirm within 10 s), the relay logs a Warning, waits,
 and asks KurrentDB to redeliver the event. With the defaults it waits 1, 2, 4, 8 and 16 s, then 30 s between
 attempts, so an outage of several minutes neither parks the event nor spins. KurrentDB delivers an event at most
-`maxRetryCount + 1` times (61 with the default, about 28 minutes). On the last delivery the relay parks the event
-and logs an Error with the event type, event id and aggregate id that points to "Parked events" below.
+`maxRetryCount + 1` times. The default is 61 deliveries, with about 28 minutes of backoff in total, plus time spent
+publishing and waiting for redelivery. If the last publish fails, the relay parks the event and logs an Error with
+the event type, event id and aggregate id that points to "Parked events" below.
 Per delivery the relay holds the event for at most the 10 s publish timeout plus 30 s of backoff, which stays
 below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
 
 **Retry window.** A product message or an order progress message is unroutable until Cashier has declared and bound
 its queues. Under Aspire, `admin-worker` and `barista-worker` wait for the Cashier API. If Cashier's queues stay
-unavailable through the group's retry window (`maxRetryCount + 1` deliveries, 61 and about 28 minutes with the
-defaults), the relay parks those events. Replay them once Cashier is ready (see "Parked events" below).
+unavailable through the group's retry window, the relay parks those events. Replay them once Cashier is ready
+(see "Parked events" below).
 `OrderPlacedMessage`, `OrderCanceledMessage`, and `OrderRemakeRequestedMessage` are unroutable until Barista
 has bound their queues. Under Aspire, `cashier-worker` starts as soon as EventStore, RabbitMQ and Redis are
 ready, so it retries a message sent in the first seconds after a fresh start if its Barista queue is still
@@ -448,9 +455,8 @@ Delivery is at least once. A crash between the broker's confirm and the acknowle
 replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
 can publish an event again with the same `MessageId`. Barista ignores duplicate orders and cancel or remake requests
 it already recorded. Cashier's catalog is unchanged by a duplicate product message, and Cashier ignores progress the
-order already reached or progress from an earlier preparation. Each event is in flight on one relay at a time
-(buffer size 1). Each worker runs one instance. If a second instance runs during a restart, events alternate between
-the two instances.
+order already reached or progress from an earlier preparation. Each worker runs one instance. During a restart,
+both instances can receive events. Each has at most one delivery in flight.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
@@ -552,9 +558,9 @@ in the same state, and Cashier ignores progress its order already reached or tha
   **Use declining test card** sends it.
 - **Refund-failing test card**: the token `tok_refund_fail`. The fake approves the charge and fails the first refund with
   `Refund failed (test card).` The SPA's **Use refund-failing test card** sends it.
-- **Take payment**: the Cashier dialog and Orders-row action that posts `POST /orders/pay`. It opens after placing with
-  the total from the place response, and again from any order that is Unpaid or Declined. The dialog's dismiss control is
-  **Pay later**.
+- **Take payment** is the Cashier dialog and Orders-row action that posts to `/orders/pay`. It opens after placement
+  with the total from the place response. It also opens from an Unpaid or Declined order that has not been canceled.
+  **Pay later** closes the dialog.
 - **Abandoned order**: a New cart the cashier canceled (`OrderAbandoned`). It never reaches the order view, Barista or
   Pickup.
 - **Canceled order**: a placed order the cashier canceled (`OrderCanceled`, status `Canceled`). It stays on Cashier's
@@ -746,7 +752,7 @@ live `ReceiveOrder` message carries it too, with the ticket's `remake`. The cart
 price as the order stores them. The Pickup board sends the version from `GET /orders/ready` with the hand-over.
 Cashier's `POST /orders/remake` returns `202` with the order's next version and its remake number.
 `GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
-`POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
+`POST /orders/started` returns `202` with the version the screen sends with Complete.
 A write with no screen version uses `IRepository.GetLatest`: Cashier records Barista's order progress that way, and also
 records a payment answer after `PayForOrder` already charged at the screen's version. The append still fails if another
 write landed first.
@@ -819,9 +825,11 @@ event, an idle projection does not notice and the API serves the older read side
 purpose, delete its key and trigger a mapped event or restart the worker. For example, run `DEL cashier:order`, then place
 an order or restart `cashier-worker`. The `cashier:product` catalog needs the recovery described below.
 
-Cashier's catalog has no checkpoint and cannot rebuild itself. Its acknowledged writes survive a crash, because each is
-fsynced before the message is acknowledged. A deleted key, a lost volume or a Redis restored from an older backup loses
-them for good; the recovery is to reset KurrentDB, RabbitMQ and Redis together (below).
+Cashier's catalog has no checkpoint and cannot rebuild automatically. Its acknowledged writes survive a crash because
+Cashier fsyncs each write before acknowledging the message. If only the catalog is lost and Admin's product history
+survives, wait until Cashier's product queues are bound. Run the Admin relay with a fresh
+`EventStore:OutboxRelay:GroupName` on `$ce-product` to replay creates, edits and deletes from the start. Keep the
+existing relay group and its parked events. Cashier keeps the highest revision of each product, including tombstones.
 
 <a id="reset-together"></a>**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's
 streams: if you delete KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores
@@ -829,12 +837,9 @@ are linked in more ways: each outbox relay's checkpoint in KurrentDB moves past 
 message, so it is past messages that only RabbitMQ or Cashier's catalog in Redis now holds. Losing Redis does not rewind
 Admin's relay, and the relay does not replay products it already acknowledged. Barista's queue and Cashier's order
 progress queues hold messages for orders that live in KurrentDB, and Cashier's product queues hold messages for products
-that live in KurrentDB. So never reset one
-or two of them. With Docker Compose, use the
-[full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
-`ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
-Rebuilding only a projected read side (above, `DEL <key>`) is safe, because it keeps the source events; Cashier's
-catalog is the exception and needs the full reset.
+that live in KurrentDB. To start the demo with empty data, reset all three stores together. With Docker Compose, use
+the [full reset](#full-reset). Under Aspire, stop the AppHost and delete its three volumes together
+(`ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`).
 
 Glossary:
 
@@ -847,8 +852,9 @@ Glossary:
 - **Commit**: one Redis script that writes a read model and its checkpoint together, only if the stored checkpoint equals
   the known checkpoint.
 - **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products, Barista orders,
-  and Cashier's order view show it. Cashier's write responses return it, and commands send it back. Admin's product
-  messages carry it, and Cashier's catalog keeps the highest per product.
+  and Cashier's order view show it. Cashier's write responses return it except for hand-over, which returns an empty
+  `202`. Commands send the version back. Admin's product messages carry it, and Cashier's catalog keeps the highest
+  per product.
 - **Order view**: Cashier's read model of a placed order (`cashier:order`). It starts when the cart becomes a placed
   order and uses the total carried by `OrderPlaced`. It also holds `payment`, `paidAt`, `paymentDeclineReason`,
   `canceledAt`, `refundFailureReason` and `remake`. Abandoned carts never appear.
@@ -893,8 +899,8 @@ In order to run the solution, you need the following:
 The infrastructure Compose file runs KurrentDB 26.1.1 (the event store), RabbitMQ 4.4 and Redis.
 
 If you're upgrading an existing Compose setup from RabbitMQ 3.9 or EventStoreDB 20.10, do the [full reset](#full-reset)
-below once. Reset all three stores, never one: they hold linked state (see [Projections](#projections)). The full reset
-discards stored products and orders.
+below once. The stores hold linked state (see [Projections](#projections)). The full reset discards stored products
+and orders.
 
 Run the following command (repo's root folder):
 
@@ -913,13 +919,11 @@ to every Compose command here. The commands are the same in bash and PowerShell.
     docker compose -f infrastructure-compose.yaml down -v
     docker compose -f infrastructure-compose.yaml up -d
 
-Emptying Redis alone (`redis-cli FLUSHALL`) is not a way to rebuild the read side: Admin's and Barista's projections
-would project every event again on restart, but Cashier's product catalog is kept from messages and would stay empty.
-Use the full reset above instead.
+Emptying Redis alone (`redis-cli FLUSHALL`) clears every read model. The projections replay their events on restart.
+Cashier's product catalog stays empty until product messages arrive. See the [catalog recovery](#projections) above.
 
-The first start of Redis with the append-only file on a volume that only has the older snapshot (`dump.rdb`) starts with an
-empty read side. Admin's and Barista's projections rebuild from EventStore, but Cashier's catalog does not, so do the full
-reset above.
+When Redis first starts with the append-only file on a volume that only has the older snapshot (`dump.rdb`), the read
+side starts empty. Use the full reset above for this upgrade.
 
 ### Starting the microservices
 
@@ -960,19 +964,20 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
-4. Take payment in the dialog that opens; try **Use declining test card**, then **Take payment** from the Orders row and
-   **Charge** so the order is Paid. **Pay later** dismisses without charging. **Use refund-failing test card** pays with
-   `tok_refund_fail` so a later cancel can show a failed refund
+4. Take payment in the dialog that opens. To try a decline, choose **Use declining test card**, then **Charge** in the
+   same dialog. To retry later, choose **Pay later** and reopen the dialog with **Take payment** from the Orders row.
+   To try a failed refund, pay with **Use refund-failing test card** (`tok_refund_fail`).
 5. Start the order in the Barista page (optional), then complete it
-6. Hand the order over on the Pickup page, or cancel it instead: **Cancel order** on the Current order card empties a
-   cart; **Cancel** on an Orders row (after confirm) cancels a placed order. A Paid cancel shows **Refunded**; with the
-   refund-failing card it shows **Refund failed** and **Retry refund**. Every open Barista tab drops the ticket
-7. Remake a Completed or Handed over order from its Orders row: **Remake** asks "Remake {name}'s order?" ("Barista
-   makes it again at no charge. It leaves the pickup board until it is ready again."); **Remake order** confirms and
-   **Keep order** closes the dialog. The toast says "{name}'s order is being remade", and the row shows Placed with a
-   **Remake** badge (**Remake 2** for a second remake) while its payment badge stays as it was. Open Barista tabs show
-   the ticket again, not started, with a **Remake** mark and the toast `Remake · {name}`. Start and complete it, then
-   hand it over again on the Pickup page; a cancel now refunds a Paid order once
+6. Choose what to try with the completed order. Hand it over on the Pickup page, leave it Completed for a remake,
+   or choose **Cancel** on its Orders row and confirm. Canceling a Paid order shows **Refunded**. With the
+   refund-failing card, it shows **Refund failed** and **Retry refund**. Every open Barista tab drops a canceled ticket.
+   To empty a separate cart, choose **Cancel order** on the Current order card.
+7. To try a remake, use a Completed or Handed over order. On its Orders row, **Remake** asks "Remake {name}'s order?"
+   ("Barista makes it again at no charge. It leaves the pickup board until it is ready again."). Choose **Remake order**
+   to confirm or **Keep order** to close the dialog. The toast says "{name}'s order is being remade". The row shows
+   Placed with a **Remake** badge (**Remake 2** for a second remake) and keeps its payment badge. Open Barista tabs show
+   the ticket again with a **Remake** mark and the toast `Remake · {name}`. Start and complete it, then hand it over
+   on the Pickup page. To try a refund on the remade order, cancel it before that hand-over.
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -989,16 +994,16 @@ Or, you can use Swagger for example:
    `tok_decline`, then pay again with the returned `version` and any other token; or use `tok_refund_fail`); the response
    is `{version, payment, declineReason}`
 7. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
-   Barista's GET `/orders`; it returns the next `version`
+   Barista's GET `/orders`. Start returns the `version` to use for Complete
 8. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
-9. Hand it over via POST `/orders/hand-over` in **Cashier**, with the `version` from Cashier's GET `/orders/ready`, or
-   cancel via POST `/orders/cancel` with `{orderId, version}`; the response is
-   `202 {version, payment, refundFailureReason}`. If payment is `RefundFailed`, retry with POST `/orders/refund` and the
-   same body shape
+9. In **Cashier**, leave the order Completed for a remake, hand it over, or cancel it. To hand it over, POST to
+   `/orders/hand-over` with the `version` from GET `/orders/ready`. To cancel, POST to `/orders/cancel` with
+   `{orderId, version}` from GET `/orders`. The cancel response is `202 {version, payment, refundFailureReason}`.
+   If payment is `RefundFailed`, POST to `/orders/refund` with the same body shape and the version from that response.
 10. Remake a completed or handed-over order via POST `/orders/remake` in **Cashier** with `{orderId, version}` (the
     `version` from Cashier's GET `/orders`); the response is `202 {version, remake}`. The order is Placed again, and
     Barista's GET `/orders` lists it with its `remake`; start and complete it there as in steps 7 and 8, sending the
-    `version` Barista shows
+    `version` Barista shows. To try a refund after the remake, cancel the paid order before its next hand-over.
 
 ### EventStore
 
