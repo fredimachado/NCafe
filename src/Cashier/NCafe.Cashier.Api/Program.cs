@@ -1,7 +1,6 @@
 using MediatR;
 using NCafe.Cashier.Api.Messaging;
 using NCafe.Cashier.Api.Payments;
-using NCafe.Cashier.Api.Projections;
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Messages;
 using NCafe.Cashier.Domain.Payments;
@@ -20,11 +19,6 @@ builder.AddEventStore("eventstore");
 builder.AddRedisReadModels("redis");
 // The product catalog is kept from Admin's product messages; Cashier reads no stream it does not own.
 builder.AddReadModelWriter<Product>("redis");
-
-builder.Services.AddEventStoreProjectionService<Order>(builder.Configuration)
-                .AddHostedService<OrderProjectionService>();
-
-builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore");
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 builder.Services.AddScoped<ProductMessagesSubscriber>();

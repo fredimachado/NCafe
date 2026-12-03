@@ -3,7 +3,6 @@ using KurrentDB.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -29,7 +28,6 @@ public class CashierWebApplicationFactory<TProgram>
     public IReadModelRepository<Product> FakeProductRepository => _productRepository;
     public IReadModelWriter<Product> FakeProductWriter { get; } = A.Fake<IReadModelWriter<Product>>();
     public IReadModelRepository<Order> FakeOrderRepository { get; } = A.Fake<IReadModelRepository<Order>>();
-    public IProjectionService<Order> FakeOrderProjection { get; } = A.Fake<IProjectionService<Order>>();
 
     // The real fake behind a wrapper, so tests can assert what was charged.
     public IPaymentGateway PaymentGateway { get; } = A.Fake<IPaymentGateway>(options => options.Wrapping(new FakePaymentGateway()));
@@ -42,15 +40,6 @@ public class CashierWebApplicationFactory<TProgram>
         _repository = A.Fake<IRepository>();
         _productRepository = A.Fake<IReadModelRepository<Product>>();
     }
-
-    // Runs inside WebApplication.CreateBuilder, before Program.cs reads these flags. They belong to this host only;
-    // an environment variable would stay set for every later host in the test process.
-    protected override void ConfigureWebApplicationBuilder(IHostApplicationBuilder builder) =>
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["EventStore:EnableOutboxRelay"] = "false",
-            ["EventStore:EnableProjections"] = "false",
-        });
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -69,28 +58,26 @@ public class CashierWebApplicationFactory<TProgram>
                 d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(RabbitMqConsumerService)));
 
             services.RemoveAll<IReadModelWriter<Product>>();
-            services.RemoveAll<IProjectionService<Order>>();
             services.RemoveAll<IPaymentGateway>();
 
             services.AddSingleton(_repository);
             services.AddSingleton(_productRepository);
             services.AddSingleton(FakeProductWriter);
-            services.AddSingleton(FakeOrderProjection);
             services.AddSingleton(FakeOrderRepository);
             services.AddSingleton(PaymentGateway);
             // Registered as an instance, so the container never calls Dispose on the strict fake.
             services.AddSingleton(UnreachableBroker);
         });
 
-        // ConfigureTestServices runs after Program.cs has registered its services and before the host starts. A registered
-        // relay fails the test here, before it could create or consume a group on the developer's KurrentDB.
+        // Reject these registrations before the host can start a projector or relay against the developer's services.
         builder.ConfigureTestServices(services =>
         {
             if (services.Any(d => d.ImplementationType == typeof(EventStoreOutboxRelay)
-                               || d.ServiceType == typeof(KurrentDBPersistentSubscriptionsClient)))
+                               || d.ServiceType == typeof(KurrentDBPersistentSubscriptionsClient)
+                               || d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IProjectionService<>)))
             {
                 throw new InvalidOperationException(
-                    "The test host registered the outbox relay. Set EventStore:EnableOutboxRelay to false in ConfigureWebApplicationBuilder.");
+                    "The API registered a projection or the outbox relay; they run in the worker (README, \"Workers\").");
             }
         });
 

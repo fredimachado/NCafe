@@ -26,6 +26,9 @@
     <InternalsVisibleTo Include="NCafe.Cashier.Api.Tests" />
     <InternalsVisibleTo Include="NCafe.Barista.Api.Tests" />
     <InternalsVisibleTo Include="NCafe.Admin.Api.Tests" />
+    <InternalsVisibleTo Include="NCafe.Cashier.Worker.Tests" />
+    <InternalsVisibleTo Include="NCafe.Barista.Worker.Tests" />
+    <InternalsVisibleTo Include="NCafe.Admin.Worker.Tests" />
   </ItemGroup>
 
 </Project>

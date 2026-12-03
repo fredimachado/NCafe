@@ -2,7 +2,7 @@ using NCafe.Cashier.Domain.Projections;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Core.Projections;
 
-namespace NCafe.Cashier.Api.Projections;
+namespace NCafe.Cashier.Worker.Projections;
 
 public sealed class OrderProjectionService : BackgroundService
 {
