@@ -55,9 +55,11 @@ export function OrderTicket({ order, now, pending, onStart, onComplete }: {
           </Button>
         )}
         <Button type="button" className="h-10 flex-1" disabled={pending} aria-busy={pending} onClick={onComplete}>
-          <Check aria-hidden />
+          {/* A reload can show the ticket as started while this page's Start is still in flight. */}
+          {pending && started ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Check aria-hidden />}
           Complete
         </Button>
+        {pending && <span role="status" className="sr-only">Starting…</span>}
       </CardFooter>
     </Card>
   )

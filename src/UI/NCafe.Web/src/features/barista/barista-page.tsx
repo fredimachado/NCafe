@@ -26,6 +26,8 @@ const ordersKey = ['barista', 'orders']
 const preparedKey = ['barista', 'prepared']
 const startedKey = ['barista', 'started']
 const ticketGrid = 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
+// Orders GETs by when they were sent. Module scope, so a remount does not reset it.
+let getsSent = 0
 
 const liveStatus = {
   connecting: { label: 'Connecting…', dot: 'bg-amber-500' },
@@ -49,8 +51,7 @@ export function BaristaPage() {
     queryFn: async ({ client, signal }): Promise<OrdersData> => {
       // Read before the request is sent: a ledger change after this point may be newer than the response.
       const since = client.getQueryData<OrdersData>(ordersKey)?.ledger.clock ?? 0
-      // Monotonic for the document's life (a remount does not reset it), so it orders GETs by when they were sent.
-      const sent = performance.now()
+      const sent = ++getsSent
       const list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
       return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
@@ -66,10 +67,10 @@ export function BaristaPage() {
     queryClient.setQueryData<OrdersData>(ordersKey, (data = noOrders) => update(data))
   }
 
+  // The reload itself is the effect below, so a GET in flight is not cancelled: it settles first, and the next GET's
+  // `since` covers the conflict.
   function reloadAfterConflict(order: BaristaOrder) {
-    // Recorded before the reload starts, so the reload's `since` covers the conflict.
     record((data) => recordConflict(data, order.id))
-    void queryClient.invalidateQueries({ queryKey: ordersKey })
     toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
   }
 
@@ -122,7 +123,15 @@ export function BaristaPage() {
   const completingIds = useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId })
   const startingIds = useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId })
   const tickets = shown.filter(({ id }) => !completingIds.includes(id))
-  const outOfDate = hasUnresolvedConflict(orders.data) && orders.fetchStatus === 'idle'
+  const conflictUnresolved = hasUnresolvedConflict(orders.data)
+  const outOfDate = conflictUnresolved && orders.fetchStatus !== 'fetching'
+
+  // Reloads once nothing is fetching. Not after a failed GET (a hub write keeps the failure count): the alert's Retry
+  // takes over, so a failing server is not polled. A paused GET resumes by itself when the network returns.
+  const { refetch, fetchStatus, failureCount } = orders
+  useEffect(() => {
+    if (conflictUnresolved && fetchStatus === 'idle' && failureCount === 0) void refetch({ cancelRefetch: false })
+  }, [conflictUnresolved, fetchStatus, failureCount, refetch])
 
   const { label, dot } = liveStatus[connection]
 

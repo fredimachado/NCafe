@@ -180,13 +180,23 @@ test('keeps the later-sent list when an older GET is stored last', () => {
   const stored = store(store(undefined, [cleoOrder], 0, 3), [benOrder], 0, 2)
 
   expect(stored.fetched?.sent).toBe(3)
-  expect(stored.listed).toEqual({ [cleoOrder.id]: true, [benOrder.id]: true })
+  expect(stored.listed).toEqual({ [cleoOrder.id]: cleoOrder, [benOrder.id]: benOrder })
   expect(openOrders(stored)).toEqual([cleoOrder])
 
   const conflicted = recordConflict(store(undefined, [deeOrder], 0, 1), deeOrder.id)
   const clock = conflicted.ledger.clock
   const afterBoth = store(store(conflicted, [deeOrder], clock, 3), [deeOrder], clock - 1, 2)
   expect(openOrders(afterBoth)).toEqual([deeOrder])
+})
+
+test('never shows an older copy than a stored GET showed, while the later-sent GET decides the list', () => {
+  // The earlier-sent GET read Ana after another screen started her; the later-sent one read a projection behind it.
+  const earlierStoredFirst = store(store(undefined, [anaStarted], 0, 1), [ana], 0, 2)
+  const laterStoredFirst = store(store(undefined, [ana], 0, 2), [anaStarted], 0, 1)
+
+  expect(openOrders(earlierStoredFirst)).toEqual([anaStarted])
+  expect(openOrders(laterStoredFirst)).toEqual([anaStarted])
+  expect(openOrders(store(earlierStoredFirst, [], 0, 3))).toEqual([])
 })
 
 test('a failed completion keeps an announced ticket that a reload sent meanwhile omits', () => {
