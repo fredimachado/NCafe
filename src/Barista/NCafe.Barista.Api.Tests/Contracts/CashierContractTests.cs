@@ -48,7 +48,7 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
             A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Placed(0));
             var hub = A.Fake<IHubContext<OrderHub>>();
             A.CallTo(() => hub.Clients.All).Returns(A.Fake<IClientProxy>());
-            var subscriber = new OrderPlacedSubscriber(mediator, hub);
+            var subscriber = new CashierMessagesSubscriber(mediator, hub);
 
             await pact.ExpectsToReceive(OrderPlaced)
                 .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderPlacedMessage), configuredExchange: null))

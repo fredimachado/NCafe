@@ -7,7 +7,7 @@ using NCafe.Shared.Hubs;
 
 namespace NCafe.Barista.Api.Messaging;
 
-public sealed class OrderPlacedSubscriber(IMediator mediator, IHubContext<OrderHub> hubContext)
+public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<OrderHub> hubContext)
 {
     public async Task Handle(OrderPlacedMessage message)
     {
@@ -28,5 +28,17 @@ public sealed class OrderPlacedSubscriber(IMediator mediator, IHubContext<OrderH
                 message.CustomerName,
                 DateTimeOffset.UtcNow,
                 placed.Version));
+    }
+
+    public async Task Handle(OrderCanceledMessage message)
+    {
+        var result = await mediator.Send(new CancelOrder(message.Id, message.CanceledAt));
+        if (result is CancelOrderResult.CanceledBeforePlaced)
+        {
+            return;
+        }
+
+        // A retry must broadcast again if the first send failed after saving the cancel.
+        await hubContext.Clients.All.SendAsync("OrderCanceled", new CanceledOrder(message.Id));
     }
 }

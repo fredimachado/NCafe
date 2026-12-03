@@ -1,6 +1,7 @@
 using FakeItEasy;
 using Microsoft.AspNetCore.Mvc;
 using NCafe.Barista.Domain.Entities;
+using NCafe.Core.Domain;
 using NCafe.Core.Exceptions;
 using Shouldly;
 using System.Net;
@@ -56,5 +57,24 @@ public class CompleteOrderTests(BaristaWebApplicationFactory<Program> factory) :
         problem.ShouldNotBeNull();
         problem.Type.ShouldBe("/problems/version-conflict");
         problem.Detail.ShouldBe($"BaristaOrder '{id}' was changed by someone else.");
+    }
+
+    [Fact]
+    public async Task CompleteOrder_CanceledOrder_ReturnsConflictProblem()
+    {
+        var id = Guid.NewGuid();
+        var order = new BaristaOrder(id, [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");
+        order.Cancel(DateTimeOffset.UnixEpoch);
+        A.CallTo(() => _factory.FakeRepository.GetById<BaristaOrder>(id, 1)).Returns(order);
+
+        var response = await _client.PostAsJsonAsync("/orders/prepared", new { OrderId = id, Version = 1 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem.ShouldNotBeNull();
+        problem.Type.ShouldBe("https://tools.ietf.org/html/rfc9110#section-15.5.10");
+        problem.Detail.ShouldBe($"Order '{id}' was canceled.");
+        A.CallTo(() => _factory.FakeRepository.Save(A<AggregateRoot>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
     }
 }
