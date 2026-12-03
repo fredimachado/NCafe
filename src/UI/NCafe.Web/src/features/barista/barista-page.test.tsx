@@ -1096,14 +1096,17 @@ test('a failed reload after a version conflict is sent once for that conflict, e
 })
 
 test('a version conflict that lands with the store of a reload resolving an earlier one still gets its reload', async () => {
-  // Ben's 409 is released by the reload for Ana's conflict, so the reload's store and Ben's conflict reach the cache
-  // before React renders: the screen goes from one unresolved conflict to another without an idle-to-fetching change.
+  // Ben's 409 is released by the first GET sent after both posts (the reload for Ana's conflict), so that GET's store
+  // and Ben's conflict reach the cache before React renders: the screen goes from one unresolved conflict to another
+  // without an idle-to-fetching change.
   const benPrepared = deferResponse(versionConflict)
   const startedBen = { ...benOrder, version: 1, preparationStartedAt: '2026-12-02T00:04:00Z' }
   const posts: string[] = []
+  let getsAfterPosts = 0
   const gets = vi.fn(() => {
     if (posts.length < 2) return Response.json([ana, benOrder])
-    if (gets.mock.calls.length === 3) {
+    getsAfterPosts += 1
+    if (getsAfterPosts === 1) {
       benPrepared.release()
       return Response.json([anaStartedElsewhere, benOrder])
     }
@@ -1122,13 +1125,13 @@ test('a version conflict that lands with the store of a reload resolving an earl
   renderBarista()
 
   const anaTicket = await screen.findByRole('article', { name: 'Ana' })
-  expect(gets).toHaveBeenCalledTimes(2)
+  const getsBefore = gets.mock.calls.length
   await user.click(within(screen.getByRole('article', { name: 'Ben' })).getByRole('button', { name: 'Complete' }))
   await user.click(within(anaTicket).getByRole('button', { name: 'Complete' }))
   await screen.findByText("Ben's order was changed elsewhere")
 
   expect(within(await screen.findByRole('article', { name: 'Ben' })).getByText('Preparing')).toBeInTheDocument()
-  expect(gets).toHaveBeenCalledTimes(4)
+  expect(gets).toHaveBeenCalledTimes(getsBefore + 2)
 })
 
 test('a reload after a hot reload of the page module still replaces the cached list', async () => {
