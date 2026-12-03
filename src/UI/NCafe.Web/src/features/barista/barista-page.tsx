@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -15,12 +15,13 @@ import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
-import { ordersSchema, removeOrder, upsertOrder, type BaristaOrder } from './orders'
+import { keepNewerVersions, ordersSchema, removeOrder, startedSchema, upsertOrder, type BaristaOrder } from './orders'
 import { useOrderHub } from './use-order-hub'
 
 const { title, description, icon: Coffee } = stations.barista
 const ordersKey = ['barista', 'orders']
 const preparedKey = ['barista', 'prepared']
+const startedKey = ['barista', 'started']
 const ticketGrid = 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
 
 const liveStatus = {
@@ -52,7 +53,8 @@ export function BaristaPage() {
         for (const [id, order] of changes) {
           list = order ? upsertOrder(list, order) : removeOrder(list, id)
         }
-        return list
+        // A lagging GET must not bring back the Start button or a stale version for a ticket whose start was confirmed.
+        return keepNewerVersions(list, queryClient.getQueryData<BaristaOrder[]>(ordersKey) ?? [])
       } finally {
         if (changesDuringFetch.current === changes) changesDuringFetch.current = undefined
       }
@@ -101,11 +103,31 @@ export function BaristaPage() {
       toast.error(`Could not complete ${order.customerName}'s order`, { description: error.message })
     },
   })
-  const pendingOrderIds = useMutationState({
-    filters: { mutationKey: preparedKey, status: 'pending' },
-    select: ({ state: { variables } }) =>
-      variables && typeof variables === 'object' && 'id' in variables ? variables.id : undefined,
+  const start = useMutation({
+    mutationKey: startedKey,
+    mutationFn: async ({ id, version }: BaristaOrder) => startedSchema.parse(
+      await apiFetch<unknown>(baristaBaseAddress, 'orders/started', { method: 'POST', body: { orderId: id, version } })),
+    onSuccess: ({ version }, order) => {
+      const started = { ...order, version, preparationStartedAt: new Date().toISOString() }
+      changesDuringFetch.current?.set(order.id, started)
+      // Only update a ticket that is still shown; a completed one must not come back.
+      queryClient.setQueryData(ordersKey, (list: BaristaOrder[] = []) =>
+        list.some(({ id }) => id === order.id) ? upsertOrder(list, started) : list)
+    },
+    onError: (error, order) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: ordersKey })
+        toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
+        return
+      }
+      toast.error(`Could not start ${order.customerName}'s order`, { description: error.message })
+    },
   })
+  // A pending start or complete on a ticket disables both of its buttons.
+  const pendingOrderIds = [
+    ...useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId }),
+    ...useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId }),
+  ]
 
   const { label, dot } = liveStatus[connection]
   const tickets = orders.data ?? []
@@ -175,10 +197,15 @@ export function BaristaPage() {
         <section aria-label="Open orders" className={ticketGrid}>
           {tickets.map((order) => (
             <OrderTicket key={order.id} order={order} now={now}
-              pending={pendingOrderIds.includes(order.id)} onComplete={() => complete.mutate(order)} />
+              pending={pendingOrderIds.includes(order.id)}
+              onStart={() => start.mutate(order)} onComplete={() => complete.mutate(order)} />
           ))}
         </section>
       )}
     </>
   )
+}
+
+function pendingOrderId({ state: { variables } }: Mutation<unknown, Error, unknown, unknown>) {
+  return variables && typeof variables === 'object' && 'id' in variables ? variables.id : undefined
 }

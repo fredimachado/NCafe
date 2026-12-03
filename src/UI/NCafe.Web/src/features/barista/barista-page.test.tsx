@@ -40,6 +40,7 @@ const ana = {
   items: [{ name: 'Latte', quantity: 2 }],
   orderPlacedAt: '2026-12-02T00:00:00Z',
   version: 4,
+  preparationStartedAt: null,
 }
 const ben: HubOrder = {
   id: 'ben-order',
@@ -212,6 +213,7 @@ test('keeps a completed ticket out of an older reconnect response', async () => 
     items: ben.orderItems,
     orderPlacedAt: ben.orderPlacedAt,
     version: ben.version,
+    preparationStartedAt: null,
   }]))
   let isReconnecting = false
   const getOrders = vi.fn(() => isReconnecting ? reconnectOrders.respond() : Response.json([ana]))
@@ -236,4 +238,130 @@ test('keeps a completed ticket out of an older reconnect response', async () => 
 
   expect(await screen.findByRole('article', { name: 'Ben' })).toBeInTheDocument()
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
+test('starts a ticket, then completes it with the version the start returned', async () => {
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/started`) return Response.json({ version: 5 }, { status: 202 })
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+
+  expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/started`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":4}' }),
+  )
+  expect(await within(ticket).findByText('Preparing')).toBeInTheDocument()
+  expect(within(ticket).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":5}' }),
+  ))
+})
+
+test('shows an order the server reports as started as preparing', async () => {
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) {
+      return Response.json([{ ...ana, preparationStartedAt: '2026-12-02T00:03:00.1234567+00:00' }])
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  expect(within(ticket).getByText('Preparing')).toBeInTheDocument()
+  expect(within(ticket).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+  expect(within(ticket).getByRole('button', { name: 'Complete' })).toBeInTheDocument()
+})
+
+test('a version conflict on start reloads the orders and does not retry', async () => {
+  // Cleo is only in the reload after the POST, so seeing her proves the orders were reloaded.
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/started`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json(posted() ? [cleo] : [ana])
+    if (url === `${baristaBaseAddress}/orders/started`) {
+      return Response.json(
+        { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "BaristaOrder 'ana-order' was changed by someone else." },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  const urls = fetch.mock.calls.map(([url]) => url)
+  expect(urls.filter((url) => url === `${baristaBaseAddress}/orders/started`)).toHaveLength(1)
+  expect(urls.lastIndexOf(`${baristaBaseAddress}/orders`))
+    .toBeGreaterThan(urls.indexOf(`${baristaBaseAddress}/orders/started`))
+})
+
+test("shows the server's reason when starting an order fails", async () => {
+  const detail = "Cannot start preparing order 'ana-order' when it is completed."
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/started`) {
+      return Response.json({ title: 'Conflict', status: 409, detail }, {
+        status: 409,
+        headers: { 'Content-Type': 'application/problem+json' },
+      })
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+
+  expect(await screen.findByText(detail)).toBeInTheDocument()
+  expect(screen.getByText("Could not start Ana's order")).toBeInTheDocument()
+  expect(within(ticket).getByRole('button', { name: 'Start' })).toBeInTheDocument()
+})
+
+test('keeps a started ticket when an older reconnect response arrives', async () => {
+  // Barista's projection has not applied the start yet: the reload still has Ana at version 4, not started. Cleo is
+  // only in the reload, so seeing her proves it was applied.
+  let isReconnecting = false
+  const getOrders = vi.fn(() => Response.json(isReconnecting ? [ana, cleo] : [ana]))
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    if (url === `${baristaBaseAddress}/orders/started`) return Response.json({ version: 5 }, { status: 202 })
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+  await within(ticket).findByText('Preparing')
+  isReconnecting = true
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  const reloaded = screen.getByRole('article', { name: 'Ana' })
+  expect(within(reloaded).getByText('Preparing')).toBeInTheDocument()
+  expect(within(reloaded).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+  await user.click(within(reloaded).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":5}' }),
+  ))
 })

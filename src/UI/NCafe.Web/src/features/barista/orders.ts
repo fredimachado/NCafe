@@ -10,6 +10,7 @@ const items = z.array(z.object({ name: z.string(), quantity: z.number() }))
 export const ordersSchema = z.array(orderIdentity.extend({
   customerName: z.string(),
   items,
+  preparationStartedAt: z.iso.datetime({ offset: true }).nullable(),
 }))
 export type BaristaOrder = z.infer<typeof ordersSchema>[number]
 
@@ -26,7 +27,22 @@ export function fromHubOrder(order: HubOrder): BaristaOrder {
     items: order.orderItems,
     orderPlacedAt: order.orderPlacedAt,
     version: order.version,
+    // The hub announces new orders only, and a new order is never started.
+    preparationStartedAt: null,
   }
+}
+
+export const startedSchema = z.object({ version: z.number().int().nonnegative() })
+
+// A GET can read Barista's projection before it applied a write this screen already saw confirmed (a Start). Per
+// ticket, keep the local copy when its version is higher; otherwise take the fetched copy, which carries the server's
+// start time. Fetched-only orders are kept; nothing is added from `current`.
+export function keepNewerVersions(fetched: BaristaOrder[], current: BaristaOrder[]): BaristaOrder[] {
+  const local = new Map(current.map((order) => [order.id, order]))
+  return fetched.map((order) => {
+    const mine = local.get(order.id)
+    return mine && mine.version > order.version ? mine : order
+  })
 }
 
 export function upsertOrder(list: BaristaOrder[], order: BaristaOrder): BaristaOrder[] {
