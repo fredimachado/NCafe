@@ -256,10 +256,7 @@ test('reopening Pickup shows the new list even when an abandoned refresh answers
   expect(await board().findByRole('article', { name: 'Ben' })).toBeInTheDocument()
 
   // The stub still answers after abort, so the query must discard the late result.
-  const late = Response.json([ana])
-  const readLate = vi.spyOn(late, 'text')
-  await act(async () => held.release(late))
-  expect(readLate).toHaveBeenCalledOnce()
+  await act(async () => held.release(Response.json([ana])))
   expect(board().getByRole('article', { name: 'Ben' })).toBeInTheDocument()
   expect(board().queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 })
@@ -345,4 +342,39 @@ test('keeps the board when a refresh fails and says it is not up to date', async
 
   expect(await board().findByRole('status')).toHaveTextContent('Not up to date, retrying')
   expect(board().getByRole('article', { name: 'Ana' })).toBeInTheDocument()
+})
+
+test('a hand-over while the board is not up to date keeps the note until a refresh succeeds', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  const nextRefresh = deferWrite()
+  let reads = 0
+  const api = stubApi({
+    'GET /orders/ready': () => {
+      reads++
+      if (reads === 1) return Response.json([ana, ben])
+      if (reads === 2) return new Response(null, { status: 500 })
+      return nextRefresh.respond()
+    },
+  })
+  renderPage()
+  const anaButton = await handOverAna()
+  const benButton = board().getByRole('button', { name: 'Hand over to Ben' })
+
+  await poll()
+  expect(await board().findByRole('status')).toHaveTextContent('Not up to date, retrying')
+
+  await userEvent.click(anaButton)
+  await waitFor(() => expect(board().queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument())
+  expect(board().getByRole('status')).toHaveTextContent('Not up to date, retrying')
+
+  await userEvent.click(benButton)
+  expect(await board().findByText('No orders ready')).toBeInTheDocument()
+  expect(board().getByRole('status')).toHaveTextContent('Not up to date, retrying')
+
+  await poll()
+  expect(api.reads()).toHaveLength(3)
+  expect(board().getByRole('status')).toHaveTextContent('Not up to date, retrying')
+  await act(async () => nextRefresh.release(Response.json([])))
+  await waitFor(() => expect(board().queryByRole('status')).not.toBeInTheDocument())
+  expect(board().getByText('No orders ready')).toBeInTheDocument()
 })

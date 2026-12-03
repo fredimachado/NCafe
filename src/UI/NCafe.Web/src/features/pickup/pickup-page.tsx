@@ -24,7 +24,12 @@ export function PickupPage(): JSX.Element {
   const ready = useReadyOrders()
   const shown = awaitingPickup(ready.data)
   const moveOn = (order: ReadyOrder) =>
-    queryClient.setQueryData<PickupData>(readyOrdersKey, (data = noPickup) => recordMovedPast(data, order))
+    queryClient.setQueryData<PickupData>(
+      readyOrdersKey,
+      (data = noPickup) => recordMovedPast(data, order),
+      // Only a GET can confirm the list. Manual writes reset the status but preserve the error timestamp.
+      { updatedAt: queryClient.getQueryState(readyOrdersKey)?.dataUpdatedAt },
+    )
 
   // Option callbacks still record the result if someone leaves the board while the POST is pending.
   const handOver = useMutation({
@@ -56,7 +61,7 @@ export function PickupPage(): JSX.Element {
       <section aria-labelledby={sectionId} className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id={sectionId} className="text-lg font-semibold tracking-tight">Ready for pickup</h2>
-          {ready.data && ready.isError && (
+          {ready.data && (ready.isError || ready.errorUpdatedAt > ready.dataUpdatedAt) && (
             <p role="status" className="text-sm text-muted-foreground">Not up to date, retrying</p>
           )}
         </div>
