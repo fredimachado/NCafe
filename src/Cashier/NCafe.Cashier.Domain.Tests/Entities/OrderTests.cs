@@ -65,6 +65,8 @@ public class OrderTests
             new OrderPlacedItem(latte, "Latte", 2, 4m),
             new OrderPlacedItem(mocha, "Mocha", 2, 5m),
         ]);
+        @event.Total.ShouldBe(order.Total);
+        @event.Total.ShouldBe(18m);
     }
 
     [Fact]

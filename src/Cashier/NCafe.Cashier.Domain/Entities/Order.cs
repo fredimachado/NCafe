@@ -92,7 +92,7 @@ internal sealed class Order : AggregateRoot
         }
 
         var items = _items.Select(i => new OrderPlacedItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray();
-        RaiseEvent(new OrderPlaced(Id, customer, placedAt, items));
+        RaiseEvent(new OrderPlaced(Id, customer, placedAt, items, Total));
     }
 
     // Barista's progress only moves an order forward: Placed -> Preparing -> Completed, or Placed -> Completed.
