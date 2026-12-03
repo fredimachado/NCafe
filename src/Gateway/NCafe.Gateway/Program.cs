@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.Extensions.Options;
 using NCafe.Gateway;
+using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Transforms;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,12 @@ builder.Services.AddOptions<GatewayCorsOptions>()
     .Validate(
         options => options.AllowedOrigins is [_, ..] && options.AllowedOrigins.All(GatewayCorsOptions.IsOrigin),
         "Cors:AllowedOrigins must list one or more origins, each scheme://host[:port] with no path or trailing slash, for example http://localhost:5173.")
+    .ValidateOnStart();
+builder.Services.AddOptions<UpstreamConnectionOptions>()
+    .BindConfiguration(UpstreamConnectionOptions.SectionName)
+    .Validate(
+        options => options.PooledConnectionLifetime is not { } lifetime || lifetime >= TimeSpan.Zero,
+        "Upstream:PooledConnectionLifetime must be zero or positive, for example 00:00:00.")
     .ValidateOnStart();
 builder.Services.AddCors();
 builder.Services.AddOptions<CorsOptions>()
@@ -34,6 +41,7 @@ builder.Services.AddReverseProxy()
 
         return ValueTask.CompletedTask;
     }));
+builder.Services.AddSingleton<IForwarderHttpClientFactory, UpstreamForwarderHttpClientFactory>();
 
 var app = builder.Build();
 
