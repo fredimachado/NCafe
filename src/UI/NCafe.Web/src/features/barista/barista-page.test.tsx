@@ -11,7 +11,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { ConfigProvider } from '@/lib/config-context'
 import { routes } from '@/router'
-import type { HubOrder } from './orders'
+import { noOrders, type HubOrder } from './orders'
 
 const hub = vi.hoisted(() => ({
   on: vi.fn<(name: string, handler: (order: HubOrder) => void) => void>(),
@@ -842,6 +842,132 @@ test('shows that a start is in progress when a reload already shows the ticket a
   started.release()
   await waitFor(() => expect(within(ticket).queryByRole('status')).not.toBeInTheDocument())
 })
+
+test('a version conflict after a failed reload still reloads once by itself', async () => {
+  let reconnected = false
+  const getsAfterPost = () => urlsAfterPost(fetch.mock.calls).filter((url) => url === `${baristaBaseAddress}/orders`)
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) {
+      if (posted()) return Response.json([anaStartedElsewhere])
+      return reconnected ? new Response(null, { status: 503 }) : Response.json([ana])
+    }
+    if (url === `${baristaBaseAddress}/orders/prepared`) return versionConflict()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  reconnected = true
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+  await screen.findByText('Could not load orders')
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await screen.findByText("Ana's order was changed elsewhere")
+
+  expect(within(await screen.findByRole('article', { name: 'Ana' })).getByText('Preparing')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(getsAfterPost()).toHaveLength(1)
+})
+
+test('a failed reload after a version conflict is not repeated until Retry, even after an earlier failure', async () => {
+  // The reload after the conflict is held, so the page renders it in flight before it fails, as over a real network.
+  const followUp = deferResponse(() => new Response(null, { status: 503 }))
+  let reconnected = false
+  let retried = false
+  const getsAfterPost = () => urlsAfterPost(fetch.mock.calls).filter((url) => url === `${baristaBaseAddress}/orders`)
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) {
+      if (retried) return Response.json([anaStartedElsewhere])
+      if (posted()) return followUp.respond()
+      return reconnected ? new Response(null, { status: 503 }) : Response.json([ana])
+    }
+    if (url === `${baristaBaseAddress}/orders/prepared`) return versionConflict()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  reconnected = true
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+  await screen.findByText('Could not load orders')
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await screen.findByText("Ana's order was changed elsewhere")
+  await waitFor(() => expect(getsAfterPost()).toHaveLength(1))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  followUp.release()
+  await screen.findByText('Could not load orders')
+  receiveOrder(ben)
+  await screen.findByRole('article', { name: 'Ben' })
+  expect(getsAfterPost()).toHaveLength(1)
+
+  retried = true
+  await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
+  expect(within(await screen.findByRole('article', { name: 'Ana' })).getByText('Preparing')).toBeInTheDocument()
+  expect(getsAfterPost()).toHaveLength(2)
+})
+
+test('a version conflict that lands with the store of a reload resolving an earlier one still gets its reload', async () => {
+  // Ben's 409 is released by the reload for Ana's conflict, so the reload's store and Ben's conflict reach the cache
+  // before React renders: the screen goes from one unresolved conflict to another without an idle-to-fetching change.
+  const benPrepared = deferResponse(versionConflict)
+  const startedBen = { ...benOrder, version: 1, preparationStartedAt: '2026-12-02T00:04:00Z' }
+  const posts: string[] = []
+  const gets = vi.fn(() => {
+    if (posts.length < 2) return Response.json([ana, benOrder])
+    if (gets.mock.calls.length === 3) {
+      benPrepared.release()
+      return Response.json([anaStartedElsewhere, benOrder])
+    }
+    return Response.json([anaStartedElsewhere, startedBen])
+  })
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url === `${baristaBaseAddress}/orders`) return gets()
+    if (url === `${baristaBaseAddress}/orders/prepared`) {
+      const { orderId } = JSON.parse(String(init?.body))
+      posts.push(orderId)
+      return orderId === ana.id ? versionConflict() : benPrepared.respond()
+    }
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const anaTicket = await screen.findByRole('article', { name: 'Ana' })
+  expect(gets).toHaveBeenCalledTimes(2)
+  await user.click(within(screen.getByRole('article', { name: 'Ben' })).getByRole('button', { name: 'Complete' }))
+  await user.click(within(anaTicket).getByRole('button', { name: 'Complete' }))
+  await screen.findByText("Ben's order was changed elsewhere")
+
+  expect(within(await screen.findByRole('article', { name: 'Ben' })).getByText('Preparing')).toBeInTheDocument()
+  expect(gets).toHaveBeenCalledTimes(4)
+})
+
+test('a reload after a hot reload of the page module still replaces the cached list', async () => {
+  // A hot reload re-evaluates barista-page.tsx while the cache keeps the GET it stored before, with a higher ordinal.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(ordersKey, {
+    fetched: { orders: [ana], since: 0, sent: 1_000_000 }, ledger: noOrders.ledger, listed: { [ana.id]: ana },
+  })
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([cleo])
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista(queryClient)
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
+/** The URLs requested after the first Complete was posted. */
+function urlsAfterPost(calls: unknown[][]) {
+  const urls = calls.map(([url]) => String(url))
+  return urls.slice(urls.indexOf(`${baristaBaseAddress}/orders/prepared`) + 1)
+}
 
 /** Sends one GET through the page's own queryFn, without storing it, so a test can choose the store order. */
 function sendOrdersQuery(queryClient: QueryClient) {

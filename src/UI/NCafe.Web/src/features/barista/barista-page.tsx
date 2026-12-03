@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -16,7 +16,7 @@ import { useConfig } from '@/lib/config-context'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, hasUnresolvedConflict, keepNewest, noOrders, openOrders, ordersSchema, recordCompletion, recordConflict,
+  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersSchema, recordCompletion, recordConflict,
   recordFailedCompletion, recordStart, startedSchema, type BaristaOrder, type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
@@ -26,7 +26,8 @@ const ordersKey = ['barista', 'orders']
 const preparedKey = ['barista', 'prepared']
 const startedKey = ['barista', 'started']
 const ticketGrid = 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
-// Orders GETs by when they were sent. Module scope, so a remount does not reset it.
+// Orders GETs by when they were sent. Module scope, so a remount does not reset it; a hot reload does, so each GET also
+// goes above the cached list's ordinal.
 let getsSent = 0
 
 const liveStatus = {
@@ -50,8 +51,10 @@ export function BaristaPage() {
     queryKey: ordersKey,
     queryFn: async ({ client, signal }): Promise<OrdersData> => {
       // Read before the request is sent: a ledger change after this point may be newer than the response.
-      const since = client.getQueryData<OrdersData>(ordersKey)?.ledger.clock ?? 0
-      const sent = ++getsSent
+      const cached = client.getQueryData<OrdersData>(ordersKey)
+      const since = cached?.ledger.clock ?? 0
+      getsSent = Math.max(getsSent, cached?.fetched?.sent ?? 0) + 1
+      const sent = getsSent
       const list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
       return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
@@ -123,15 +126,19 @@ export function BaristaPage() {
   const completingIds = useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId })
   const startingIds = useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId })
   const tickets = shown.filter(({ id }) => !completingIds.includes(id))
-  const conflictUnresolved = hasUnresolvedConflict(orders.data)
-  const outOfDate = conflictUnresolved && orders.fetchStatus !== 'fetching'
+  const unresolvedConflict = latestUnresolvedConflict(orders.data)
+  const outOfDate = unresolvedConflict !== undefined && orders.fetchStatus !== 'fetching'
 
-  // Reloads once nothing is fetching. Not after a failed GET (a hub write keeps the failure count): the alert's Retry
-  // takes over, so a failing server is not polled. A paused GET resumes by itself when the network returns.
-  const { refetch, fetchStatus, failureCount } = orders
+  // Each conflict gets one reload, sent once nothing is fetching. If that reload fails, the alert's Retry takes over,
+  // so a failing server is not polled. A paused GET resumes by itself when the network returns.
+  const reloadedForConflict = useRef(0)
+  const { refetch, fetchStatus } = orders
   useEffect(() => {
-    if (conflictUnresolved && fetchStatus === 'idle' && failureCount === 0) void refetch({ cancelRefetch: false })
-  }, [conflictUnresolved, fetchStatus, failureCount, refetch])
+    if (unresolvedConflict === undefined || fetchStatus !== 'idle') return
+    if (unresolvedConflict <= reloadedForConflict.current) return
+    reloadedForConflict.current = unresolvedConflict
+    void refetch({ cancelRefetch: false })
+  }, [unresolvedConflict, fetchStatus, refetch])
 
   const { label, dot } = liveStatus[connection]
 

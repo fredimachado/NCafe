@@ -123,10 +123,11 @@ export function keepNewest(current: OrdersData = noOrders, incoming: OrdersData)
   return { fetched, ledger, listed }
 }
 
-/** True while an order refused with a version conflict waits for a GET sent after the refusal. */
-export function hasUnresolvedConflict(data: OrdersData | undefined): boolean {
-  if (!data) return false
-  return Object.values(data.ledger.conflicted).some((at) => isAwaitingReload(data, at))
+/** The clock of the newest version conflict still waiting for a GET sent after it, if any. */
+export function latestUnresolvedConflict(data: OrdersData | undefined): number | undefined {
+  if (!data) return undefined
+  const waiting = Object.values(data.ledger.conflicted).filter((at) => isAwaitingReload(data, at))
+  return waiting.length > 0 ? Math.max(...waiting) : undefined
 }
 
 /** The tickets to show, oldest first. */

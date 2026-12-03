@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  announceOrder, fromHubOrder, hasUnresolvedConflict, keepNewest, noOrders, openOrders, recordCompletion, recordConflict,
+  announceOrder, fromHubOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, recordCompletion, recordConflict,
   recordFailedCompletion, recordStart, type BaristaOrder, type HubOrder, type OrdersData,
 } from './orders'
 
@@ -209,15 +209,19 @@ test('a failed completion keeps an announced ticket that a reload sent meanwhile
   expect(openOrders(store(failed, [], failed.ledger.clock, 1))).toEqual([])
 })
 
-test('reports an unresolved conflict until a GET sent after it is stored', () => {
-  expect(hasUnresolvedConflict(noOrders)).toBe(false)
-  expect(hasUnresolvedConflict(undefined)).toBe(false)
-  const conflicted = recordConflict(store(undefined, [ana], 0, 1), ana.id)
+test('reports the newest unresolved conflict until a GET sent after it is stored', () => {
+  expect(latestUnresolvedConflict(noOrders)).toBeUndefined()
+  expect(latestUnresolvedConflict(undefined)).toBeUndefined()
+  const conflicted = recordConflict(store(undefined, [ana, benOrder], 0, 1), ana.id)
   const clock = conflicted.ledger.clock
 
-  expect(hasUnresolvedConflict(conflicted)).toBe(true)
-  expect(hasUnresolvedConflict(store(conflicted, [], clock - 1, 2))).toBe(true)
-  expect(hasUnresolvedConflict(store(conflicted, [], clock, 2))).toBe(false)
+  expect(latestUnresolvedConflict(conflicted)).toBe(clock)
+  expect(latestUnresolvedConflict(store(conflicted, [], clock - 1, 2))).toBe(clock)
+  expect(latestUnresolvedConflict(store(conflicted, [], clock, 2))).toBeUndefined()
+
+  const both = recordConflict(conflicted, benOrder.id)
+  expect(latestUnresolvedConflict(both)).toBe(both.ledger.clock)
+  expect(latestUnresolvedConflict(store(both, [], clock, 2))).toBe(both.ledger.clock)
 })
 
 function permutations<T>(items: T[]): T[][] {
