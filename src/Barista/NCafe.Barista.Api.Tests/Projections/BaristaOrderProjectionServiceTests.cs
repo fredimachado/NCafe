@@ -21,7 +21,7 @@ public class BaristaOrderProjectionServiceTests
                 updates.Add((getId, update)));
         using var service = new BaristaOrderProjectionService(projections);
         var id = Guid.NewGuid();
-        var started = new OrderPreparationStarted(id) { PreparationStartedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00") };
+        var started = new OrderPreparationStarted(id, 0) { PreparationStartedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00") };
         var model = new BaristaOrder { Id = id, CustomerName = "Ana", Items = [] };
 
         var (getId, update) = updates.ShouldHaveSingleItem();
