@@ -1,5 +1,5 @@
 import { useId, type JSX } from 'react'
-import { useMutation, useMutationState, useQueryClient, type Mutation } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { HandPlatter, RotateCw, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -10,6 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
+import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { awaitingPickup, noPickup, readyOrdersKey, recordMovedPast, useReadyOrders, type PickupData, type ReadyOrder } from './ready-orders'
 
@@ -118,8 +119,4 @@ function ReadyOrderCard({ order, pending, onHandOver }: { order: ReadyOrder; pen
       </CardHeader>
     </Card>
   )
-}
-
-function pendingOrderId({ state: { variables } }: Mutation<unknown, Error, unknown, unknown>) {
-  return variables && typeof variables === 'object' && 'id' in variables ? variables.id : undefined
 }

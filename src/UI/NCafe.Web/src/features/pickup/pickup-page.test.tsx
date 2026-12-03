@@ -231,12 +231,17 @@ test('a version conflict does not cancel a refresh in flight, and the next refre
   expect(api.reads()).toHaveLength(3)
 })
 
-test('leaving and reopening Pickup keeps a ready refresh in flight', async () => {
+test('reopening Pickup shows the new list even when an abandoned refresh answers late', async () => {
   usePollTimers()
   const held = deferWrite()
   let reads = 0
   const api = stubApi({
-    'GET /orders/ready': () => (++reads === 1 ? Response.json([ana]) : held.respond()),
+    'GET /orders/ready': () => {
+      reads++
+      if (reads === 1) return Response.json([ana])
+      if (reads === 2) return held.respond()
+      return Response.json([ben])
+    },
   })
   const { router } = renderPage()
   await handOverAna()
@@ -245,12 +250,18 @@ test('leaving and reopening Pickup keeps a ready refresh in flight', async () =>
   const signal = api.reads()[1].signal
 
   await act(() => router.navigate('/elsewhere'))
-  expect(signal?.aborted).toBe(false)
+  expect(signal?.aborted).toBe(true)
   await act(() => router.navigate('/pickup'))
-  expect(api.reads()).toHaveLength(2)
-
-  held.release(Response.json([ana, ben]))
+  expect(api.reads()).toHaveLength(3)
   expect(await board().findByRole('article', { name: 'Ben' })).toBeInTheDocument()
+
+  // The stub still answers after abort, so the query must discard the late result.
+  const late = Response.json([ana])
+  const readLate = vi.spyOn(late, 'text')
+  await act(async () => held.release(late))
+  expect(readLate).toHaveBeenCalledOnce()
+  expect(board().getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+  expect(board().queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 })
 
 test('a version conflict with no refresh in flight reloads at once', async () => {

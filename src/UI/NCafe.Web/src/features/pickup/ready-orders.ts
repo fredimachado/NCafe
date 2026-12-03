@@ -1,4 +1,4 @@
-import { QueryObserver, queryOptions, replaceEqualDeep, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { replaceEqualDeep, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { z } from 'zod'
 import { ordersRefreshInterval } from '@/features/cashier/orders'
 import { apiFetch } from '@/lib/api'
@@ -24,15 +24,9 @@ export const readyOrdersKey = ['cashier', 'ready-orders']
 
 export function useReadyOrders(): UseQueryResult<PickupData> {
   const { cashierBaseAddress } = useConfig()
-  const options = queryOptions({
+  return useQuery({
     queryKey: readyOrdersKey,
-    queryFn: async ({ client, signal }): Promise<PickupData> => {
-      // Query cancels a signal-aware GET when its last observer leaves. Keep it observed until it settles,
-      // so a route change cannot cancel or overlap it and every stored list is processed in send order.
-      const observer = new QueryObserver(client, { ...options, enabled: false })
-      const unsubscribe = observer.subscribe(({ fetchStatus }) => {
-        if (fetchStatus === 'idle') queueMicrotask(unsubscribe)
-      })
+    queryFn: async ({ signal }): Promise<PickupData> => {
       const orders = readyOrdersSchema.parse(await apiFetch<unknown>(cashierBaseAddress, '/orders/ready', { signal }))
       return { orders, movedPast: {} }
     },
@@ -43,7 +37,6 @@ export function useReadyOrders(): UseQueryResult<PickupData> {
     structuralSharing: (oldData, newData) =>
       replaceEqualDeep(oldData, mergePickup(oldData as PickupData | undefined, newData as PickupData)),
   })
-  return useQuery(options)
 }
 
 /** For both GET results and setQueryData writes. An absent or newer order retires its entry. */
