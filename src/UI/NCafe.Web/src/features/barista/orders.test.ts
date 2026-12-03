@@ -10,6 +10,7 @@ const ana: BaristaOrder = {
   items: [{ name: 'Latte', quantity: 2 }],
   orderPlacedAt: '2026-12-02T00:00:00Z',
   version: 0,
+  remake: 0,
   preparationStartedAt: null,
 }
 
@@ -19,6 +20,7 @@ const hubAna: HubOrder = {
   orderItems: [{ name: 'Flat white', quantity: 1 }],
   orderPlacedAt: ana.orderPlacedAt,
   version: 2,
+  remake: 0,
 }
 
 const anaStarted = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
@@ -38,8 +40,10 @@ test('maps the hub customer and items to the barista order', () => {
     items: hubAna.orderItems,
     orderPlacedAt: hubAna.orderPlacedAt,
     version: hubAna.version,
+    remake: hubAna.remake,
     preparationStartedAt: null,
   })
+  expect(fromHubOrder({ ...hubAna, version: 5, remake: 2 })).toMatchObject({ version: 5, remake: 2, preparationStartedAt: null })
 })
 
 test('shows fetched orders oldest first', () => {
@@ -76,13 +80,30 @@ test('a start never adds a ticket the fetch no longer lists', () => {
   expect(openOrders(store(started, [], 0, 2))).toEqual([])
 })
 
-test('never shows an order this page completed, whatever arrives later', () => {
-  const completed = recordCompletion(store(undefined, [ana], 0, 1), ana.id)
-  const refetched = store(completed, [ana], completed.ledger.clock, 2)
+test("never shows a copy at or below the revision this page's completion wrote", () => {
+  // Completing the v0 copy appends OrderPrepared at revision 1.
+  const completed = recordCompletion(store(undefined, [ana], 0, 1), ana)
+  const anaAtCompletion = { ...ana, version: 1 }
 
-  expect(openOrders(refetched)).toEqual([])
-  expect(openOrders(announceOrder(refetched, ana))).toEqual([])
-  expect(openOrders(recordStart(refetched, { ...ana, version: 9 }))).toEqual([])
+  expect(openOrders(completed)).toEqual([])
+  expect(openOrders(store(completed, [ana], completed.ledger.clock, 2))).toEqual([])
+  expect(openOrders(store(completed, [anaAtCompletion], completed.ledger.clock, 2))).toEqual([])
+  expect(openOrders(announceOrder(completed, anaAtCompletion))).toEqual([])
+  expect(openOrders(recordStart(completed, anaAtCompletion))).toEqual([])
+})
+
+test("shows a remake announced or fetched above this page's completion, with its remake", () => {
+  const completed = recordCompletion(store(undefined, [ana], 0, 1), ana)
+  const remade = { ...ana, version: 3, remake: 1 }
+
+  expect(openOrders(announceOrder(completed, remade))).toEqual([remade])
+  expect(openOrders(store(completed, [remade], completed.ledger.clock, 2))).toEqual([remade])
+})
+
+test('a remake announcement never brings back a canceled order', () => {
+  const canceled = recordCancellation(store(undefined, [ana], 0, 1), ana.id)
+
+  expect(announceOrder(canceled, { ...ana, version: 3, remake: 1 })).toBe(canceled)
 })
 
 test('never shows an order the hub said was canceled, whatever arrives later', () => {
@@ -101,16 +122,17 @@ test('ignores an announcement of a canceled order', () => {
 })
 
 test('ignores an announcement of an order the page already knows', () => {
-  const known: Record<string, OrdersData> = {
-    listed: store(undefined, [ana], 0, 1),
-    started: recordStart(noOrders, anaStarted),
-    completed: recordCompletion(noOrders, ana.id),
-    canceled: recordCancellation(noOrders, ana.id),
-    conflicted: recordConflict(noOrders, ana.id),
-    announced: announceOrder(noOrders, ana),
+  const known: Record<string, [OrdersData, BaristaOrder]> = {
+    listed: [store(undefined, [ana], 0, 1), ana],
+    started: [recordStart(noOrders, anaStarted), ana],
+    completed: [recordCompletion(noOrders, ana), ana],
+    canceled: [recordCancellation(noOrders, ana.id), ana],
+    announced: [announceOrder(noOrders, ana), ana],
+    'an older copy than one held': [store(undefined, [{ ...ana, version: 2 }], 0, 1), { ...ana, version: 1 }],
+    "a copy at the completion's revision": [recordCompletion(noOrders, ana), { ...ana, version: 1 }],
   }
-  for (const [how, data] of Object.entries(known)) {
-    expect(announceOrder(data, ana), how).toBe(data)
+  for (const [how, [data, copy]] of Object.entries(known)) {
+    expect(announceOrder(data, copy), how).toBe(data)
   }
 
   // A GET listed Ana, then a later GET left her out: she was completed elsewhere, so her late placement is stale.
@@ -157,7 +179,8 @@ test('holds its invariants in every order of announce, start, complete and two G
       if (step === 'announce') data = announceOrder(data, ana)
       if (step === 'start') data = recordStart(data, anaStarted)
       if (step === 'complete') {
-        data = recordCompletion(data, ana.id)
+        // The page completes the copy it shows; a response that lands while none is shown completed the placement.
+        data = recordCompletion(data, openOrders(data).find(({ id }) => id === ana.id) ?? ana)
         completed = true
       }
       if (step === 'send1') since[1] = data.ledger.clock
@@ -218,11 +241,52 @@ test('holds its invariants in every order of announce, start, cancel and two GET
   }
 })
 
+test('holds its invariants in every order of complete, remake announce, and two GETs', () => {
+  const events = ['complete', 'remake', 'send1', 'store1', 'send2', 'store2']
+  const orderings = permutations(events).filter((steps) =>
+    steps.indexOf('send1') < steps.indexOf('store1')
+    && steps.indexOf('send2') < steps.indexOf('store2')
+    && steps.indexOf('send1') < steps.indexOf('send2'))
+  expect(orderings).toHaveLength(90)
+  // The page completes the started copy (v1), which writes revision 2; Cashier's remake then reopens the ticket at v3.
+  const remade = { ...anaStarted, version: 3, remake: 1, preparationStartedAt: null }
+
+  for (const steps of orderings) {
+    let data = noOrders
+    const since = { 1: 0, 2: 0 }
+    let completed = false
+    let remakeArrived = false
+    let highest = -1
+    steps.forEach((step, index) => {
+      if (step === 'complete') {
+        data = recordCompletion(data, anaStarted)
+        completed = true
+      }
+      if (step === 'remake') data = announceOrder(data, remade)
+      if (step === 'send1') since[1] = data.ledger.clock
+      if (step === 'send2') since[2] = data.ledger.clock
+      // GET 1 read the projection before the completion, GET 2 after the remake.
+      if (step === 'store1') data = store(data, [anaStarted], since[1], 1)
+      if (step === 'store2') data = store(data, [remade], since[2], 2)
+      if (step === 'remake' || step === 'store2') remakeArrived = true
+
+      const shown = openOrders(data).find(({ id }) => id === ana.id)
+      const story = steps.slice(0, index + 1).join(' → ')
+      if (completed && !remakeArrived) expect(shown, `${story}: a completed order is shown`).toBeUndefined()
+      if (remakeArrived) expect(shown, `${story}: the remake is not shown`).toEqual(remade)
+      if (shown) {
+        expect(shown.version, `${story}: the shown version dropped`).toBeGreaterThanOrEqual(highest)
+        highest = shown.version
+      }
+    })
+  }
+})
+
 test('shows exactly the fetched list, less what this page completed, once a fetch is sent after every change', () => {
   let data = store(undefined, [ana, cleoOrder, deeOrder], 0, 1)
   data = announceOrder(data, benOrder)
   data = recordStart(data, anaStarted)
-  data = recordCompletion(data, cleoOrder.id)
+  data = recordCompletion(data, cleoOrder)
   data = recordConflict(data, deeOrder.id)
   const anaNewer = { ...anaStarted, version: 2 }
   const cleoFetched = { ...cleoOrder, version: 1 }

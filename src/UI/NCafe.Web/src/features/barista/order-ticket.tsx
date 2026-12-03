@@ -4,7 +4,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
-import { formatRelativeTime } from '@/lib/format'
+import { formatRelativeTime, remakeLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { BaristaOrder } from './orders'
 
@@ -35,6 +35,7 @@ export function OrderTicket({ order, now, pending, onStart, onComplete }: {
             {formatRelativeTime(order.orderPlacedAt, now)}
           </time>
         </div>
+        {order.remake > 0 && <Badge variant="outline" className="shrink-0">{remakeLabel(order.remake)}</Badge>}
         {started && <Badge variant="secondary" className="shrink-0">Preparing</Badge>}
       </CardHeader>
       <CardContent className="flex-1">

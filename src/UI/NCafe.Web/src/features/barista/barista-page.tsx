@@ -84,7 +84,7 @@ export function BaristaPage() {
       const next = announceOrder(data, order)
       if (next === data) return
       queryClient.setQueryData(ordersKey, next)
-      toast.info(`New order · ${order.customerName}`)
+      toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
     },
     onCanceled(id) {
       const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
@@ -104,7 +104,7 @@ export function BaristaPage() {
     mutationFn: ({ id, version }: BaristaOrder) =>
       apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id, version } }),
     onSuccess: (_data, order) => {
-      record((data) => recordCompletion(data, order.id))
+      record((data) => recordCompletion(data, order))
       const { ledger } = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
       if (!Object.hasOwn(ledger.canceled, order.id)) {
         toast.success(`${order.customerName}'s order is ready`)
