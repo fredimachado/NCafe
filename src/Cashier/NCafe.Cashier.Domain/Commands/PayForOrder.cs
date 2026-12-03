@@ -27,12 +27,23 @@ internal sealed class PayForOrderHandler(
         var token = new PaymentToken(command.PaymentToken);
         var order = await repository.GetById<Order>(command.OrderId, command.Version)
             ?? throw new OrderNotFoundException(command.OrderId);
-        if (order.ChargeFor() is not { } charge)
+
+        var pendingBefore = order.GetPendingEvents().Count;
+        if (order.RequestCharge(token, timeProvider.GetUtcNow()) is not { } requested)
         {
             return new PaymentOutcome(command.Version, ReadModels.PaymentStatus.Paid, null);
         }
 
-        var result = await gateway.Charge(new PaymentRequest(charge.IdempotencyKey, charge.Amount, token), cancellationToken);
+        // A new request is stored before the gateway is asked, so an answer lost after this line is found again by the
+        // next pay or a cancel. A conflict here charged nothing: it is the screen's 409. An attempt already requested and
+        // unresolved raised nothing, and is sent again as stored.
+        if (order.GetPendingEvents().Count > pendingBefore)
+        {
+            await repository.Save(order);
+        }
+
+        var charge = requested.Charge;
+        var result = await gateway.Charge(requested.ToRequest(), cancellationToken);
         var recordedAt = timeProvider.GetUtcNow();
         for (var save = 1; ; save++)
         {
@@ -45,7 +56,7 @@ internal sealed class PayForOrderHandler(
             {
                 // The screen's version decided the charge, and the gateway has answered. Barista's progress landing
                 // meanwhile must not lose that answer, so it is recorded on the latest revision, unless another request
-                // already recorded this attempt.
+                // or a cancel already recorded this attempt.
                 order = await repository.GetLatest<Order>(command.OrderId);
                 if (order is null || !order.AwaitsPayment(charge))
                 {

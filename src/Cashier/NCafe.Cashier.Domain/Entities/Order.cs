@@ -10,6 +10,7 @@ namespace NCafe.Cashier.Domain.Entities;
 internal enum OrderStatus
 {
     New,
+    Abandoned,
     Canceled,
     Placed,
     Preparing,
@@ -22,6 +23,8 @@ internal enum PaymentStatus
     Unpaid,
     Declined,
     Paid,
+    RefundFailed,
+    Refunded,
 }
 
 internal sealed class Order : AggregateRoot
@@ -50,6 +53,14 @@ internal sealed class Order : AggregateRoot
     public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
     public Customer Customer { get; private set; }
     public decimal Total { get; private set; }
+
+    // Set by OrderChargeRequested and cleared by the attempt's answer: while it is set, the gateway may hold money for it.
+    public RequestedCharge UnresolvedCharge { get; private set; }
+    public string PaymentReference { get; private set; }
+    public decimal PaidAmount { get; private set; }
+    public int RefundAttempts { get; private set; }
+    public string RefundFailureReason { get; private set; }
+    public bool OwesRefund => Status == OrderStatus.Canceled && Payment is PaymentStatus.Paid or PaymentStatus.RefundFailed;
 
     public void AddItem(OrderItem orderItem)
     {
@@ -106,8 +117,20 @@ internal sealed class Order : AggregateRoot
         RaiseEvent(new OrderPlaced(Id, customer, placedAt, items, Total));
     }
 
-    public PaymentCharge ChargeFor()
+    // Null when the order is paid. The request is stored before the gateway is asked, so an answer lost after that is
+    // found again. While an attempt is unresolved it is returned unchanged, with its stored token, and nothing is
+    // raised: the gateway answers its first result only for the same key and token.
+    public RequestedCharge RequestCharge(PaymentToken token, DateTimeOffset requestedAt)
     {
+        Guard.Against.Null(token);
+        Guard.Against.Default(requestedAt);
+
+        // Before the Paid check: a canceled order's money is being returned, so a repeat pay is refused, not answered Paid.
+        if (Status is OrderStatus.Canceled or OrderStatus.Abandoned)
+        {
+            throw new CannotPayOrderException(Id);
+        }
+
         if (Payment == PaymentStatus.Paid)
         {
             return null;
@@ -118,10 +141,18 @@ internal sealed class Order : AggregateRoot
             throw new CannotPayOrderException(Id);
         }
 
-        return NextCharge;
+        if (UnresolvedCharge is not null)
+        {
+            return UnresolvedCharge;
+        }
+
+        // The attempt advances only when an answer is stored.
+        var charge = NextCharge;
+        RaiseEvent(new OrderChargeRequested(Id, charge.Attempt, charge.Amount, token.Value, requestedAt));
+        return UnresolvedCharge;
     }
 
-    public bool AwaitsPayment(PaymentCharge charge) => Payment != PaymentStatus.Paid && IsPayable && charge == NextCharge;
+    public bool AwaitsPayment(PaymentCharge charge) => UnresolvedCharge?.Charge == charge;
 
     public void RecordPayment(PaymentCharge charge, PaymentResult result, DateTimeOffset at)
     {
@@ -145,8 +176,72 @@ internal sealed class Order : AggregateRoot
     private bool IsPayable => Status is OrderStatus.Placed or OrderStatus.Preparing or OrderStatus.Completed;
     private PaymentCharge NextCharge => new(Id, PaymentAttempts + 1, Total);
 
+    // A cart is abandoned; a placed order, also a completed one not yet handed over, is canceled and its drink written off.
+    public void Cancel(DateTimeOffset canceledAt)
+    {
+        Guard.Against.Default(canceledAt);
+
+        // The gateway may hold money for this attempt. Its answer is stored first, so the refund is decided on facts.
+        if (UnresolvedCharge is { } unresolved)
+        {
+            throw new InvalidOperationException(
+                $"Order '{Id}' has an unresolved charge (attempt {unresolved.Charge.Attempt}); record its answer before canceling.");
+        }
+
+        switch (Status)
+        {
+            case OrderStatus.New:
+                RaiseEvent(new OrderAbandoned(Id, canceledAt));
+                return;
+            case OrderStatus.Placed or OrderStatus.Preparing or OrderStatus.Completed:
+                RaiseEvent(new OrderCanceled(Id, canceledAt));
+                return;
+            case OrderStatus.Abandoned or OrderStatus.Canceled:
+                return;
+            default:
+                throw new CannotCancelOrderException(Id);
+        }
+    }
+
+    // Null when nothing is owed: the order was never paid, or the refund is recorded.
+    public RefundCharge RefundFor()
+    {
+        if (Status != OrderStatus.Canceled)
+        {
+            throw new CannotRefundOrderException(Id);
+        }
+
+        return OwesRefund ? NextRefund : null;
+    }
+
+    public bool AwaitsRefund(RefundCharge refund) => OwesRefund && refund == NextRefund;
+
+    public void RecordRefund(RefundCharge refund, RefundResult result, DateTimeOffset at)
+    {
+        Guard.Against.Null(refund);
+        Guard.Against.Null(result);
+        Guard.Against.Default(at);
+
+        if (!AwaitsRefund(refund))
+        {
+            throw new ArgumentException($"Order '{Id}' does not await refund attempt {refund.Attempt}.", nameof(refund));
+        }
+
+        RaiseEvent(result switch
+        {
+            RefundResult.Refunded refunded => new OrderRefunded(Id, refund.Attempt, refund.Amount, Guard.Against.NullOrEmpty(refunded.Reference), at),
+            RefundResult.Failed failed => new OrderRefundFailed(Id, refund.Attempt, refund.Amount, Guard.Against.NullOrEmpty(failed.Reason), at),
+            _ => throw new ArgumentOutOfRangeException(nameof(result)),
+        });
+    }
+
+    // The attempt advances only when an answer is stored, so a lost save repeats the same key.
+    private RefundCharge NextRefund => new(Id, RefundAttempts + 1, PaidAmount, PaymentReference);
+
     // An order moves forward from Placed to Preparing, Completed and HandedOver. Barista's messages can arrive out
     // of order or be redelivered, so a step already reached or passed changes nothing, including after hand-over.
+    // Barista may also start or finish a drink before it hears of a cancel; that drink is written off, so progress on a
+    // canceled order changes nothing either.
     public void StartPreparation(DateTimeOffset startedAt)
     {
         Guard.Against.Default(startedAt);
@@ -156,10 +251,10 @@ internal sealed class Order : AggregateRoot
             case OrderStatus.Placed:
                 RaiseEvent(new OrderPreparationStarted(Id, startedAt));
                 return;
-            case OrderStatus.Preparing or OrderStatus.Completed or OrderStatus.HandedOver:
+            case OrderStatus.Preparing or OrderStatus.Completed or OrderStatus.HandedOver or OrderStatus.Canceled:
                 return;
             default:
-                // New, and Canceled until 6.3 decides what progress means for a canceled order.
+                // New and Abandoned: Barista never heard of a cart.
                 throw new CannotPrepareOrderException(Id);
         }
     }
@@ -173,7 +268,7 @@ internal sealed class Order : AggregateRoot
             case OrderStatus.Placed or OrderStatus.Preparing:
                 RaiseEvent(new OrderCompleted(Id, completedAt));
                 return;
-            case OrderStatus.Completed or OrderStatus.HandedOver:
+            case OrderStatus.Completed or OrderStatus.HandedOver or OrderStatus.Canceled:
                 return;
             default:
                 throw new CannotPrepareOrderException(Id);
@@ -246,15 +341,41 @@ internal sealed class Order : AggregateRoot
 
     private void Apply(OrderHandedOver @event) => Status = OrderStatus.HandedOver;
 
+    private void Apply(OrderAbandoned @event) => Status = OrderStatus.Abandoned;
+
+    private void Apply(OrderCanceled @event) => Status = OrderStatus.Canceled;
+
+    private void Apply(OrderChargeRequested @event) =>
+        UnresolvedCharge = new RequestedCharge(
+            new PaymentCharge(Id, @event.Attempt, @event.Amount), new PaymentToken(@event.PaymentToken));
+
     private void Apply(OrderPaid @event)
     {
         Payment = PaymentStatus.Paid;
         PaymentAttempts = @event.Attempt;
+        PaymentReference = @event.Reference;
+        PaidAmount = @event.Amount;
+        UnresolvedCharge = null;
     }
 
     private void Apply(OrderPaymentDeclined @event)
     {
         Payment = PaymentStatus.Declined;
         PaymentAttempts = @event.Attempt;
+        UnresolvedCharge = null;
+    }
+
+    private void Apply(OrderRefunded @event)
+    {
+        Payment = PaymentStatus.Refunded;
+        RefundAttempts = @event.Attempt;
+        RefundFailureReason = null;
+    }
+
+    private void Apply(OrderRefundFailed @event)
+    {
+        Payment = PaymentStatus.RefundFailed;
+        RefundAttempts = @event.Attempt;
+        RefundFailureReason = @event.Reason;
     }
 }

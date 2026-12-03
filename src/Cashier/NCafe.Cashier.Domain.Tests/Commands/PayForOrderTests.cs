@@ -52,9 +52,10 @@ public class PayForOrderTests
         var outcome = await _handler.Handle(new PayForOrder(order.Id, Token, Version), CancellationToken.None);
 
         _charged.ShouldHaveSingleItem().ShouldBe(new PaymentRequest($"{order.Id:N}-1", 9m, new PaymentToken(Token)));
-        var (saved, appended) = _saved.ShouldHaveSingleItem();
-        saved.ShouldBeSameAs(order);
-        var paid = appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaid>();
+        _saved.Count.ShouldBe(2);
+        _saved.ShouldAllBe(save => save.Order == order);
+        _saved[0].Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderChargeRequested>();
+        var paid = _saved[1].Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaid>();
         paid.Attempt.ShouldBe(1);
         paid.Amount.ShouldBe(9m);
         paid.Reference.ShouldBe("ref-1");
@@ -71,7 +72,9 @@ public class PayForOrderTests
 
         var outcome = await _handler.Handle(new PayForOrder(order.Id, Token, Version), CancellationToken.None);
 
-        var declined = _saved.ShouldHaveSingleItem().Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaymentDeclined>();
+        _saved.Count.ShouldBe(2);
+        _saved[0].Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderChargeRequested>();
+        var declined = _saved[1].Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaymentDeclined>();
         declined.Attempt.ShouldBe(1);
         declined.Reason.ShouldBe("Card declined.");
         declined.DeclinedAt.ShouldBe(_clock.GetUtcNow());
@@ -149,7 +152,36 @@ public class PayForOrderTests
     }
 
     [Fact]
-    public async Task Pay_WhenTheGatewayFails_SavesNothing()
+    public async Task Pay_StoresTheChargeRequestBeforeAskingTheGateway()
+    {
+        var order = PlacedOrder();
+        LoadsAtVersion(order);
+
+        await _handler.Handle(new PayForOrder(order.Id, Token, Version), CancellationToken.None);
+
+        var requested = _saved[0].Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderChargeRequested>();
+        (requested.Id, requested.Attempt, requested.Amount, requested.PaymentToken, requested.RequestedAt)
+            .ShouldBe((order.Id, 1, 9.00m, Token, _clock.GetUtcNow()));
+        A.CallTo(() => _repository.Save(order)).MustHaveHappened()
+            .Then(A.CallTo(() => _gateway.Charge(A<PaymentRequest>._, A<CancellationToken>._)).MustHaveHappened());
+    }
+
+    [Fact]
+    public async Task Pay_WhenTheChargeRequestLosesItsSave_ChargesNothing()
+    {
+        var order = PlacedOrder();
+        LoadsAtVersion(order);
+        A.CallTo(() => _repository.Save(A<Order>._)).ThrowsAsync(new AggregateConflictException(typeof(Order), order.Id));
+
+        await Should.ThrowAsync<AggregateConflictException>(
+            () => _handler.Handle(new PayForOrder(order.Id, Token, Version), CancellationToken.None));
+
+        _charged.ShouldBeEmpty();
+        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task Pay_WhenTheGatewayFails_KeepsOnlyTheChargeRequest()
     {
         var order = PlacedOrder();
         LoadsAtVersion(order);
@@ -159,7 +191,42 @@ public class PayForOrderTests
         await Should.ThrowAsync<HttpRequestException>(
             () => _handler.Handle(new PayForOrder(order.Id, Token, Version), CancellationToken.None));
 
-        A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
+        _saved.ShouldHaveSingleItem().Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderChargeRequested>();
+    }
+
+    // The gateway promises the first answer only for the same key and token, so the stored request is sent again.
+    [Fact]
+    public async Task Pay_WithADifferentTokenWhileAnAttemptIsUnresolved_ReplaysTheStoredRequest()
+    {
+        var order = PlacedOrder(Requested);
+        LoadsAtVersion(order);
+
+        var outcome = await _handler.Handle(new PayForOrder(order.Id, "tok_decline", Version), CancellationToken.None);
+
+        _charged.ShouldHaveSingleItem().ShouldBe(new PaymentRequest($"{order.Id:N}-1", 9m, new PaymentToken(Token)));
+        _saved.ShouldHaveSingleItem().Appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaid>();
+        outcome.ShouldBe(new PaymentOutcome(Version + 1, ViewPayment.Paid, null));
+    }
+
+    [Fact]
+    public async Task Pay_WhenACancelResolvedTheChargeFirst_ThrowsVersionConflict()
+    {
+        var first = PlacedOrder();
+        LoadsAtVersion(first);
+        A.CallTo(() => _repository.GetLatest<Order>(first.Id)).Returns(PlacedOrder(first.Id, Requested, Paid, Canceled));
+        var saves = 0;
+        A.CallTo(() => _repository.Save(A<Order>._))
+            .Invokes((AggregateRoot saved) => CaptureSave(saved))
+            .ReturnsLazily(() => ++saves == 1
+                ? Task.FromResult(Version + 1)
+                : Task.FromException<long>(new AggregateConflictException(typeof(Order), first.Id)));
+
+        await Should.ThrowAsync<AggregateConflictException>(
+            () => _handler.Handle(new PayForOrder(first.Id, Token, Version), CancellationToken.None));
+
+        _charged.ShouldHaveSingleItem();
+        _saved.Count.ShouldBe(2);
+        _saved.ShouldAllBe(save => save.Order == first);
     }
 
     [Fact]
@@ -167,24 +234,24 @@ public class PayForOrderTests
     {
         var first = PlacedOrder();
         LoadsAtVersion(first);
-        var latest = PlacedOrder(first.Id, order => order.StartPreparation(_clock.GetUtcNow()));
+        var latest = PlacedOrder(first.Id, Requested, order => order.StartPreparation(_clock.GetUtcNow()));
         A.CallTo(() => _repository.GetLatest<Order>(first.Id)).Returns(latest);
         var saves = 0;
         A.CallTo(() => _repository.Save(A<Order>._))
             .Invokes((AggregateRoot saved) => CaptureSave(saved))
-            .ReturnsLazily(() => ++saves == 1
+            .ReturnsLazily(() => ++saves == 2
                 ? Task.FromException<long>(new AggregateConflictException(typeof(Order), first.Id))
-                : Task.FromResult(Version + 2));
+                : Task.FromResult(Version + saves));
 
         var outcome = await _handler.Handle(new PayForOrder(first.Id, Token, Version), CancellationToken.None);
 
         _charged.ShouldHaveSingleItem();
-        _saved.Count.ShouldBe(2);
+        _saved.Count.ShouldBe(3);
         var (saved, appended) = _saved.Last();
         saved.ShouldBeSameAs(latest);
         appended.ShouldHaveSingleItem().ShouldBeOfType<OrderPaid>().Attempt.ShouldBe(1);
         saved.Status.ShouldBe(OrderStatus.Preparing);
-        outcome.ShouldBe(new PaymentOutcome(Version + 2, ViewPayment.Paid, null));
+        outcome.ShouldBe(new PaymentOutcome(Version + 3, ViewPayment.Paid, null));
     }
 
     [Fact]
@@ -192,14 +259,18 @@ public class PayForOrderTests
     {
         var first = PlacedOrder();
         LoadsAtVersion(first);
-        A.CallTo(() => _repository.GetLatest<Order>(first.Id)).Returns(PlacedOrder(first.Id, Paid));
-        A.CallTo(() => _repository.Save(A<Order>._)).ThrowsAsync(new AggregateConflictException(typeof(Order), first.Id));
+        A.CallTo(() => _repository.GetLatest<Order>(first.Id)).Returns(PlacedOrder(first.Id, Requested, Paid));
+        var saves = 0;
+        A.CallTo(() => _repository.Save(A<Order>._))
+            .ReturnsLazily(() => ++saves == 1
+                ? Task.FromResult(Version + 1)
+                : Task.FromException<long>(new AggregateConflictException(typeof(Order), first.Id)));
 
         await Should.ThrowAsync<AggregateConflictException>(
             () => _handler.Handle(new PayForOrder(first.Id, Token, Version), CancellationToken.None));
 
         _charged.ShouldHaveSingleItem();
-        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappenedTwiceExactly();
     }
 
     [Fact]
@@ -207,14 +278,18 @@ public class PayForOrderTests
     {
         var first = PlacedOrder();
         LoadsAtVersion(first);
-        A.CallTo(() => _repository.GetLatest<Order>(first.Id)).ReturnsLazily(() => PlacedOrder(first.Id));
-        A.CallTo(() => _repository.Save(A<Order>._)).ThrowsAsync(new AggregateConflictException(typeof(Order), first.Id));
+        A.CallTo(() => _repository.GetLatest<Order>(first.Id)).ReturnsLazily(() => PlacedOrder(first.Id, Requested));
+        var saves = 0;
+        A.CallTo(() => _repository.Save(A<Order>._))
+            .ReturnsLazily(() => ++saves == 1
+                ? Task.FromResult(Version + 1)
+                : Task.FromException<long>(new AggregateConflictException(typeof(Order), first.Id)));
 
         await Should.ThrowAsync<AggregateConflictException>(
             () => _handler.Handle(new PayForOrder(first.Id, Token, Version), CancellationToken.None));
 
         _charged.ShouldHaveSingleItem();
-        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappened(3, Times.Exactly);
+        A.CallTo(() => _repository.Save(A<Order>._)).MustHaveHappened(4, Times.Exactly);
         A.CallTo(() => _repository.GetLatest<Order>(first.Id)).MustHaveHappenedTwiceExactly();
     }
 
@@ -222,12 +297,15 @@ public class PayForOrderTests
     public async Task Pay_AfterALostSave_ChargesAgainWithTheSameKey()
     {
         var id = Guid.NewGuid();
-        A.CallTo(() => _repository.GetById<Order>(id, Version)).ReturnsLazily(() => PlacedOrder(id));
+        // The second pay loads what the first one stored: the order's last event is the charge request.
+        var loads = 0;
+        A.CallTo(() => _repository.GetById<Order>(id, Version))
+            .ReturnsLazily(() => ++loads == 1 ? PlacedOrder(id) : PlacedOrder(id, Requested));
         var saves = 0;
         A.CallTo(() => _repository.Save(A<Order>._))
-            .ReturnsLazily(() => ++saves == 1
+            .ReturnsLazily(() => ++saves == 2
                 ? Task.FromException<long>(new InvalidOperationException("the store went away"))
-                : Task.FromResult(Version + 1));
+                : Task.FromResult(Version + saves));
 
         await Should.ThrowAsync<InvalidOperationException>(
             () => _handler.Handle(new PayForOrder(id, Token, Version), CancellationToken.None));
@@ -247,14 +325,24 @@ public class PayForOrderTests
     private void LoadsAtVersion(Order order) =>
         A.CallTo(() => _repository.GetById<Order>(order.Id, Version)).Returns(order);
 
+    // Only the events raised since this order's previous save: the fake repository never clears pending events, and a
+    // pay saves twice (the request, then the answer).
     private void CaptureSave(AggregateRoot saved)
     {
         var order = (Order)saved;
-        _saved.Add((order, order.GetPendingEvents().Skip(_pendingBefore[order]).ToArray()));
+        var pending = order.GetPendingEvents();
+        _saved.Add((order, pending.Skip(_pendingBefore[order]).ToArray()));
+        _pendingBefore[order] = pending.Count;
     }
 
+    private void Requested(Order order) =>
+        order.RequestCharge(new PaymentToken(Token), _clock.GetUtcNow().AddMinutes(-2));
+
     private void Paid(Order order) =>
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-0"), _clock.GetUtcNow().AddMinutes(-1));
+        order.RecordPayment(order.RequestCharge(new PaymentToken(Token), _clock.GetUtcNow().AddMinutes(-2)).Charge,
+            new PaymentResult.Approved("ref-0"), _clock.GetUtcNow().AddMinutes(-1));
+
+    private void Canceled(Order order) => order.Cancel(_clock.GetUtcNow().AddMinutes(-1));
 
     private Order PlacedOrder(params Action<Order>[] then) => PlacedOrder(Guid.NewGuid(), then);
 

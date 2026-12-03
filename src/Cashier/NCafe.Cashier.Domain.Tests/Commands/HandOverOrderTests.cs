@@ -72,7 +72,9 @@ public class HandOverOrderTests
     }
 
     private void Pay(Order order) =>
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), _clock.GetUtcNow().AddMinutes(-3));
+        order.RecordPayment(
+            order.RequestCharge(new PaymentToken("tok_approve"), _clock.GetUtcNow().AddMinutes(-3)).Charge,
+            new PaymentResult.Approved("ref-1"), _clock.GetUtcNow().AddMinutes(-3));
 
     private Order PreparingOrder()
     {
