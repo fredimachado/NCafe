@@ -1035,6 +1035,11 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
    the ticket again with a **Remake** mark and the toast `Remake · {name}`. Start and complete it, then hand it over
    on the Pickup page. To try a refund on the remade order, cancel it before that hand-over.
 
+![NCafe in action: create and edit a product, place and pay for Sam's order, start and complete it in Barista, hand it over at Pickup](images/ncafe-in-action.gif?raw=true)
+
+The GIF is recorded by `tools/demo-gif/record.mjs` with Playwright, against the running app with empty data. The
+comment at the top of the script says how to run it.
+
 Or, you can use Swagger for example:
 
 1. Create a product via the POST `/products` endpoint in **Admin**

@@ -1,0 +1,11 @@
+{
+  "name": "ncafe-demo-gif",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "record": "node record.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
