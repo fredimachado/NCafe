@@ -21,6 +21,8 @@ builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configuration)
                 .AddHostedService<BaristaOrderProjectionService>();
 
+builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore");
+
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 builder.Services.AddScoped<OrderPlacedSubscriber>();
 
