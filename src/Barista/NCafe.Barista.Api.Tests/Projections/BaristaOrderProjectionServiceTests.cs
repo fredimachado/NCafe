@@ -30,4 +30,37 @@ public class BaristaOrderProjectionServiceTests
         getId(started).ShouldBe(id);
         model.PreparationStartedAt.ShouldBe(started.PreparationStartedAt);
     }
+
+    [Fact]
+    public void OrderCanceled_MarksTheOrderCanceled()
+    {
+        var projections = A.Fake<IProjectionService<BaristaOrder>>();
+        var updates = new List<(GetModelId<OrderCanceled> GetId, ModelUpdate<OrderCanceled, BaristaOrder> Update)>();
+        A.CallTo(() => projections.OnUpdate(A<GetModelId<OrderCanceled>>._, A<ModelUpdate<OrderCanceled, BaristaOrder>>._))
+            .Invokes((GetModelId<OrderCanceled> getId, ModelUpdate<OrderCanceled, BaristaOrder> update) =>
+                updates.Add((getId, update)));
+        using var service = new BaristaOrderProjectionService(projections);
+        var id = Guid.NewGuid();
+        var canceled = new OrderCanceled(id, DateTimeOffset.UnixEpoch);
+        var model = new BaristaOrder { Id = id, CustomerName = "Ana", Items = [] };
+
+        var (getId, update) = updates.ShouldHaveSingleItem();
+        update(canceled, model);
+
+        getId(canceled).ShouldBe(id);
+        model.IsCanceled.ShouldBeTrue();
+        model.CanceledAt.ShouldBe(canceled.CanceledAt);
+    }
+
+    [Fact]
+    public void OrderCanceledBeforePlaced_HasNoHandler()
+    {
+        var projections = A.Fake<IProjectionService<BaristaOrder>>();
+
+        using var service = new BaristaOrderProjectionService(projections);
+
+        A.CallTo(() => projections.OnCreate(A<Func<OrderCanceledBeforePlaced, BaristaOrder>>._)).MustNotHaveHappened();
+        A.CallTo(() => projections.OnUpdate(A<GetModelId<OrderCanceledBeforePlaced>>._,
+            A<ModelUpdate<OrderCanceledBeforePlaced, BaristaOrder>>._)).MustNotHaveHappened();
+    }
 }

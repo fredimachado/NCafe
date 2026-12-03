@@ -14,7 +14,7 @@ internal sealed class GetOrdersHandler(IReadModelRepository<BaristaOrder> orderR
     public async Task<BaristaOrder[]> Handle(GetOrders query, CancellationToken cancellationToken)
     {
         return (await _orderRepository.GetAll())
-            .Where(order => !order.IsCompleted)
+            .Where(order => !order.IsCompleted && !order.IsCanceled)
             .OrderBy(order => order.OrderPlacedAt)
             .ToArray();
     }

@@ -36,8 +36,8 @@ internal sealed class PlaceOrderHandler(IRepository repository, ILogger<PlaceOrd
         }
         catch (AggregateConflictException)
         {
-            // A new BaristaOrder always appends with NoStream, so a conflict means this order id is already stored.
-            logger.LogInformation("Order {OrderId} was already placed; ignoring the duplicate.", command.Id);
+            // A new order appends with NoStream. A conflict means placement or cancel already started the stream.
+            logger.LogInformation("Order {OrderId} was already placed or canceled before it arrived; ignoring placement.", command.Id);
             return new PlaceOrderResult.AlreadyPlaced();
         }
     }

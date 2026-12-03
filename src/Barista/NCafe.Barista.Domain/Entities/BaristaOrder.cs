@@ -28,13 +28,41 @@ public sealed class BaristaOrder : AggregateRoot
     public IReadOnlyCollection<ValueObjects.OrderItem> Items { get; private set; }
     public string Customer { get; private set; }
     public bool IsCompleted { get; private set; }
+    public bool IsCanceled { get; private set; }
+    public DateTimeOffset? CanceledAt { get; private set; }
     public DateTimeOffset? OrderPlacedAt { get; private set; }
     public DateTimeOffset? OrderPreparedAt { get; private set; }
     public DateTimeOffset? PreparationStartedAt { get; private set; }
 
-    // Once only, and never after completion. Completing does not require a start.
+    public static BaristaOrder CanceledBeforePlaced(Guid id, DateTimeOffset canceledAt)
+    {
+        Guard.Against.Default(id);
+        Guard.Against.Default(canceledAt);
+
+        var order = new BaristaOrder();
+        order.RaiseEvent(new OrderCanceledBeforePlaced(id, canceledAt));
+        return order;
+    }
+
+    public void Cancel(DateTimeOffset canceledAt)
+    {
+        Guard.Against.Default(canceledAt);
+        if (IsCanceled)
+        {
+            return;
+        }
+
+        RaiseEvent(new OrderCanceled(Id, canceledAt));
+    }
+
+    // Once only, and never after completion or cancel. Completing does not require a start.
     public void StartPreparation()
     {
+        if (IsCanceled)
+        {
+            throw new CannotPrepareCanceledOrderException(Id);
+        }
+
         if (IsCompleted)
         {
             throw new CannotStartPreparationException(Id);
@@ -50,6 +78,11 @@ public sealed class BaristaOrder : AggregateRoot
 
     public void CompletePreparation()
     {
+        if (IsCanceled)
+        {
+            throw new CannotPrepareCanceledOrderException(Id);
+        }
+
         if (IsCompleted)
         {
             return;
@@ -73,5 +106,19 @@ public sealed class BaristaOrder : AggregateRoot
     {
         IsCompleted = true;
         OrderPreparedAt = @event.OrderPreparedAt;
+    }
+
+    private void Apply(OrderCanceled @event) => ApplyCancel(@event.CanceledAt);
+
+    private void Apply(OrderCanceledBeforePlaced @event)
+    {
+        Id = @event.Id;
+        ApplyCancel(@event.CanceledAt);
+    }
+
+    private void ApplyCancel(DateTimeOffset canceledAt)
+    {
+        IsCanceled = true;
+        CanceledAt = canceledAt;
     }
 }
