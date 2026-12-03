@@ -230,14 +230,17 @@ the order back to Placed. Payment does not change: a remake raises no charge req
 Unpaid Completed order can be remade but still needs payment before hand-over. Cashier's relay publishes
 `OrderRemakeRequestedMessage` to Barista, which records the request under the same event name and reopens the ticket:
 not started, not completed, at the remake's stream revision. Barista announces the reopened ticket with the same
-`ReceiveOrder` hub method as a placement, carrying `version` and `remake`, and lists it again in `GET /orders`.
-Barista's Start and Complete on the reopened ticket send the remake number back on their progress messages, so Cashier
-moves the order through Preparing to Completed again, and once it is Paid it is ready for pickup and can be handed over
-again. A progress message from an earlier preparation is acknowledged without a change, so a late completion of the
-first drink never completes the remake; one with a remake number Cashier never requested is dead-lettered (see Barista's
-order progress messages above). A remade order is Placed, so it can be canceled: a cancel after any number of remakes
-refunds the amount paid once. A cancel stays final on Barista's side too: a remake request for a canceled ticket is
-ignored (the write-off stands), whichever of the two messages Barista handles first and however often each is delivered.
+`ReceiveOrder` hub method as a placement, carrying `version` and `remake`, and lists it again in `GET /orders`. A
+redelivery of that remake, or of the original placement, announces the ticket's current state while the order is open
+(current remake, stream revision, placement time and `preparationStartedAt`), and nothing once it is completed or
+canceled. Barista's Start and Complete on the reopened ticket send the remake number back on their progress messages, so
+Cashier moves the order through Preparing to Completed again, and once it is Paid it is ready for pickup and can be
+handed over again. A progress message from an earlier preparation is acknowledged without a change, so a late completion
+of the first drink never completes the remake; one with a remake number Cashier never requested is dead-lettered (see
+Barista's order progress messages above). A remade order is Placed, so it can be canceled: a cancel after any number of
+remakes refunds the amount paid once. A cancel stays final on Barista's side too: a remake request for a canceled ticket
+is ignored (the write-off stands), whichever of the two messages Barista handles first and however often each is
+delivered.
 
 If your demo data predates `OrderPlaced.Total`, pickup's completion timestamp, payment on the order view, or remakes,
 [reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the order view. Events and read models
@@ -264,10 +267,10 @@ take its broker-side delivery count above the default limit of 20. Changing the 
 queues requires a new queue name or manual deletion of the old queue.
 
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
-Barista acknowledges a redelivered order it already stored without storing or announcing it again, and a redelivered
-cancel the same way (it still broadcasts `OrderCanceled` so a missed hub send is resent). A redelivered remake request,
-or one a later remake already replaced, stores nothing; while the reopened ticket is still not started, Barista
-announces it again so a missed hub send is resent. Cashier acknowledges a progress message its order already reached,
+Barista acknowledges a redelivered placement or remake without storing again. While the order is open it announces the
+ticket's current state through `ReceiveOrder` so a missed hub send is resent; once the order is completed or canceled,
+or was never placed, it announces nothing. A redelivered cancel stores nothing when already applied and still broadcasts
+`OrderCanceled` so a missed hub send is resent. Cashier acknowledges a progress message its order already reached,
 including after a cancel, and one from an earlier preparation, without storing anything. When Barista finishes a drink
 that Cashier has already canceled, the drink is written off: Cashier keeps the cancel, and a Paid order is refunded (or
 left **Refund due** for **Retry refund**). A charge answer lost to a crash is found again from its stored request on the
@@ -299,14 +302,16 @@ In the management UI, with `rabbitmq_shovel_management` enabled, a queue's page 
 Both Barista instances consume `OrderPlacedMessage`, `OrderCanceledMessage` and `OrderRemakeRequestedMessage` from one
 durable, non-exclusive RabbitMQ quorum queue each (`CashierMessagesSubscriber`). RabbitMQ sends each delivery to one
 consumer. Each consumer has a prefetch of 1 and manually acknowledges the message after the handler succeeds.
-`PlaceOrder` appends with `NoStream`. If the stream already exists on redelivery, it returns `AlreadyPlaced`, so Barista
-acknowledges the duplicate without another write or hub announcement. `CancelOrder` loads the latest revision and, on a
+`PlaceOrder` appends with `NoStream`. If the stream already exists on redelivery, it loads the latest revision and
+returns `Placed` with that ticket while the order is open, or `Ignored` once it is closed, so Barista acknowledges the
+duplicate without another write and announces only while open. `CancelOrder` loads the latest revision and, on a
 conflict, reloads and tries again (up to three times) before the consumer's own retries take over. A cancel that
 overtakes its placement starts the stream with `OrderCanceledBeforePlaced`; a later placement then meets an existing
 stream and is ignored as a duplicate. A cancel on a placed or completed ticket stores `OrderCanceled` (a completed drink
 is a write-off). `RemakeOrder` loads the latest revision and retries a conflicting save the same way. It reopens a
-ticket under a remake number above the one it holds and ignores a canceled ticket or a number it already holds or
-passed, so a remake and a cancel handled in either order, any number of times, end with the ticket canceled.
+ticket under a remake number above the one it holds. A canceled ticket, or a number it already holds or passed, stores
+nothing and returns `Reopened` with the current ticket while the order is open, or `Ignored` once it is closed, so a
+remake and a cancel handled in either order, any number of times, end with the ticket canceled.
 `GET /orders` excludes canceled tickets and lists a reopened ticket again, sorted by its original placement time, so a
 remake comes ahead of orders placed after it. Start or Complete on a canceled order returns 409 with detail
 `Order '{id}' was canceled.`
@@ -321,11 +326,15 @@ Either instance can handle Start or Complete. Barista checks the screen's versio
 KurrentDB checks the expected stream revision on append. A version conflict returns 409 with
 `/problems/version-conflict` and the page reloads the order list.
 
-The SignalR Redis backplane uses the `barista` channel prefix. When one instance sends `ReceiveOrder` (a placement, or a
-reopened ticket at its remake's version with its `remake`) or `OrderCanceled` with `{ id }`, the backplane passes it to
-clients connected to either instance. The web client uses
-WebSockets only with `skipNegotiation: true`, so it connects in one request and needs no session affinity. WebSocket
-handshakes are outside the browser's CORS rules. `OrderHub` exposes no client-callable methods.
+The SignalR Redis backplane uses the `barista` channel prefix. Hub methods are typed on `IOrderHubClient`. When one
+instance sends `ReceiveOrder` (a placement, a reopened ticket, or a redelivery of either while the order is open),
+`OrderStarted` (the hub order after an appended Start), `OrderCompleted` with `{ id, version }` after an appended
+Complete, or `OrderCanceled` with `{ id }`, the backplane passes it to clients connected to either instance. The API
+sends `OrderStarted` and `OrderCompleted` through `BoardAnnouncer` after the write: a failed send is logged and the
+HTTP answer still succeeds, so other tabs catch up on a later `GET /orders`. The consumer lets a failed `ReceiveOrder`
+or `OrderCanceled` propagate so RabbitMQ redelivers. The web client uses WebSockets only with `skipNegotiation: true`,
+so it connects in one request and needs no session affinity. WebSocket handshakes are outside the browser's CORS rules.
+`OrderHub` exposes no client-callable methods.
 
 On graceful shutdown, the consumer stops admitting new handler attempts, including retries. It cancels its broker
 subscriptions, waits for deliveries in flight to finish and acknowledge on success, then closes its channels.
@@ -336,15 +345,19 @@ is disposed when its abort finishes. A broker cancel or close failure before the
 and logs a Warning with its consumer tag. Channels the broker reports as already closed take the Debug path.
 A repeat stop call shares the first call's task and deadline.
 
-If an instance crashes after `PlaceOrder` saves the order and before SignalR sends `ReceiveOrder`, a redelivery
-finds `AlreadyPlaced` and skips the announcement. A Redis backplane send failure after the save can leave the same
-gap. Once the projection catches up, the page can pick up the order on its next `GET /orders`.
+If an instance crashes after `PlaceOrder` saves the order and before SignalR sends `ReceiveOrder`, a redelivery finds
+the open ticket and announces its current state. A Redis backplane send failure after a Start or Complete leaves those
+tabs to catch up on the board's next reconcile `GET /orders`.
 
-The Barista page does not poll, so a tab can also miss a remake or a cancel for a while. A tab that is reconnecting when
-the `OrderCanceled` broadcast goes out keeps showing the ticket if a remake announcement for it arrives later. A tab
-that reloads its list while Barista's projection still holds the completed copy of a remade ticket hides the announced
-remake. In both cases the tab is right again after its next `GET /orders` that reads an up-to-date projection. A
-periodic reconcile of the board would close this gap; it is not built yet.
+The Barista board reconciles itself. While the page is mounted and visible, a tick every 10 s sends `GET /orders` on a
+clock that cache writes (hub messages, the board's own Start or Complete) do not reset. A tick while a GET is already in
+flight reuses that GET: it neither cancels it nor sends a second one. Showing a hidden tab sends one GET. A hub
+reconnect, or a restart after the connection closed, always sends a fresh GET even while the tab is hidden. After
+SignalR's automatic reconnect gives up, the page restarts the connection every 5 s until it unmounts. A GET that read a
+lagging projection can hide a fresh announcement until the first successful GET sent after the projection caught up is
+stored; that GET goes out within one interval plus the duration of any GET in flight at a tick. While GETs fail, the
+"Could not load orders" alert stays even when hub messages arrive; tickets already listed stay, and the next successful
+GET clears the alert.
 
 #### Integration rule
 
@@ -552,8 +565,10 @@ in the same state, and Cashier ignores progress its order already reached or tha
   progress event and message carries it (`Remake`).
 - **Remake request**: `OrderRemakeRequested` on Cashier's order stream, sent to Barista as
   `OrderRemakeRequestedMessage`. Barista records it under the same event name.
-- **Reopened ticket**: a Barista ticket that a remake made open again: not started, not completed, at the remake's
-  version, and announced again through `ReceiveOrder`.
+- **Ticket**: Barista's view of an open order for the board and the hub: id, stream revision, remake, customer, items,
+  placement time and optional `preparationStartedAt`. Built by the aggregate (`ToTicket`) and mapped to the hub `Order`.
+- **Reopened ticket**: a Barista ticket a remake made open again: not completed, not canceled, at the remake's version,
+  announced through `ReceiveOrder`. A redelivery announces its current state while the order stays open.
 - **Stale progress message**: a progress message whose remake number is below the order's current one. Cashier
   acknowledges it and changes nothing.
 - **Refund**: returning the amount paid on a canceled order through `IPaymentGateway.Refund`.
@@ -733,12 +748,15 @@ records a payment answer after `PayForOrder` already charged at the screen's ver
 write landed first.
 
 The Barista screen shows `GET /orders` corrected by its ledger, because a GET can read the projection before it applied a
-write the screen already saw. A copy of an order at or below the revision the screen's own completion wrote is never
-shown again; a remake reopens the ticket at a higher version, so that copy is shown again. A start the screen saw
-confirmed is never undone within the same preparation; a remake opens the next preparation unstarted, at a higher
-version. An order the hub said was canceled is never shown again, a remake announcement included. An order a GET lacks
-is shown only if the hub announced it after that GET was sent. Starting or completing a ticket never cancels a reload.
-The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
+write the screen already saw. Hub copies include placements, remakes, redelivered announcements while the order is open,
+and starts (`OrderStarted`). Completions come from the page's own Complete or from `OrderCompleted` on the hub; a copy
+at or below that completion revision is never shown again, and a remake reopens the ticket at a higher version so that
+copy is shown again. A failed own Complete re-stamps only an announcement of the same preparation (version at or below
+the one sent), so a later remake completed elsewhere is not brought back. A start the screen saw confirmed is never
+undone within the same preparation; a remake opens the next preparation unstarted, at a higher version. An order the hub
+said was canceled is never shown again, a remake announcement included. An order a GET lacks is shown only if the hub
+announced it after that GET was sent. Starting or completing a ticket never cancels a reload. The ledger lasts as long
+as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
 
 The Pickup board keeps the versions it handed over or saw refused as stale in its cached query so a GET that reads a
 lagging projection cannot bring a name back.
@@ -831,9 +849,11 @@ Glossary:
   order and uses the total carried by `OrderPlaced`. It also holds `payment`, `paidAt`, `paymentDeclineReason`,
   `canceledAt`, `refundFailureReason` and `remake`. Abandoned carts never appear.
 - **Order status** is Placed, Preparing, Completed, HandedOver or Canceled. Redis and the API write the status by name.
-- **Ledger (Barista page)**: what one Barista screen learned itself (announced orders, its confirmed starts and
-  completions, cancels from the hub, and writes refused with a version conflict), kept beside the last fetched list so a
-  GET that read a lagging projection cannot undo it.
+- **Ledger (Barista page)**: what one Barista screen learned itself (announced orders including redelivered copies and
+  pushed starts, completions from its own Complete or from `OrderCompleted`, cancels from the hub, and writes refused
+  with a version conflict), kept beside the last fetched list so a GET that read a lagging projection cannot undo it.
+- **Board reconcile**: the Barista page's own reload of `GET /orders` every 10 s while visible, on show, and on hub
+  reconnect or restart after close, so a missed hub message or a lagging projection is corrected without a click.
 - **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made at this
   revision: an integration message, or a payment gateway's answer recorded after `PayForOrder` checked the screen's
   version. `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
