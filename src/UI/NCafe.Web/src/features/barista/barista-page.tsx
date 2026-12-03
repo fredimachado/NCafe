@@ -19,9 +19,9 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval, ordersSchema,
-  recordCancellation, recordCompletion, recordConflict, recordFailedCompletion, recordStart, startedSchema,
-  type BaristaOrder, type OrdersData,
+  announceOrder, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval,
+  ordersSchema, recordAnnouncedCompletion, recordCancellation, recordCompletion, recordConflict, recordFailedCompletion,
+  recordStart, startedSchema, type BaristaOrder, type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
 
@@ -83,20 +83,35 @@ export function BaristaPage() {
     toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
   }
 
+  // Applies a hub message and writes only a change, so a repeated message neither toasts nor touches the query's state.
+  // Returns the data before the change, or undefined when nothing changed.
+  function learn(update: (data: OrdersData) => OrdersData): OrdersData | undefined {
+    const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
+    const next = update(data)
+    if (next === data) return undefined
+    queryClient.setQueryData(ordersKey, next)
+    return data
+  }
+
   const connection = useOrderHub(baristaBaseAddress, {
     onOrder(order) {
-      const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
-      const next = announceOrder(data, order)
-      if (next === data) return
-      queryClient.setQueryData(ordersKey, next)
-      toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
+      const before = learn((data) => announceOrder(data, order))
+      // A newer copy of a ticket already on the board (a redelivered announcement, now started) is not news.
+      if (before && isNewTicket(before, order)) {
+        toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
+      }
+    },
+    // No toast for a Start or Complete from the hub: the Preparing badge, or the ticket leaving, is the news, and the
+    // completing tab already says "ready" (its hub message can arrive before its own response).
+    onStarted(order) {
+      learn((data) => announceOrder(data, order))
+    },
+    onCompleted(completed) {
+      learn((data) => recordAnnouncedCompletion(data, completed))
     },
     onCanceled(id) {
-      const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
-      const order = openOrders(data).find((order) => order.id === id)
-      const next = recordCancellation(data, id)
-      if (next === data) return
-      queryClient.setQueryData(ordersKey, next)
+      const before = learn((data) => recordCancellation(data, id))
+      const order = before && openOrders(before).find((order) => order.id === id)
       if (order) toast.warning(`${order.customerName}'s order was canceled`, { description: 'Stop preparing it.' })
     },
     onReconnected() {

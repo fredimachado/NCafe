@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { HttpTransportType, HubConnectionBuilder } from '@microsoft/signalr'
-import { fromHubOrder, hubCanceledSchema, hubOrderSchema, type BaristaOrder } from './orders'
+import {
+  fromHubOrder, hubCanceledSchema, hubCompletedSchema, hubOrderSchema, type BaristaOrder, type HubCompleted,
+} from './orders'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 
 export function useOrderHub(baseAddress: string, handlers: {
   onOrder(order: BaristaOrder): void
+  /** A screen started a ticket, this page's own starts included: its copy at the start's version. */
+  onStarted(order: BaristaOrder): void
+  /** A screen completed a ticket, this page's own completions included. */
+  onCompleted(completed: HubCompleted): void
   onCanceled(id: string): void
   /** After an automatic reconnect or a restart after close; reloads even while the tab is hidden. */
   onReconnected(): void
@@ -35,6 +41,16 @@ export function useOrderHub(baseAddress: string, handlers: {
       if (disposed) return
       const result = hubOrderSchema.safeParse(payload)
       if (result.success) latestHandlers.current.onOrder(fromHubOrder(result.data))
+    })
+    connection.on('OrderStarted', (payload: unknown) => {
+      if (disposed) return
+      const result = hubOrderSchema.safeParse(payload)
+      if (result.success) latestHandlers.current.onStarted(fromHubOrder(result.data))
+    })
+    connection.on('OrderCompleted', (payload: unknown) => {
+      if (disposed) return
+      const result = hubCompletedSchema.safeParse(payload)
+      if (result.success) latestHandlers.current.onCompleted(result.data)
     })
     connection.on('OrderCanceled', (payload: unknown) => {
       if (disposed) return

@@ -109,6 +109,18 @@ function cancelOrder(id: string) {
   act(() => handler?.({ id }))
 }
 
+/** Another tab started the ticket: the hub sends its copy at the start's version. */
+function startElsewhere(order: HubOrder) {
+  const handler = hub.on.mock.calls.findLast(([name]) => name === 'OrderStarted')?.[1]
+  act(() => handler?.(order))
+}
+
+/** Another tab completed the ticket: `version` is the revision OrderPrepared was stored at. */
+function completeElsewhere(completed: { id: string; version: number }) {
+  const handler = hub.on.mock.calls.findLast(([name]) => name === 'OrderCompleted')?.[1]
+  act(() => handler?.(completed))
+}
+
 function reconnect() {
   act(() => hub.onreconnected.mock.lastCall?.[0]())
 }
@@ -1362,6 +1374,129 @@ test('a failed completion does not bring back a later remake that a reload sent 
 
   expect(await screen.findByText("Could not complete Ana's order")).toBeInTheDocument()
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
+test("another tab's start shows the ticket as preparing, with no toast and no reload", async () => {
+  const getOrders = vi.fn(() => Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  startElsewhere({ ...anaHub, version: 5, preparationStartedAt: anaStartedElsewhere.preparationStartedAt })
+
+  expect(await within(ticket).findByText('Preparing')).toBeInTheDocument()
+  expect(within(ticket).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+  expect(await shownToasts()).toEqual([])
+})
+
+test("another tab's start shows an order this tab missed, already preparing", async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([])))
+  renderBarista()
+  await screen.findByText('No open orders')
+
+  startElsewhere({ ...ben, version: 1, preparationStartedAt: '2026-12-02T00:04:00Z' })
+
+  const ticket = await screen.findByRole('article', { name: 'Ben' })
+  expect(within(ticket).getByText('Preparing')).toBeInTheDocument()
+  expect(await shownToasts()).toEqual([])
+})
+
+test("another tab's completion removes the ticket with no toast", async () => {
+  const getOrders = vi.fn(() => Response.json([ana, cleo]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  const getsBefore = getOrders.mock.calls.length
+
+  completeElsewhere({ id: ana.id, version: 5 })
+
+  await waitFor(() => expect(ticket).not.toBeInTheDocument())
+  expect(screen.getByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+  expect(await shownToasts()).toEqual([])
+})
+
+test("this tab's own completion shows one ready toast when its hub message arrives before the response", async () => {
+  const prepared = deferResponse(() => new Response(null, { status: 201 }))
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const user = userEvent.setup()
+  renderBarista(queryClient)
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`, expect.objectContaining({ method: 'POST' }),
+  ))
+  completeElsewhere({ id: ana.id, version: 5 })
+  prepared.release()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+
+  expect(await shownToasts()).toEqual(["Ana's order is ready"])
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
+test("another tab's start lifts a version conflict's hiding of an older copy", async () => {
+  // The reload after the conflict is held, so the started copy shows before it.
+  const reload = deferResponse(() => Response.json([anaStartedElsewhere]))
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/started`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return posted() ? reload.respond() : Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/started`) return versionConflict()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+  await screen.findByText("Ana's order was changed elsewhere")
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+
+  startElsewhere({ ...anaHub, version: 5, preparationStartedAt: anaStartedElsewhere.preparationStartedAt })
+
+  expect(within(await screen.findByRole('article', { name: 'Ana' })).getByText('Preparing')).toBeInTheDocument()
+  reload.release()
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(within(screen.getByRole('article', { name: 'Ana' })).getByText('Preparing')).toBeInTheDocument()
+})
+
+test('a repeated announcement of a shown ticket, now started, shows it as preparing without a toast', async () => {
+  // A redelivered placement announces the ticket as it is now: another tab has started it.
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([benOrder])))
+  renderBarista()
+  const ticket = await screen.findByRole('article', { name: 'Ben' })
+
+  receiveOrder({ ...ben, version: 1, preparationStartedAt: '2026-12-02T00:04:00Z' })
+
+  expect(await within(ticket).findByText('Preparing')).toBeInTheDocument()
+  expect(await shownToasts()).toEqual([])
+})
+
+test('an announcement of a started order this tab never saw shows it as preparing with a new-order toast', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([])))
+  renderBarista()
+  await screen.findByText('No open orders')
+
+  receiveOrder({ ...ben, version: 1, preparationStartedAt: '2026-12-02T00:04:00Z' })
+
+  const ticket = await screen.findByRole('article', { name: 'Ben' })
+  expect(within(ticket).getByText('Preparing')).toBeInTheDocument()
+  expect(await shownToasts()).toEqual(['New order · Ben'])
 })
 
 /** The URLs requested after the first Complete was posted. */
