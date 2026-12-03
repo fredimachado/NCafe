@@ -57,8 +57,8 @@ export type Ledger = {
   completed: Record<string, number>
   /** Orders the hub said were canceled. Cancel is final, so no copy of them is shown again. */
   canceled: Record<string, true>
-  /** Orders whose write was refused as stale, with the clock at the refusal. */
-  conflicted: Record<string, number>
+  /** Orders whose write was refused as stale: the clock at the refusal and the version the refused write sent. */
+  conflicted: Record<string, { at: number; through: number }>
 }
 
 export type OrdersData = {
@@ -116,8 +116,9 @@ export function recordCancellation(data: OrdersData, id: string): OrdersData {
   return change(data, (l) => ({ canceled: { ...l.canceled, [id]: true } }))
 }
 
-export function recordConflict(data: OrdersData, id: string): OrdersData {
-  return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [id]: clock } }))
+/** Records that a write of `order`, the copy whose version the page sent, was refused as stale. */
+export function recordConflict(data: OrdersData, order: BaristaOrder): OrdersData {
+  return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [order.id]: { at: clock, through: order.version } } }))
 }
 
 /** A Complete failed without a conflict: re-stamps the order's announcement, if any, so a GET sent before now cannot hide it. */
@@ -147,7 +148,7 @@ export function keepNewest(current: OrdersData = noOrders, incoming: OrdersData)
 /** The clock of the newest version conflict still waiting for a GET sent after it, if any. */
 export function latestUnresolvedConflict(data: OrdersData | undefined): number | undefined {
   if (!data) return undefined
-  const waiting = Object.values(data.ledger.conflicted).filter((at) => isAwaitingReload(data, at))
+  const waiting = Object.values(data.ledger.conflicted).map(({ at }) => at).filter((at) => isAwaitingReload(data, at))
   return waiting.length > 0 ? Math.max(...waiting) : undefined
 }
 
@@ -173,8 +174,15 @@ export function openOrders(data: OrdersData | undefined): BaristaOrder[] {
   }
   return [...shown.values()]
     .filter(({ id, version }) => version > completedThrough(ledger, id) && !Object.hasOwn(ledger.canceled, id))
-    .filter(({ id }) => !(Object.hasOwn(ledger.conflicted, id) && isAwaitingReload(data, ledger.conflicted[id])))
+    .filter((order) => !isHiddenByConflict(data, order))
     .sort((a, b) => Date.parse(a.orderPlacedAt) - Date.parse(b.orderPlacedAt))
+}
+
+// Until its reload, a conflict hides the refused copy and older ones; a copy the page holds above it (a remake) is newer.
+function isHiddenByConflict(data: OrdersData, { id, version }: BaristaOrder) {
+  if (!Object.hasOwn(data.ledger.conflicted, id)) return false
+  const { at, through } = data.ledger.conflicted[id]
+  return version <= through && isAwaitingReload(data, at)
 }
 
 function isAwaitingReload({ fetched }: OrdersData, conflictAt: number) {
