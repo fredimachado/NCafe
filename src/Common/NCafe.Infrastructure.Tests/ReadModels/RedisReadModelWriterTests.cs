@@ -18,6 +18,9 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     // is left out.
     private static readonly HashSet<string> Watched = ["CLIENT ID", "HGET", "HSET", "EVAL", "EVALSHA", "WAITAOF"];
 
+    // The commands that write, or wait for a write to be fsynced.
+    private static readonly HashSet<string> Writes = ["HSET", "EVAL", "EVALSHA", "WAITAOF"];
+
     private readonly string _keyPrefix = $"t-{Guid.NewGuid():N}";
 
     [Fact]
@@ -106,10 +109,12 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         var window1 = await monitor.Window(() => writerA.AddIfAbsent(v1));
         var window2 = await monitor.Window(() => writerB.AddIfAbsent(NewWidget("v2", v1.Id)));
 
-        Bracket(window1).Address.ShouldBe(socketA);
+        var (addressA, stepsA) = Bracket(window1);
+        addressA.ShouldBe(socketA);
+        ScriptBracket(stepsA).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
         var (addressB, steps) = Bracket(window2);
         addressB.ShouldBe(socketB);
-        steps.Select(line => line.Name is "EVALSHA" ? "EVAL" : line.Name).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
+        ScriptBracket(steps).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
         (await monitor.Clients(WriterName)).Select(client => client.Address).ShouldContain(addressB);
 
         // The script's own commands follow its EVAL: the stored value is read, then written back unchanged.
@@ -119,11 +124,6 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         await using var reader = await ConnectionMultiplexer.ConnectAsync(redis.ConnectionString);
         var stored = (string)(await reader.GetDatabase().HashGetAsync(Key, v1.Id.ToString()))!;
         script[1].Arguments.ShouldBe([Key, v1.Id.ToString(), stored]);
-
-        // Nothing durable went over any other socket: a shared multiplexer, writer A's, or a pub/sub connection.
-        window2.Where(line => !line.IsScript && line.Address != addressB)
-               .Select(line => line.Name)
-               .ShouldNotContain(name => name == "WAITAOF" || name == "EVAL" || name == "EVALSHA" || name == "HSET");
 
         (await Read(v1.Id)).ShouldBeEquivalentTo(v1);
     }
@@ -234,14 +234,20 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
 
     private string Key => ReadModelKeys.For<Widget>(_keyPrefix).ToString();
 
-    // The watched commands, in order, from clients that are not in pub/sub mode and not a script.
     // A write's bracket: the watched commands sent on the socket that sent the window's one WAITAOF. Commands on other
-    // sockets (pub/sub handshakes, the monitor's own connection) cannot interleave with it.
+    // sockets (pub/sub handshakes, the monitor's own connection) cannot interleave with it, but none of them may write:
+    // WAITAOF covers only its own socket's writes.
     private static (string Address, IReadOnlyList<MonitorLine> Steps) Bracket(IReadOnlyList<MonitorLine> window)
     {
         var address = window.Where(line => line.Name == "WAITAOF").Select(line => line.Address).ShouldHaveSingleItem();
+        window.Where(line => !line.IsScript && line.Address != address && Writes.Contains(line.Name))
+              .ShouldBeEmpty("a write went over another socket than its WAITAOF");
         return (address, [.. window.Where(line => line.Address == address && !line.IsScript && Watched.Contains(line.Name))]);
     }
+
+    // The script is sent as EVAL until Redis has cached it, then as EVALSHA.
+    private static IEnumerable<string> ScriptBracket(IReadOnlyList<MonitorLine> steps) =>
+        steps.Select(line => line.Name is "EVALSHA" ? "EVAL" : line.Name);
 
     private static async Task WaitUntilReconnected(IDatabase database, long victim)
     {
