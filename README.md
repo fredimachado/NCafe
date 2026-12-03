@@ -161,19 +161,27 @@ Cashier also learns how Barista is getting on with each order from Barista's ord
 (`OrderPreparationStarted` and `OrderCompleted`, with Barista's times). The two messages travel on two queues, so the
 completion can arrive first; the order then has no `OrderPreparationStarted`. A message carries no version a screen
 saw, so the handler loads the order's latest revision (`IRepository.GetLatest`); if another write lands first, it reloads
-and tries again, up to three times, before the consumer's own retries take over. When the order has already reached or
-passed the reported step, including after hand-over or a cancel, Cashier acknowledges the message without changing the
-order. A message for an unknown order or for an order that was never placed (a New or Abandoned cart) is dead-lettered on
-its first attempt.
+and tries again, up to three times, before the consumer's own retries take over. Both messages carry `Remake`, the
+remake number of the preparation they report (0 for the original one; see "Remake (retry)" below). A message for an
+earlier preparation than the order's current remake is stale: Cashier acknowledges it without changing the order. Within
+the current remake, when the order has already reached or passed the reported step, including after hand-over or a
+cancel, Cashier acknowledges the message without changing the order; the log says `Order {OrderId} is already {Status}
+at remake {Remake}; the message changes nothing.` A message for an unknown order or for an order that was never placed
+(a New or Abandoned cart) is dead-lettered on its first attempt, and so is one whose remake number is above the order's
+(Cashier never requested that remake, so the handler throws `ArgumentOutOfRangeException`) or one without `Remake` (it
+fails deserialization).
 
 Cashier projects its own `order-{id}` streams into an order view with each placed order's current status. `GET /orders`
 (`GET /cashier/orders` through the gateway) returns the latest 20, plus every older order that still owes a refund
 (Canceled and Paid or RefundFailed) so its Retry refund stays on screen, newest placed first. Abandoned carts never
 reach the view. `GET /orders/ready` returns every order that is Completed and Paid, oldest ready first by the later of
 `completedAt` and `paidAt`, with placement time breaking ties. A cancel takes an order off that list once
-`OrderCanceled` is projected. The Pickup board sends the order's `version` from that list to `POST /orders/hand-over`.
-Only ready orders can advance to HandedOver. Cashier records `OrderHandedOver` on its own stream and sends no message to
-Barista. Hand-over and cancel refuse each other: an order is never both handed over and canceled.
+`OrderCanceled` is projected, and a remake once `OrderRemakeRequested` is projected (it sets the view back to Placed and
+clears `completedAt`); the remake's own completion puts the order back on the list. The Pickup board sends the order's
+`version` from that list to `POST /orders/hand-over`. Only ready orders can advance to HandedOver. Cashier records
+`OrderHandedOver` on its own stream and sends no message to Barista. Hand-over and cancel refuse each other: an order is
+never canceled while it is handed over, and never handed over once it is canceled. A handed-over order that is remade is
+Placed again, so it can then be canceled, and a Paid one is refunded: compensation after a failed retry.
 
 Payment sits beside preparation on the same order. After placing, Cashier takes payment through `POST /orders/pay` with
 `{orderId, version, paymentToken}`. Pay stores `OrderChargeRequested` (attempt, amount and the terminal's opaque token)
@@ -206,12 +214,33 @@ charge on an order nobody pays or cancels stays unresolved: the row still shows 
 the same key. The fake's `tok_refund_fail` is approved with a reference that makes attempt 1 of its refund fail with
 `Refund failed (test card).` and attempt 2 onwards succeed. End state, in any order of placement, cancel, Start,
 Complete and progress messages: Cashier is Canceled (or Abandoned for a cart); Barista has the cancel recorded and the
-order is not open; at most one refund is recorded; the order is never handed over; a canceled order never holds an
-unresolved charge; an abandoned cart, a charge request and a refund never leave Cashier; Start or Complete on a canceled
-Barista ticket is refused.
+order is not open; at most one refund is recorded; the order is never handed over after the cancel; a canceled order
+never holds an unresolved charge; an abandoned cart, a charge request and a refund never leave Cashier; Start or
+Complete on a canceled Barista ticket is refused.
 
-If your demo data predates `OrderPlaced.Total`, pickup's completion timestamp, or payment on the order view,
-[reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the order view.
+**Remake (retry).** When a drink comes out wrong, or the customer brings it back, the cashier has it made again at no
+charge: the retry from the Starbucks article linked above, next to its write-off and compensation. Only the cashier
+requests a remake, from the Orders row of a Completed or HandedOver order, through `POST /orders/remake` with
+`{orderId, version}`. The response is `202 {version, remake}`. A Placed, Preparing or Canceled order, or a cart, refuses
+with 409 and detail `Cannot remake order '{id}' before it is prepared or after it is canceled.` A stale version is a 409
+with `/problems/version-conflict`, a missing version a 400 and an unknown order a 404. Cashier stores
+`OrderRemakeRequested` with the next **remake number** (1 for the first remake, 2 for the second, and so on) and puts
+the order back to Placed. Payment does not change: a remake raises no charge request, a Paid order stays Paid, and an
+Unpaid Completed order can be remade but still needs payment before hand-over. Cashier's relay publishes
+`OrderRemakeRequestedMessage` to Barista, which records the request under the same event name and reopens the ticket:
+not started, not completed, at the remake's stream revision. Barista announces the reopened ticket with the same
+`ReceiveOrder` hub method as a placement, carrying `version` and `remake`, and lists it again in `GET /orders`.
+Barista's Start and Complete on the reopened ticket send the remake number back on their progress messages, so Cashier
+moves the order through Preparing to Completed again, and once it is Paid it is ready for pickup and can be handed over
+again. A progress message from an earlier preparation is acknowledged without a change, so a late completion of the
+first drink never completes the remake; one with a remake number Cashier never requested is dead-lettered (see Barista's
+order progress messages above). A remade order is Placed, so it can be canceled: a cancel after any number of remakes
+refunds the amount paid once. A cancel stays final on Barista's side too: a remake request for a canceled ticket is
+ignored (the write-off stands), whichever of the two messages Barista handles first and however often each is delivered.
+
+If your demo data predates `OrderPlaced.Total`, pickup's completion timestamp, payment on the order view, or remakes,
+[reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the order view. Events and read models
+stored before remakes have no remake number, and Cashier dead-letters a queued progress message that lacks `Remake`.
 
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
 before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
@@ -235,11 +264,13 @@ queues requires a new queue name or manual deletion of the old queue.
 
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
 Barista acknowledges a redelivered order it already stored without storing or announcing it again, and a redelivered
-cancel the same way (it still broadcasts `OrderCanceled` so a missed hub send is resent). Cashier acknowledges a
-progress message its order already reached, including after a cancel, without storing anything. When Barista finishes a
-drink that Cashier has already canceled, the drink is written off: Cashier keeps the cancel, and a Paid order is
-refunded (or left **Refund due** for **Retry refund**). A charge answer lost to a crash is found again from its stored
-request on the next Take payment or Cancel.
+cancel the same way (it still broadcasts `OrderCanceled` so a missed hub send is resent). A redelivered remake request,
+or one a later remake already replaced, stores nothing; while the reopened ticket is still not started, Barista
+announces it again so a missed hub send is resent. Cashier acknowledges a progress message its order already reached,
+including after a cancel, and one from an earlier preparation, without storing anything. When Barista finishes a drink
+that Cashier has already canceled, the drink is written off: Cashier keeps the cancel, and a Paid order is refunded (or
+left **Refund due** for **Retry refund**). A charge answer lost to a crash is found again from its stored request on the
+next Take payment or Cancel.
 
 **Dead-lettered catalog messages.** Redis errors, an fsync timeout and a Redis without the append-only file are
 transient for Cashier's product consumer, so a Redis outage longer than the retry budget (four attempts, about 20 s)
@@ -264,15 +295,20 @@ In the management UI, with `rabbitmq_shovel_management` enabled, a queue's page 
 
 #### Several Barista instances
 
-Both Barista instances consume `OrderPlacedMessage` and `OrderCanceledMessage` from one durable, non-exclusive RabbitMQ
-quorum queue each (`CashierMessagesSubscriber`). RabbitMQ sends each delivery to one consumer. Each consumer has a
-prefetch of 1 and manually acknowledges the message after the handler succeeds. `PlaceOrder` appends with `NoStream`.
-If the stream already exists on redelivery, it returns `AlreadyPlaced`, so Barista acknowledges the duplicate without
-another write or hub announcement. `CancelOrder` loads the latest revision and, on a conflict, reloads and tries again
-(up to three times) before the consumer's own retries take over. A cancel that overtakes its placement starts the stream
-with `OrderCanceledBeforePlaced`; a later placement then meets an existing stream and is ignored as a duplicate. A
-cancel on a placed or completed ticket stores `OrderCanceled` (a completed drink is a write-off). `GET /orders` excludes
-canceled tickets. Start or Complete on a canceled order returns 409 with detail `Order '{id}' was canceled.`
+Both Barista instances consume `OrderPlacedMessage`, `OrderCanceledMessage` and `OrderRemakeRequestedMessage` from one
+durable, non-exclusive RabbitMQ quorum queue each (`CashierMessagesSubscriber`). RabbitMQ sends each delivery to one
+consumer. Each consumer has a prefetch of 1 and manually acknowledges the message after the handler succeeds.
+`PlaceOrder` appends with `NoStream`. If the stream already exists on redelivery, it returns `AlreadyPlaced`, so Barista
+acknowledges the duplicate without another write or hub announcement. `CancelOrder` loads the latest revision and, on a
+conflict, reloads and tries again (up to three times) before the consumer's own retries take over. A cancel that
+overtakes its placement starts the stream with `OrderCanceledBeforePlaced`; a later placement then meets an existing
+stream and is ignored as a duplicate. A cancel on a placed or completed ticket stores `OrderCanceled` (a completed drink
+is a write-off). `RemakeOrder` loads the latest revision and retries a conflicting save the same way. It reopens a
+ticket under a remake number above the one it holds and ignores a canceled ticket or a number it already holds or
+passed, so a remake and a cancel handled in either order, any number of times, end with the ticket canceled.
+`GET /orders` excludes canceled tickets and lists a reopened ticket again, sorted by its original placement time, so a
+remake comes ahead of orders placed after it. Start or Complete on a canceled order returns 409 with detail
+`Order '{id}' was canceled.`
 
 Both instances serve `GET /orders` from the Redis hash `barista:baristaOrder`. Both project the same KurrentDB category
 stream, `$ce-baristaOrder`. A Redis script updates the order and checkpoint together only when the stored checkpoint
@@ -283,8 +319,9 @@ Either instance can handle Start or Complete. Barista checks the screen's versio
 KurrentDB checks the expected stream revision on append. A version conflict returns 409 with
 `/problems/version-conflict` and the page reloads the order list.
 
-The SignalR Redis backplane uses the `barista` channel prefix. When one instance sends `ReceiveOrder` or
-`OrderCanceled` with `{ id }`, the backplane passes it to clients connected to either instance. The web client uses
+The SignalR Redis backplane uses the `barista` channel prefix. When one instance sends `ReceiveOrder` (a placement, or a
+reopened ticket at its remake's version with its `remake`) or `OrderCanceled` with `{ id }`, the backplane passes it to
+clients connected to either instance. The web client uses
 WebSockets only with `skipNegotiation: true`, so it connects in one request and needs no session affinity. WebSocket
 handshakes are outside the browser's CORS rules. `OrderHub` exposes no client-callable methods.
 
@@ -301,6 +338,12 @@ If an instance crashes after `PlaceOrder` saves the order and before SignalR sen
 finds `AlreadyPlaced` and skips the announcement. A Redis backplane send failure after the save can leave the same
 gap. Once the projection catches up, the page can pick up the order on its next `GET /orders`.
 
+The Barista page does not poll, so a tab can also miss a remake or a cancel for a while. A tab that is reconnecting when
+the `OrderCanceled` broadcast goes out keeps showing the ticket if a remake announcement for it arrives later. A tab
+that reloads its list while Barista's projection still holds the completed copy of a remade ticket hides the announced
+remake. In both cases the tab is right again after its next `GET /orders` that reads an up-to-date projection. A
+periodic reconcile of the board would close this gap; it is not built yet.
+
 #### Integration rule
 
 A service reads and writes only its own streams and its own Redis keys. Everything between services is an integration
@@ -308,7 +351,7 @@ message on RabbitMQ. The event store is the outbox, with one relay per publishin
 
 | Service | Stream | Relay group | Publishes | To |
 |---|---|---|---|---|
-| Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage`, `OrderCanceledMessage` | Barista |
+| Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage`, `OrderCanceledMessage`, `OrderRemakeRequestedMessage` | Barista |
 | Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductChangedMessage`, `ProductDeletedMessage` | Cashier |
 | Barista | `$ce-baristaOrder` | `barista-outbox-relay` | `OrderPreparationStartedMessage`, `OrderPreparedMessage` | Cashier |
 
@@ -333,14 +376,16 @@ is the outbox: there is no outbox table. `EventStoreOutboxRelay` (Infrastructure
 service's category stream through a KurrentDB persistent subscription, asks the service's `IOutboxMessageMapper`
 what each event means, and publishes the result with the confirmed publisher described above. Each publishing API
 registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
-(`OrderPlaced` becomes `OrderPlacedMessage`, `OrderCanceled` becomes `OrderCanceledMessage`; `OrderAbandoned`,
+(`OrderPlaced` becomes `OrderPlacedMessage`, `OrderCanceled` becomes `OrderCanceledMessage`, `OrderRemakeRequested`
+becomes `OrderRemakeRequestedMessage`; `OrderAbandoned`,
 `OrderChargeRequested` and the refund events are ignored), Admin with
 `builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore")`
 (`ProductCreated`, `ProductChanged` and `ProductDeleted` become `ProductCreatedMessage`, `ProductChangedMessage` and
 `ProductDeletedMessage`, each at the event's revision), Barista with
 `builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore")` (`OrderPreparationStarted` and `OrderPrepared`
-become `OrderPreparationStartedMessage` and `OrderPreparedMessage`; its `OrderPlaced`, `OrderCanceled` and
-`OrderCanceledBeforePlaced` are Cashier's facts and are never published back).
+become `OrderPreparationStartedMessage` and `OrderPreparedMessage`, each with the event's remake number; its
+`OrderPlaced`, `OrderCanceled`, `OrderCanceledBeforePlaced` and `OrderRemakeRequested` are Cashier's facts and are never
+published back).
 
 Settings (each service's `appsettings.json`):
 
@@ -376,16 +421,16 @@ below the group's 60 s message timeout with a 20 s margin, so KurrentDB never ha
 **Retry window.** A product message or an order progress message is unroutable until Cashier has declared and bound
 its queues. If Cashier is not up within the group's retry window (`maxRetryCount + 1` deliveries: 61, about 28
 minutes, with the defaults), Admin's or Barista's relay parks those events. Once Cashier runs, replay the parked events
-(see "Parked events" below). An `OrderCanceledMessage` is unroutable the same way until Barista has bound its cancel
-queue; under Aspire, Barista waits for Cashier but not the reverse, so a cancel in the first seconds after a fresh start
-is retried. Docker Compose and standalone runs have no start order.
+(see "Parked events" below). An `OrderCanceledMessage` or `OrderRemakeRequestedMessage` is unroutable the same way
+until Barista has bound its cancel or remake queue; under Aspire, Barista waits for Cashier but not the reverse, so a
+cancel in the first seconds after a fresh start is retried. Docker Compose and standalone runs have no start order.
 
 Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
 replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
-can publish an event again with the same `MessageId`. Barista ignores a duplicate order or a cancel it already recorded,
-Cashier's catalog is unchanged by a duplicate product message, and Cashier ignores a progress message the order already
-reached. Each event is in flight on one relay at a time (buffer size 1), so with two instances of a service the events
-alternate between them rather than one standing by.
+can publish an event again with the same `MessageId`. Barista ignores a duplicate order, or a cancel or remake request
+it already recorded, Cashier's catalog is unchanged by a duplicate product message, and Cashier ignores a progress
+message the order already reached or one from an earlier preparation. Each event is in flight on one relay at a time
+(buffer size 1), so with two instances of a service the events alternate between them rather than one standing by.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
@@ -400,8 +445,9 @@ To change a setting, update the existing group in place: in the KurrentDB UI (Pe
 `barista-outbox-relay` group on `$ce-baristaOrder`, and set its message
 timeout or max retry count) or with `KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
 subscribes. Avoid deleting the group: the relay recreates it from `StartFrom` (the start of the stream), so it
-republishes every order or product event (Barista ignores the orders as duplicates, Cashier's catalog ends in the
-same state, and Cashier ignores progress its orders already reached), and the group's parked events are lost.
+republishes every order or product event (Barista ignores the orders, cancels and remake requests as duplicates,
+Cashier's catalog ends in the same state, and Cashier ignores progress its orders already reached or that belongs to an
+earlier preparation), and the group's parked events are lost.
 
 `OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
 publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent
@@ -428,8 +474,8 @@ curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-pr
 curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-baristaOrder/barista-outbox-relay/replayParked
 ```
 
-A replay can publish an event twice: Barista ignores a duplicate order, Cashier's catalog ends in the same state, and
-Cashier ignores progress its order already reached.
+A replay can publish an event twice: Barista ignores a duplicate order, cancel or remake request, Cashier's catalog ends
+in the same state, and Cashier ignores progress its order already reached or that belongs to an earlier preparation.
 
 ##### Glossary
 
@@ -454,14 +500,16 @@ Cashier ignores progress its order already reached.
 - **Acknowledged delivery**: a product message whose write is applied, fsynced on the same Redis connection, and then
   acknowledged to RabbitMQ.
 - **Order progress message**: Barista's message to Cashier that an order moved on (`OrderPreparationStartedMessage`,
-  `OrderPreparedMessage`). Cashier records it as an event on its own order stream.
+  `OrderPreparedMessage`). It carries the remake number of the preparation it reports. Cashier records it as an event
+  on its own order stream.
 - **Preparing**: a Cashier order Barista started (`OrderPreparationStarted`). In Barista, the barista clicked Start;
   completing does not require it.
 - **Completed** means Barista reported the order prepared (`OrderCompleted`). An order can reach Completed directly from
-  Placed. Once it is also Paid it is ready for pickup, and the next and last step is the hand-over.
+  Placed. Once it is also Paid it is ready for pickup, and the next step is the hand-over, unless a remake sends the
+  order back to Placed.
 - **Ready for pickup** describes a Completed and Paid order waiting at the counter for its customer.
 - **Handed over** means the customer collected the order (`OrderHandedOver`, status `HandedOver`). Later Barista progress
-  messages leave it there.
+  messages leave it there, unless a remake reopens it.
 - **Pickup board** is the `/pickup` screen. It lists every ready order by customer name, oldest ready first by the later
   of completion and payment, and lets the cashier hand each order over.
 - **Payment status** is Unpaid, Declined, Paid, RefundFailed or Refunded. Redis and the API write it by name, beside the
@@ -493,7 +541,18 @@ Cashier ignores progress its order already reached.
   order view with `canceledAt`, leaves the ready list, and reaches Barista as `OrderCanceledMessage`.
 - **Canceled before placed**: Barista's first event when a cancel overtakes its placement (`OrderCanceledBeforePlaced`).
   No hub announcement is sent, because no client knows that order.
-- **Write-off**: Barista recorded a cancel on a ticket it had already completed; the drink is discarded.
+- **Write-off**: Barista recorded a cancel on a ticket it had already completed; the drink is discarded. A remake
+  request that reaches Barista after the cancel does not reopen the ticket.
+- **Remake**: making a completed or handed-over order again at no charge (the Starbucks article's retry). The cashier
+  requests it; the order goes back to Placed and its payment does not change.
+- **Remake number**: 0 for the original preparation and n for the nth remake. Cashier assigns it, and every Barista
+  progress event and message carries it (`Remake`).
+- **Remake request**: `OrderRemakeRequested` on Cashier's order stream, sent to Barista as
+  `OrderRemakeRequestedMessage`. Barista records it under the same event name.
+- **Reopened ticket**: a Barista ticket that a remake made open again: not started, not completed, at the remake's
+  version, and announced again through `ReceiveOrder`.
+- **Stale progress message**: a progress message whose remake number is below the order's current one. Cashier
+  acknowledges it and changes nothing.
 - **Refund**: returning the amount paid on a canceled order through `IPaymentGateway.Refund`.
 - **Refund attempt**: one try to refund. The attempt advances only when a failure is recorded, so a lost save reuses the
   key.
@@ -503,12 +562,13 @@ Cashier ignores progress its order already reached.
 
 #### Message contracts
 
-Barista's contract for Cashier's `OrderPlacedMessage` and `OrderCanceledMessage` lives in
-`contracts/pacts/Barista-Cashier.json` (interactions "an order placed message" and "an order canceled message"), Cashier's
+Barista's contract for Cashier's `OrderPlacedMessage`, `OrderCanceledMessage` and `OrderRemakeRequestedMessage` lives in
+`contracts/pacts/Barista-Cashier.json` (interactions "an order placed message", "an order canceled message" and "an
+order remake requested message"), Cashier's
 contract for Admin's `ProductCreatedMessage`, `ProductChangedMessage` and `ProductDeletedMessage` in
 `contracts/pacts/Cashier-Admin.json`
 (consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`),
-and Cashier's contract for Barista's `OrderPreparationStartedMessage` and `OrderPreparedMessage` in
+and Cashier's contract for Barista's `OrderPreparationStartedMessage` and `OrderPreparedMessage`, both with `Remake`, in
 `contracts/pacts/Cashier-Barista.json` (consumer test
 in `NCafe.Cashier.Api.Tests/Contracts/BaristaContractTests.cs`, provider verification in
 `NCafe.Barista.Api.Tests/Contracts/CashierContractTests.cs`).
@@ -635,9 +695,10 @@ cannot both write. The repository loads the aggregate at that version, or answer
 order again) and never re-sends the write by itself. Domain conflicts, such as placing an empty order, are also `409`
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
 version are Admin's `GET /products`, Barista's and Cashier's `GET /orders`, and Cashier's `GET /orders/ready`. Barista's
-live `ReceiveOrder` message carries it too. The cart gets the order's version from the `POST /orders`, `/orders/add-item`
-and `/orders/remove-item` responses. Add-item also returns the line's name and unit price as the order stores them. The
-Pickup board sends the version from `GET /orders/ready` with the hand-over.
+live `ReceiveOrder` message carries it too, with the ticket's `remake`. The cart gets the order's version from the
+`POST /orders`, `/orders/add-item` and `/orders/remove-item` responses. Add-item also returns the line's name and unit
+price as the order stores them. The Pickup board sends the version from `GET /orders/ready` with the hand-over.
+Cashier's `POST /orders/remake` returns `202` with the order's next version and its remake number.
 `GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
 `POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
 A write with no screen version uses `IRepository.GetLatest`: Cashier records Barista's order progress that way, and also
@@ -645,10 +706,12 @@ records a payment answer after `PayForOrder` already charged at the screen's ver
 write landed first.
 
 The Barista screen shows `GET /orders` corrected by its ledger, because a GET can read the projection before it applied a
-write the screen already saw. An order the screen completed is never shown again, a start it saw confirmed is never
-undone, and an order the hub said was canceled is never shown again. An order a GET lacks is shown only if the hub
-announced it after that GET was sent. Starting or completing a ticket never cancels a reload. The ledger lasts as long
-as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
+write the screen already saw. A copy of an order at or below the revision the screen's own completion wrote is never
+shown again; a remake reopens the ticket at a higher version, so that copy is shown again. A start the screen saw
+confirmed is never undone, and an order the hub said was canceled is never shown again, a remake announcement included.
+An order a GET lacks is shown only if the hub announced it after that GET was sent. Starting or completing a ticket
+never cancels a reload. The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes after
+leaving the page.
 
 The Pickup board keeps the versions it handed over or saw refused as stale in its cached query so a GET that reads a
 lagging projection cannot bring a name back.
@@ -738,7 +801,7 @@ Glossary:
   messages carry it, and Cashier's catalog keeps the highest per product.
 - **Order view**: Cashier's read model of a placed order (`cashier:order`). It starts when the cart becomes a placed
   order and uses the total carried by `OrderPlaced`. It also holds `payment`, `paidAt`, `paymentDeclineReason`,
-  `canceledAt` and `refundFailureReason`. Abandoned carts never appear.
+  `canceledAt`, `refundFailureReason` and `remake`. Abandoned carts never appear.
 - **Order status** is Placed, Preparing, Completed, HandedOver or Canceled. Redis and the API write the status by name.
 - **Ledger (Barista page)**: what one Barista screen learned itself (announced orders, its confirmed starts and
   completions, cancels from the hub, and writes refused with a version conflict), kept beside the last fetched list so a
@@ -848,6 +911,12 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 6. Hand the order over on the Pickup page, or cancel it instead: **Cancel order** on the Current order card empties a
    cart; **Cancel** on an Orders row (after confirm) cancels a placed order. A Paid cancel shows **Refunded**; with the
    refund-failing card it shows **Refund failed** and **Retry refund**. Every open Barista tab drops the ticket
+7. Remake a Completed or Handed over order from its Orders row: **Remake** asks "Remake {name}'s order?" ("Barista
+   makes it again at no charge. It leaves the pickup board until it is ready again."); **Remake order** confirms and
+   **Keep order** closes the dialog. The toast says "{name}'s order is being remade", and the row shows Placed with a
+   **Remake** badge (**Remake 2** for a second remake) while its payment badge stays as it was. Open Barista tabs show
+   the ticket again, not started, with a **Remake** mark and the toast `Remake · {name}`. Start and complete it, then
+   hand it over again on the Pickup page; a cancel now refunds a Paid order once
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -870,6 +939,10 @@ Or, you can use Swagger for example:
    cancel via POST `/orders/cancel` with `{orderId, version}`; the response is
    `202 {version, payment, refundFailureReason}`. If payment is `RefundFailed`, retry with POST `/orders/refund` and the
    same body shape
+10. Remake a completed or handed-over order via POST `/orders/remake` in **Cashier** with `{orderId, version}` (the
+    `version` from Cashier's GET `/orders`); the response is `202 {version, remake}`. The order is Placed again, and
+    Barista's GET `/orders` lists it with its `remake`; start and complete it there as in steps 7 and 8, sending the
+    `version` Barista shows
 
 ### EventStore
 
