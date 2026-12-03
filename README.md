@@ -514,10 +514,11 @@ them for good; the recovery is to reset KurrentDB, RabbitMQ and Redis together (
 
 <a id="reset-together"></a>**Reset KurrentDB, RabbitMQ and Redis together.** The checkpoints are positions in KurrentDB's
 streams: if you delete KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores
-are linked in more ways: the outbox relays' checkpoints in KurrentDB have moved past messages that only RabbitMQ or
-Cashier's catalog in Redis holds (Admin's relay does not publish a product again once Cashier's catalog has it), Barista's
-queue holds messages for orders that live in KurrentDB, and Cashier's product queues hold messages for products that live
-in KurrentDB. So never reset one or two of them. With Docker Compose, use the
+are linked in more ways: each outbox relay's checkpoint in KurrentDB moves past an event once RabbitMQ has confirmed its
+message, so it is past messages that only RabbitMQ or Cashier's catalog in Redis now holds. Losing Redis does not rewind
+Admin's relay, and the relay does not replay products it already acknowledged. Barista's queue holds messages for orders
+that live in KurrentDB, and Cashier's product queues hold messages for products that live in KurrentDB. So never reset one
+or two of them. With Docker Compose, use the
 [full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
 `ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
 Rebuilding only a projected read side (above, `DEL <key>`) is safe, because it keeps the source events; Cashier's
