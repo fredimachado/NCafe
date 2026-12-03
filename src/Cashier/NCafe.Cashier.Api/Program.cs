@@ -1,8 +1,10 @@
 using MediatR;
 using NCafe.Cashier.Api.Messaging;
+using NCafe.Cashier.Api.Payments;
 using NCafe.Cashier.Api.Projections;
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Messages;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.Queries;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Infrastructure;
@@ -29,6 +31,7 @@ builder.Services.AddScoped<ProductMessagesSubscriber>();
 builder.Services.AddScoped<BaristaMessagesSubscriber>();
 
 builder.Services.AddMediatR<CreateOrder>();
+builder.Services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
 builder.Services.AddExceptionProblemDetails();
 
 builder.Services.AddEndpointsApiExplorer()
@@ -79,11 +82,12 @@ app.MapPost("/orders/remove-item", async (IMediator mediator, RemoveItemFromOrde
 .WithName("RemoveItemFromOrder");
 
 app.MapPost("/orders/place", async (IMediator mediator, PlaceOrder command) =>
-{
-    await mediator.Send(command);
-    return Results.Accepted();
-})
+    Results.Accepted(value: await mediator.Send(command)))
 .WithName("PlaceOrder");
+
+app.MapPost("/orders/pay", async (IMediator mediator, PayForOrder command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("PayForOrder");
 
 app.MapPost("/orders/hand-over", async (IMediator mediator, HandOverOrder command) =>
 {
