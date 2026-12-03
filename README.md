@@ -161,13 +161,18 @@ Cashier also learns how Barista is getting on with each order from Barista's ord
 (`OrderPreparationStarted` and `OrderCompleted`, with Barista's times). The two messages travel on two queues, so the
 completion can arrive first; the order then has no `OrderPreparationStarted`. A message carries no version a screen
 saw, so the handler loads the order's latest revision (`IRepository.GetLatest`); if another write lands first, it reloads
-and tries again, up to three times, before the consumer's own retries take over. The order only moves forward: a
-step it already reached or passed changes nothing and the message is acknowledged. A message for an unknown order, or
-for an order that was never placed, is dead-lettered on its first attempt.
+and tries again, up to three times, before the consumer's own retries take over. When the order has already reached or
+passed the reported step, including after hand-over, Cashier acknowledges the message without changing the order. A
+message for an unknown order or for an order that was never placed is dead-lettered on its first attempt.
 
 Cashier projects its own `order-{id}` streams into an order view with each placed order's current status. `GET /orders`
-(`GET /cashier/orders` through the gateway) returns the latest 20, newest placed first. If your existing demo data predates
-`OrderPlaced.Total`, [reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the view.
+(`GET /cashier/orders` through the gateway) returns the latest 20, newest placed first. `GET /orders/ready` returns every
+Completed order, oldest ready first by `completedAt`, with placement time breaking ties. The Pickup board sends the
+order's `version` from that list to `POST /orders/hand-over`. Only ready orders can advance to HandedOver, the final
+status. Cashier records `OrderHandedOver` on its own stream and sends no message to Barista.
+
+If your demo data predates `OrderPlaced.Total` or pickup's completion timestamp,
+[reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the order view.
 
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
 before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
@@ -367,8 +372,13 @@ Cashier ignores progress its order already reached.
   `OrderPreparedMessage`). Cashier records it as an event on its own order stream.
 - **Preparing**: a Cashier order Barista started (`OrderPreparationStarted`). In Barista, the barista clicked Start;
   completing does not require it.
-- **Completed**: a Cashier order Barista reported as prepared (`OrderCompleted`). An order can reach it from Placed
-  directly. It is the last step; later progress messages change nothing.
+- **Completed** means Barista reported the order prepared (`OrderCompleted`). An order can reach Completed directly from
+  Placed. It's ready for pickup, and the next and last step is the hand-over.
+- **Ready for pickup** describes a Completed order waiting at the counter for its customer.
+- **Handed over** means the customer collected the order (`OrderHandedOver`, status `HandedOver`). Later Barista progress
+  messages leave it there.
+- **Pickup board** is the `/pickup` screen. It lists every ready order by customer name, oldest ready first, and lets the
+  cashier hand each order over.
 
 #### Message contracts
 
@@ -502,10 +512,10 @@ cannot both write. The repository loads the aggregate at that version, or answer
 `/problems/version-conflict` and "… was changed by someone else"; the screen then reloads (or, in Cashier, starts the
 order again) and never re-sends the write by itself. Domain conflicts, such as placing an empty order, are also `409`
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
-version are Admin's `GET /products` and Barista's and Cashier's `GET /orders`. Barista's live `ReceiveOrder` message
-carries it too. The cart gets the order's version from the `POST /orders`, `/orders/add-item` and `/orders/remove-item`
-responses. Add-item also returns the line's name and unit price as the order stores them. Once the order is placed,
-Cashier's `GET /orders` includes its version.
+version are Admin's `GET /products`, Barista's and Cashier's `GET /orders`, and Cashier's `GET /orders/ready`. Barista's
+live `ReceiveOrder` message carries it too. The cart gets the order's version from the `POST /orders`, `/orders/add-item`
+and `/orders/remove-item` responses. Add-item also returns the line's name and unit price as the order stores them. The
+Pickup board sends the version from `GET /orders/ready` with the hand-over.
 `GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
 `POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
 A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
@@ -516,6 +526,9 @@ write the screen already saw. An order the screen completed is never shown again
 undone. An order a GET lacks is shown only if the hub announced it after that GET was sent. Starting or completing a
 ticket never cancels a reload. The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes
 after leaving the page.
+
+The Pickup board keeps the versions it handed over or saw refused as stale in its cached query so a GET that reads a
+lagging projection cannot bring a name back.
 
 Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
 stored events, so placing an order succeeds even while the broker is down.
@@ -601,7 +614,7 @@ Glossary:
   messages carry it, and Cashier's catalog keeps the highest per product.
 - **Order view**: Cashier's read model of a placed order (`cashier:order`). It starts when the cart becomes a placed
   order and uses the total carried by `OrderPlaced`.
-- **Order status**: Placed, Preparing or Completed. Redis and the API write the status by name.
+- **Order status** is Placed, Preparing, Completed or HandedOver. Redis and the API write the status by name.
 - **Ledger (Barista page)**: what one Barista screen learned itself (announced orders, its confirmed starts and
   completions, and writes refused with a version conflict), kept beside the last fetched list so a GET that read a lagging
   projection cannot undo it.
@@ -702,6 +715,7 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
 4. Start the order in the Barista page (optional), then complete it
+5. Hand the order over on the Pickup page
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -716,6 +730,7 @@ Or, you can use Swagger for example:
 6. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
    Barista's GET `/orders`; it returns the next `version`
 7. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
+8. Hand it over via POST `/orders/hand-over` in **Cashier**, with the `version` from Cashier's GET `/orders/ready`
 
 ### EventStore
 
