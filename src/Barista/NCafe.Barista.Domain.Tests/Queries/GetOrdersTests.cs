@@ -34,4 +34,16 @@ public class GetOrdersTests
         // Assert
         result.ShouldBe([older, newer]);
     }
+
+    [Fact]
+    public async Task ShouldNotReturnCanceledOrders()
+    {
+        var open = new BaristaOrder { Id = Guid.NewGuid(), CustomerName = "Ann" };
+        var canceled = new BaristaOrder { Id = Guid.NewGuid(), CustomerName = "Bob", IsCanceled = true };
+        A.CallTo(() => _orderRepository.GetAll()).Returns(new[] { open, canceled });
+
+        var result = await _sut.Handle(new GetOrders(), CancellationToken.None);
+
+        result.ShouldBe([open]);
+    }
 }

@@ -57,6 +57,16 @@ public class BaristaOutboxMapperTests
     }
 
     [Fact]
+    public void CancelEvents_AreIgnored()
+    {
+        var id = Guid.NewGuid();
+        var canceledAt = DateTimeOffset.UnixEpoch;
+
+        _sut.Map(RoundTrip(new OrderCanceled(id, canceledAt))).ShouldBeOfType<OutboxMapping.Ignore>();
+        _sut.Map(RoundTrip(new OrderCanceledBeforePlaced(id, canceledAt))).ShouldBeOfType<OutboxMapping.Ignore>();
+    }
+
+    [Fact]
     public void OtherEvents_AreIgnored()
     {
         _sut.Map(new OtherEvent()).ShouldBeOfType<OutboxMapping.Ignore>();
