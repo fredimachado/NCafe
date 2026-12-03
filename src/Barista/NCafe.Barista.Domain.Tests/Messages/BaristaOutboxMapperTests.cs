@@ -28,6 +28,22 @@ public class BaristaOutboxMapperTests
     }
 
     [Fact]
+    public void StartedOrder_RoundTripsThroughJson_MapsToOrderPreparationStartedMessage()
+    {
+        // Arrange
+        var order = NewOrder();
+        order.StartPreparation();
+        var started = order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>();
+
+        // Act
+        var mapping = _sut.Map(RoundTrip(started));
+
+        // Assert
+        mapping.ShouldBeOfType<OutboxMapping.Publish>().Message
+            .ShouldBe(new OrderPreparationStartedMessage(order.Id, started.PreparationStartedAt));
+    }
+
+    [Fact]
     public void PlacedOrder_IsIgnored()
     {
         // Arrange: Barista's OrderPlaced is Cashier's fact received from the bus.

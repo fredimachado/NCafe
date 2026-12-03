@@ -26,6 +26,7 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
     : IClassFixture<CashierWebApplicationFactory<Program>>
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
+    internal const string OrderPreparationStarted = "an order preparation started message";
     internal const string OrderPrepared = "an order prepared message";
 
     private static readonly Guid OrderId = Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff");
@@ -41,10 +42,15 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
             var pact = Pact.V4("Cashier", "Barista", config).WithMessageInteractions();
             var mediator = A.Fake<IMediator>();
             var subscriber = new BaristaMessagesSubscriber(mediator);
+            var startedAt = DateTimeOffset.Parse("2026-12-03T09:55:00+00:00");
             var preparedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00");
 
+            await MessageExpectations.Expect<OrderPreparationStartedMessage>(pact, OrderPreparationStarted,
+                new OrderPreparationStartedMessage(OrderId, startedAt), subscriber.Handle);
             await MessageExpectations.Expect<OrderPreparedMessage>(pact, OrderPrepared, new OrderPreparedMessage(OrderId, preparedAt), subscriber.Handle);
 
+            A.CallTo(() => mediator.Send(new RecordOrderPreparing(OrderId, startedAt), A<CancellationToken>._))
+                .MustHaveHappenedOnceExactly();
             A.CallTo(() => mediator.Send(new RecordOrderCompleted(OrderId, preparedAt), A<CancellationToken>._))
                 .MustHaveHappenedOnceExactly();
 

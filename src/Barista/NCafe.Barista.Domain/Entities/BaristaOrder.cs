@@ -1,5 +1,6 @@
 ﻿using Ardalis.GuardClauses;
 using NCafe.Barista.Domain.Events;
+using NCafe.Barista.Domain.Exceptions;
 using NCafe.Core.Domain;
 
 namespace NCafe.Barista.Domain.Entities;
@@ -29,6 +30,23 @@ public sealed class BaristaOrder : AggregateRoot
     public bool IsCompleted { get; private set; }
     public DateTimeOffset? OrderPlacedAt { get; private set; }
     public DateTimeOffset? OrderPreparedAt { get; private set; }
+    public DateTimeOffset? PreparationStartedAt { get; private set; }
+
+    // Once only, and never after completion. Completing does not require a start.
+    public void StartPreparation()
+    {
+        if (IsCompleted)
+        {
+            throw new CannotStartPreparationException(Id);
+        }
+
+        if (PreparationStartedAt is not null)
+        {
+            return;
+        }
+
+        RaiseEvent(new OrderPreparationStarted(Id));
+    }
 
     public void CompletePreparation()
     {
@@ -48,6 +66,8 @@ public sealed class BaristaOrder : AggregateRoot
         OrderPlacedAt = @event.OrderPlacedAt;
         IsCompleted = false;
     }
+
+    private void Apply(OrderPreparationStarted @event) => PreparationStartedAt = @event.PreparationStartedAt;
 
     private void Apply(OrderPrepared @event)
     {

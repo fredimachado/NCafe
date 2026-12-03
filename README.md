@@ -150,8 +150,10 @@ acknowledged until a redelivery succeeds. Each product message waits for about o
 `appendfsync everysec`), so each queue handles about one product message per second.
 
 Cashier also learns how Barista is getting on with each order from Barista's order progress messages
-(`BaristaMessagesSubscriber`): `OrderPreparedMessage` moves the order to Completed. Cashier records the step as an
-event on its own `order-{id}` stream (`OrderCompleted`, with Barista's time). A message carries no version a screen
+(`BaristaMessagesSubscriber`): `OrderPreparationStartedMessage` moves the order to Preparing and
+`OrderPreparedMessage` to Completed. Cashier records each step as an event on its own `order-{id}` stream
+(`OrderPreparationStarted` and `OrderCompleted`, with Barista's times). The two messages travel on two queues, so the
+completion can arrive first; the order then has no `OrderPreparationStarted`. A message carries no version a screen
 saw, so the handler loads the order's latest revision (`IRepository.GetLatest`); if another write lands first, it reloads
 and tries again, up to three times, before the consumer's own retries take over. The order only moves forward: a
 step it already reached or passed changes nothing and the message is acknowledged. A message for an unknown order, or
@@ -210,7 +212,7 @@ message on RabbitMQ. The event store is the outbox, with one relay per publishin
 |---|---|---|---|---|
 | Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage` | Barista |
 | Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductDeletedMessage` | Cashier |
-| Barista | `$ce-baristaOrder` | `barista-outbox-relay` | `OrderPreparedMessage` | Cashier |
+| Barista | `$ce-baristaOrder` | `barista-outbox-relay` | `OrderPreparationStartedMessage`, `OrderPreparedMessage` | Cashier |
 
 Cashier used to build its product list by subscribing to Admin's `$ce-product` stream. The broker is kept instead
 because:
@@ -234,8 +236,9 @@ what each event means, and publishes the result with the confirmed publisher des
 registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
 (`OrderPlaced` becomes `OrderPlacedMessage`), Admin with `builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore")`
 (`ProductCreated` and `ProductDeleted` become `ProductCreatedMessage` and `ProductDeletedMessage`), Barista with
-`builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore")` (`OrderPrepared` becomes `OrderPreparedMessage`;
-its `OrderPlaced` is Cashier's fact and is never published back).
+`builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore")` (`OrderPreparationStarted` and `OrderPrepared`
+become `OrderPreparationStartedMessage` and `OrderPreparedMessage`; its `OrderPlaced` is Cashier's fact and is never
+published back).
 
 Settings (each service's `appsettings.json`):
 
@@ -343,8 +346,10 @@ Cashier ignores progress its order already reached.
 - **Applied**: a catalog write that is visible in Cashier.
 - **Acknowledged delivery**: a product message whose write is applied, fsynced on the same Redis connection, and then
   acknowledged to RabbitMQ.
-- **Order progress message**: Barista's message to Cashier that an order moved on (`OrderPreparedMessage`).
-  Cashier records it as an event on its own order stream.
+- **Order progress message**: Barista's message to Cashier that an order moved on (`OrderPreparationStartedMessage`,
+  `OrderPreparedMessage`). Cashier records it as an event on its own order stream.
+- **Preparing**: a Cashier order Barista started (`OrderPreparationStarted`). In Barista, the barista clicked Start;
+  completing does not require it.
 - **Completed**: a Cashier order Barista reported as prepared (`OrderCompleted`). An order can reach it from Placed
   directly. It is the last step; later progress messages change nothing.
 
@@ -353,7 +358,8 @@ Cashier ignores progress its order already reached.
 Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`, Cashier's
 contract for Admin's `ProductCreatedMessage` and `ProductDeletedMessage` in `contracts/pacts/Cashier-Admin.json`
 (consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`),
-and Cashier's contract for Barista's `OrderPreparedMessage` in `contracts/pacts/Cashier-Barista.json` (consumer test
+and Cashier's contract for Barista's `OrderPreparationStartedMessage` and `OrderPreparedMessage` in
+`contracts/pacts/Cashier-Barista.json` (consumer test
 in `NCafe.Cashier.Api.Tests/Contracts/BaristaContractTests.cs`, provider verification in
 `NCafe.Barista.Api.Tests/Contracts/CashierContractTests.cs`).
 Each pair uses `contracts/pacts/{Consumer}-{Provider}.json` with PactNet 5 message pacts (Pact V4). The tests are in each
@@ -465,7 +471,7 @@ Depending on the command, the handler will instantiate the domain model (entity/
 Then the entity will be saved using `IRepository`.
 
 For other commands, the handler will first fetch the entity by id from the repository,
-then tell it to do something (ex.: `CompletePreparation`) and then save it using the repository.
+then tell it to do something (ex.: `StartPreparation` or `CompletePreparation`) and then save it using the repository.
 
 When fetching an entity, the repository will actually get all events for the specific aggregate and apply them in order. This will
 re-build the current state of the entity based on the events.
@@ -480,7 +486,8 @@ order again) and never re-sends the write by itself. Domain conflicts, such as p
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
 version are Admin's `GET /products` and Barista's `GET /orders`, and Barista's live `ReceiveOrder` message carries it
 too. Cashier has no order read: it gets the order's version from the `POST /orders`, `/orders/add-item` and
-`/orders/remove-item` responses. `GET /cashier/products` carries no version.
+`/orders/remove-item` responses. `GET /cashier/products` carries no version. Barista's `POST /orders/started` returns
+`202` with the order's next version, which the screen sends with Complete.
 A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
 on the order's latest revision (`IRepository.GetLatest`), and the append still fails if another write landed first.
 
@@ -660,7 +667,7 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
-4. Complete the order in the Barista page
+4. Start the order in the Barista page (optional), then complete it
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -672,8 +679,9 @@ Or, you can use Swagger for example:
 4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**, sending the `version` the last Cashier
    response returned; each response returns the next one
 5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`
-6. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the `version` from Barista's
-   GET `/orders`
+6. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
+   Barista's GET `/orders`; it returns the next `version`
+7. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
 
 ### EventStore
 

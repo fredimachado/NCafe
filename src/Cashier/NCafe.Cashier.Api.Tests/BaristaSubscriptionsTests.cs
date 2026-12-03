@@ -74,6 +74,35 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
         A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustHaveHappenedOnceExactly();
     }
 
+    [Fact]
+    public async Task OrderPreparationStarted_CompletesOnlyWhenTheOrderIsSaved()
+    {
+        var id = Guid.NewGuid();
+        A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id)).ReturnsLazily(() => PlacedOrder(id));
+        var save = HoldSave(id, out var called);
+
+        var handled = Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow));
+        await called.WaitAsync(Timeout);
+
+        handled.IsCompleted.ShouldBeFalse();
+        save.SetResult(4);
+        await handled.WaitAsync(Timeout);
+        A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id && o.Status == OrderStatus.Preparing)))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task OrderPreparationStarted_AfterCompleted_DoesNotSave()
+    {
+        var id = Guid.NewGuid();
+        A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id))
+            .ReturnsLazily(() => PlacedOrder(id, o => o.Complete(DateTimeOffset.UtcNow)));
+
+        await Deliver(new OrderPreparationStartedMessage(id, DateTimeOffset.UtcNow)).WaitAsync(Timeout);
+
+        A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
+    }
+
     // Save for this order returns the returned source's task, which the test completes; `called` completes when it is made.
     private TaskCompletionSource<long> HoldSave(Guid id, out Task called)
     {

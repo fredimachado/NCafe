@@ -6,6 +6,9 @@ namespace NCafe.Cashier.Api.Messaging;
 
 public sealed class BaristaMessagesSubscriber(IMediator mediator)
 {
+    public Task Handle(OrderPreparationStartedMessage message) =>
+        mediator.Send(new RecordOrderPreparing(message.Id, message.StartedAt));
+
     public Task Handle(OrderPreparedMessage message) =>
         mediator.Send(new RecordOrderCompleted(message.Id, message.PreparedAt));
 }

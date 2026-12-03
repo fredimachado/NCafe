@@ -24,6 +24,12 @@ public class BaristaOrderProjectionService : BackgroundService
             }).ToArray()
         });
 
+        // Required for the version too: an event without a handler does not advance the read model's version, so every
+        // reload after a start would carry a stale version and Complete would answer 409.
+        projectionService.OnUpdate<OrderPreparationStarted>(
+            order => order.Id,
+            (@event, order) => order.PreparationStartedAt = @event.PreparationStartedAt);
+
         projectionService.OnUpdate<OrderPrepared>(
             order => order.Id,
             (@event, order) =>

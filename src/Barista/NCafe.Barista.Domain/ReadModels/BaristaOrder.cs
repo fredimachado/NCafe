@@ -7,6 +7,7 @@ public sealed class BaristaOrder : AggregateReadModel
     public string CustomerName { get; set; }
     public BaristaOrderItem[] Items { get; set; }
     public DateTimeOffset OrderPlacedAt { get; set; }
+    public DateTimeOffset? PreparationStartedAt { get; set; }
     public DateTimeOffset? OrderPreparedAt { get; set; }
     public bool IsCompleted { get; set; }
 }

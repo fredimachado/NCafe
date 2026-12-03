@@ -63,6 +63,10 @@ app.MapGet("/orders", async (IMediator mediator) =>
 })
 .WithName("GetOrders");
 
+app.MapPost("/orders/started", async (IMediator mediator, StartOrder command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("StartPreparation");
+
 app.MapPost("/orders/prepared", async (IMediator mediator, CompleteOrder command) =>
 {
     await mediator.Send(command);

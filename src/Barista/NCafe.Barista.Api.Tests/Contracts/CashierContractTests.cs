@@ -84,21 +84,28 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
     {
         PactFiles.RequireUsageTrackingDisabled();
         var order = new BaristaOrder(Guid.NewGuid(), [new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m)], "Ada");
+        order.StartPreparation();
+        var started = order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>();
         order.CompletePreparation();
         var prepared = order.GetPendingEvents().Last().ShouldBeOfType<OrderPrepared>();
         // The relay uses the stored event ID and aggregate ID.
-        var identity = new MessageIdentity(Guid.NewGuid(), order.Id);
-        var published = await PublishCapture.PublishAsync(Configuration, PublishedFor(prepared), identity);
+        var startedIdentity = new MessageIdentity(Guid.NewGuid(), order.Id);
+        var preparedIdentity = new MessageIdentity(Guid.NewGuid(), order.Id);
+        var publishedStarted = await PublishCapture.PublishAsync(Configuration, PublishedFor(started), startedIdentity);
+        var publishedPrepared = await PublishCapture.PublishAsync(Configuration, PublishedFor(prepared), preparedIdentity);
 
-        published.MessageId.ShouldBe(identity.MessageId.ToString());
-        published.CorrelationId.ShouldBe(identity.CorrelationId.ToString());
+        publishedStarted.MessageId.ShouldBe(startedIdentity.MessageId.ToString());
+        publishedStarted.CorrelationId.ShouldBe(startedIdentity.CorrelationId.ToString());
+        publishedPrepared.MessageId.ShouldBe(preparedIdentity.MessageId.ToString());
+        publishedPrepared.CorrelationId.ShouldBe(preparedIdentity.CorrelationId.ToString());
 
         using var verifier = new PactVerifier("Barista", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
         verifier
             // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
             .WithHttpEndpoint(new Uri("http://localhost"))
             .WithMessages(scenarios => scenarios
-                .Add("an order prepared message", builder => Scenario(builder, published)))
+                .Add("an order preparation started message", builder => Scenario(builder, publishedStarted))
+                .Add("an order prepared message", builder => Scenario(builder, publishedPrepared)))
             .WithFileSource(PactFiles.Committed("Cashier", "Barista"))
             .Verify();
     }
