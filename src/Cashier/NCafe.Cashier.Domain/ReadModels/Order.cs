@@ -1,0 +1,31 @@
+using NCafe.Core.ReadModels;
+using System.Text.Json.Serialization;
+
+namespace NCafe.Cashier.Domain.ReadModels;
+
+// The type name determines the '$ce-order' category stream and the 'cashier:order' Redis key.
+public sealed class Order : AggregateReadModel
+{
+    public string CustomerName { get; set; }
+    public OrderLine[] Items { get; set; }
+    public decimal Total { get; set; }
+    public OrderStatus Status { get; set; }
+    public DateTimeOffset PlacedAt { get; set; }
+}
+
+public sealed class OrderLine
+{
+    public Guid ProductId { get; set; }
+    public string Name { get; set; }
+    public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+}
+
+// Redis, HTTP and the SPA use these declared names.
+[JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
+public enum OrderStatus
+{
+    Placed,
+    Preparing,
+    Completed,
+}

@@ -1,7 +1,7 @@
 ﻿using MediatR;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Exceptions;
-using NCafe.Cashier.Domain.ReadModels;
+using Product = NCafe.Cashier.Domain.ReadModels.Product;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.ReadModels;
 using NCafe.Core.Repositories;

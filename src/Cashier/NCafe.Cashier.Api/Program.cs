@@ -1,5 +1,6 @@
 using MediatR;
 using NCafe.Cashier.Api.Messaging;
+using NCafe.Cashier.Api.Projections;
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Messages;
 using NCafe.Cashier.Domain.Queries;
@@ -17,6 +18,9 @@ builder.AddEventStore("eventstore");
 builder.AddRedisReadModels("redis");
 // The product catalog is kept from Admin's product messages; Cashier reads no stream it does not own.
 builder.AddReadModelWriter<Product>("redis");
+
+builder.Services.AddEventStoreProjectionService<Order>(builder.Configuration)
+                .AddHostedService<OrderProjectionService>();
 
 builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore");
 
@@ -55,6 +59,9 @@ app.MapGet("/products", async (IMediator mediator) =>
     return Results.Ok(result);
 })
 .WithName("GetProducts");
+
+app.MapGet("/orders", async (IMediator mediator) => Results.Ok(await mediator.Send(new GetOrders())))
+.WithName("GetOrders");
 
 app.MapPost("/orders", async (IMediator mediator, CreateOrder command) =>
     Results.Created("/orders", await mediator.Send(command)))

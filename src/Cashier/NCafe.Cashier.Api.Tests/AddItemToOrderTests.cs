@@ -1,7 +1,7 @@
 ﻿using FakeItEasy;
 using Microsoft.AspNetCore.Mvc;
 using NCafe.Cashier.Domain.Entities;
-using NCafe.Cashier.Domain.ReadModels;
+using Product = NCafe.Cashier.Domain.ReadModels.Product;
 using NCafe.Core.Domain;
 using Shouldly;
 using System.Net;

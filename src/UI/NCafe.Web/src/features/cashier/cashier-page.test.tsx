@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { toast } from 'sonner'
@@ -15,6 +15,15 @@ const products = [
   { id: 'latte', name: 'Latte', description: 'Espresso and steamed milk', price: 4.9, isDeleted: false },
   { id: 'mocha', name: 'Mocha', description: '', price: 5.4, isDeleted: false },
 ]
+const ana = {
+  id: 'order-1',
+  version: 3,
+  customerName: 'Ana',
+  items: [{ productId: 'latte', name: 'Latte', quantity: 2, unitPrice: 4.9 }],
+  total: 9.8,
+  status: 'Placed',
+  placedAt: '2026-12-03T10:00:00+10:00',
+}
 
 // Testing Library collapses whitespace in the DOM, including the non-breaking space some locales put after "USD".
 const money = (amount: number) => formatCurrency(amount).replace(/\s+/g, ' ')
@@ -45,6 +54,7 @@ function stubApi(overrides: Record<string, Override> = {}) {
     const override = overrides[`${method} ${path}`]?.(call)
     if (override) return override
     if (method === 'GET' && path === '/products') return new Response(JSON.stringify(products))
+    if (method === 'GET' && path === '/orders') return Response.json([])
     if (method === 'POST' && path === '/orders') {
       const id = `order-${versions.size + 1}`
       versions.set(id, 0)
@@ -99,6 +109,7 @@ function renderPage() {
 
 const menu = () => screen.getByRole('region', { name: 'Menu' })
 const order = () => screen.getByRole('region', { name: 'Current order' })
+const orders = () => within(screen.getByRole('region', { name: 'Orders' }))
 const latteLine = () => within(order()).getByRole('listitem')
 const menuButton = async (name: RegExp) =>
   within(await screen.findByRole('region', { name: 'Menu' })).findByRole('button', { name })
@@ -124,6 +135,106 @@ async function expectConflictEmptiedTheCart() {
   expect(await screen.findByText('This order was changed elsewhere')).toBeInTheDocument()
   expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
 }
+
+test('an order moves to Preparing and then Completed without a reload', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    let status = 'Placed'
+    const api = stubApi({ 'GET /orders': () => Response.json([{ ...ana, status }]) })
+    renderPage()
+
+    expect(await orders().findByText('Placed')).toBeInTheDocument()
+    expect(document.visibilityState).toBe('visible')
+    expect(api.ofPath('/orders')).toHaveLength(1)
+
+    status = 'Preparing'
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(api.ofPath('/orders')).toHaveLength(2)
+    expect(await orders().findByText('Preparing')).toBeInTheDocument()
+    expect(orders().queryByText('Placed')).not.toBeInTheDocument()
+
+    status = 'Completed'
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(api.ofPath('/orders')).toHaveLength(3)
+    expect(await orders().findByText('Completed')).toBeInTheDocument()
+    expect(orders().queryByText('Preparing')).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('lists placed orders as the view returns them, with items, total and status', async () => {
+  const ben = {
+    id: 'order-2',
+    version: 3,
+    customerName: 'Ben',
+    items: [{ productId: 'mocha', name: 'Mocha', quantity: 1, unitPrice: 5.4 }],
+    total: 5.4,
+    status: 'Preparing',
+    placedAt: '2026-12-03T10:01:00+10:00',
+  }
+  stubApi({ 'GET /orders': () => Response.json([ben, ana]) })
+  renderPage()
+
+  const rows = await orders().findAllByRole('listitem')
+  expect(rows).toHaveLength(2)
+  expect(within(rows[0]).getByText('Ben')).toBeInTheDocument()
+  expect(within(rows[0]).getByText('1 × Mocha')).toBeInTheDocument()
+  expect(within(rows[0]).getByText(money(5.4))).toBeInTheDocument()
+  expect(within(rows[0]).getByText('Preparing')).toBeInTheDocument()
+  expect(within(rows[1]).getByText('Ana')).toBeInTheDocument()
+  expect(within(rows[1]).getByText('2 × Latte')).toBeInTheDocument()
+  expect(within(rows[1]).getByText(money(9.8))).toBeInTheDocument()
+  expect(within(rows[1]).getByText('Placed')).toBeInTheDocument()
+})
+
+test('says so when no order has been placed', async () => {
+  stubApi()
+  renderPage()
+
+  expect(await orders().findByText('No orders yet')).toBeInTheDocument()
+  expect(orders().getByText('Placed orders and their progress appear here.')).toBeInTheDocument()
+})
+
+test('keeps the list when a refresh fails and says it is not up to date', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    let reads = 0
+    stubApi({
+      'GET /orders': () => (++reads === 1 ? Response.json([ana]) : new Response(null, { status: 500 })),
+    })
+    renderPage()
+    expect(await orders().findByText('Ana')).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    await waitFor(() => {
+      expect(orders().getByText('Ana')).toBeInTheDocument()
+      expect(orders().getByRole('status')).toHaveTextContent('Not up to date, retrying')
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('shows why orders could not load, and Retry loads them', async () => {
+  let reads = 0
+  const api = stubApi({
+    'GET /orders': () => (++reads === 1 ? Response.json(
+      { title: 'Internal Server Error', status: 500, detail: 'Redis is down' },
+      { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+    ) : undefined),
+  })
+  const user = userEvent.setup()
+  renderPage()
+
+  const alert = await orders().findByRole('alert')
+  expect(alert).toHaveTextContent('Couldn’t load orders')
+  expect(alert).toHaveTextContent('Redis is down')
+  await user.click(orders().getByRole('button', { name: 'Retry' }))
+
+  expect(await orders().findByText('No orders yet')).toBeInTheDocument()
+  expect(api.ofPath('/orders')).toHaveLength(2)
+})
 
 test('a fast double click creates one order and then adds the item twice', async () => {
   const api = stubApi()
@@ -462,7 +573,7 @@ test('a domain conflict on place keeps the dialog, the lines and the order', asy
 
   await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
   expect(api.ofPath('/orders/add-item')[1]).toEqual(addItem('latte', 1))
-  expect(api.ofPath('/orders')).toHaveLength(1)
+  expect(api.writes().filter(({ path }) => path === '/orders')).toHaveLength(1)
 })
 
 test('a failed create ends the order: the dialog closes and queued writes are dropped', async () => {
