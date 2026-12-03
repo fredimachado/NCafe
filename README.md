@@ -756,7 +756,7 @@ The Application/Domain has no idea about the actual implementations. This is the
 
 ## NCafe's CQRS + Event Sourcing implementation
 
-![CQRS and Event Sourcing in NCafe](images/ncafe-cqrs-event-sourcing.png?raw=true)
+![CQRS and Event Sourcing in NCafe: commands append events to KurrentDB, a projection fills Redis for queries](images/ncafe-cqrs-event-sourcing.svg)
 
 Inspired by https://codeopinion.com/cqrs-event-sourcing-code-walk-through/.
 
