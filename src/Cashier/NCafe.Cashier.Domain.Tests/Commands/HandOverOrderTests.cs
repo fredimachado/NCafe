@@ -3,6 +3,7 @@ using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
 using NCafe.Cashier.Domain.Exceptions;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.Repositories;
 using System.Threading;
@@ -23,6 +24,7 @@ public class HandOverOrderTests
     {
         var order = PreparingOrder();
         order.Complete(_clock.GetUtcNow().AddMinutes(-1));
+        Pay(order);
 
         await _handler.Handle(new HandOverOrder(order.Id, Version), CancellationToken.None);
 
@@ -60,6 +62,7 @@ public class HandOverOrderTests
     {
         var order = PreparingOrder();
         order.Complete(_clock.GetUtcNow().AddMinutes(-2));
+        Pay(order);
         order.HandOver(_clock.GetUtcNow().AddMinutes(-1));
 
         await _handler.Handle(new HandOverOrder(order.Id, Version), CancellationToken.None);
@@ -67,6 +70,9 @@ public class HandOverOrderTests
         A.CallTo(() => _repository.GetById<Order>(order.Id, Version)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
     }
+
+    private void Pay(Order order) =>
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), _clock.GetUtcNow().AddMinutes(-3));
 
     private Order PreparingOrder()
     {

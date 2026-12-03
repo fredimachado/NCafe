@@ -1,4 +1,5 @@
 using NCafe.Cashier.Domain.Events;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.Projections;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Cashier.Domain.ValueObjects;
@@ -78,7 +79,7 @@ public class OrderProjectionTests
     }
 
     [Fact]
-    public void Completing_RecordsWhenTheOrderBecameReady()
+    public void Completing_RecordsWhenTheOrderWasCompleted()
     {
         var projection = CreateReplay();
         var order = PlacedOrder();
@@ -103,6 +104,7 @@ public class OrderProjectionTests
         var order = PlacedOrder();
         var completedAt = PlacedAt.AddMinutes(2);
         order.Complete(completedAt);
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), completedAt);
         order.HandOver(completedAt.AddMinutes(1));
 
         projection.Apply(order.GetPendingEvents());
@@ -154,6 +156,74 @@ public class OrderProjectionTests
         projection.Apply([placed]);
 
         projection.Models.Values.ShouldHaveSingleItem().Total.ShouldBe(7m);
+    }
+
+    [Fact]
+    public void APlacedOrder_IsUnpaidInTheView()
+    {
+        var projection = CreateReplay();
+
+        projection.Apply(PlacedOrder().GetPendingEvents());
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Payment.ShouldBe(PaymentStatus.Unpaid);
+        model.PaidAt.ShouldBeNull();
+        model.PaymentDeclineReason.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Paying_MarksTheViewPaidWithItsTime()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        var paidAt = PlacedAt.AddMinutes(1);
+        projection.Apply(order.GetPendingEvents());
+
+        projection.Apply([new OrderPaid(order.Id, 1, order.Total, "payment-1", paidAt)]);
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Payment.ShouldBe(PaymentStatus.Paid);
+        model.PaidAt.ShouldBe(paidAt);
+        model.PaymentDeclineReason.ShouldBeNull();
+        model.Status.ShouldBe(OrderStatus.Placed);
+    }
+
+    [Fact]
+    public void ADeclineThenAPayment_EndsPaidWithoutAReason()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        var paidAt = PlacedAt.AddMinutes(2);
+        projection.Apply(order.GetPendingEvents());
+
+        projection.Apply([new OrderPaymentDeclined(order.Id, 1, order.Total, "Card declined.", PlacedAt.AddMinutes(1))]);
+
+        var declined = projection.Models.Values.ShouldHaveSingleItem();
+        declined.Payment.ShouldBe(PaymentStatus.Declined);
+        declined.PaymentDeclineReason.ShouldBe("Card declined.");
+        declined.PaidAt.ShouldBeNull();
+
+        projection.Apply([new OrderPaid(order.Id, 2, order.Total, "payment-2", paidAt)]);
+
+        var paid = projection.Models.Values.ShouldHaveSingleItem();
+        paid.Payment.ShouldBe(PaymentStatus.Paid);
+        paid.PaidAt.ShouldBe(paidAt);
+        paid.PaymentDeclineReason.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("Declined")]
+    [InlineData("Paid")]
+    public void Payment_IsStoredAndReadByName(string name)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var json = JsonSerializer.Serialize(new Order { Payment = Enum.Parse<PaymentStatus>(name) }, options);
+
+        using var document = JsonDocument.Parse(json);
+        var payment = document.RootElement.GetProperty("payment");
+        payment.ValueKind.ShouldBe(JsonValueKind.String);
+        payment.GetString().ShouldBe(name);
+        JsonSerializer.Deserialize<Order>(json, options).Payment.ToString().ShouldBe(name);
     }
 
     private static ProjectionReplay<Order> CreateReplay()

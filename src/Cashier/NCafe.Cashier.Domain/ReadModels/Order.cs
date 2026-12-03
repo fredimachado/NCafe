@@ -10,6 +10,9 @@ public sealed class Order : AggregateReadModel
     public OrderLine[] Items { get; set; }
     public decimal Total { get; set; }
     public OrderStatus Status { get; set; }
+    public PaymentStatus Payment { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
+    public string PaymentDeclineReason { get; set; }
     public DateTimeOffset PlacedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 }
@@ -30,4 +33,13 @@ public enum OrderStatus
     Preparing,
     Completed,
     HandedOver,
+}
+
+// Redis, HTTP and the SPA use these declared names.
+[JsonConverter(typeof(JsonStringEnumConverter<PaymentStatus>))]
+public enum PaymentStatus
+{
+    Unpaid,
+    Declined,
+    Paid,
 }

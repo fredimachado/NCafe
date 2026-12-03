@@ -14,6 +14,8 @@ import { stations } from '@/lib/stations'
 import { cartItemsLabel, cartTotal } from './cart'
 import { OrderPanel } from './order-panel'
 import { OrdersPanel } from './orders-panel'
+import { PayDialog } from './pay-dialog'
+import type { PayableOrder } from './payment'
 import { PlaceOrderDialog } from './place-order-dialog'
 import { ProductGrid, ProductGridSkeleton } from './product-grid'
 import { useCart } from './use-cart'
@@ -32,6 +34,7 @@ export function CashierPage() {
   const [sheetOpen, setSheetOpen] = useState(false)
   // The generation the checkout dialog opened in: it is open only while that generation is current.
   const [placingIn, setPlacingIn] = useState<number | null>(null)
+  const [paying, setPaying] = useState<PayableOrder | null>(null)
   const itemsLabel = cartItemsLabel(cart)
   const total = cartTotal(cart)
 
@@ -85,7 +88,7 @@ export function CashierPage() {
               <ProductGrid products={products.data} cart={cart} onAdd={add} />
             )}
           </section>
-          <OrdersPanel />
+          <OrdersPanel onTakePayment={setPaying} />
         </div>
 
         <aside className="sticky top-6 hidden lg:block">{panel}</aside>
@@ -115,8 +118,13 @@ export function CashierPage() {
         itemsLabel={itemsLabel}
         total={total}
         confirming={hasPendingAdds}
-        onPlace={(customerName) => place(customerName, generation)}
+        onPlace={async (customerName) => {
+          const outcome = await place(customerName, generation)
+          if (outcome.kind === 'placed') setPaying(outcome.order)
+          return outcome.kind !== 'kept'
+        }}
       />
+      <PayDialog order={paying} onOrderChange={setPaying} onClose={() => setPaying(null)} />
     </>
   )
 }

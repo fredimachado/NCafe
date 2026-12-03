@@ -22,6 +22,8 @@ const ana = {
   items: [{ productId: 'latte', name: 'Latte', quantity: 2, unitPrice: 4.9 }],
   total: 9.8,
   status: 'Placed',
+  payment: 'Unpaid',
+  paymentDeclineReason: null,
   placedAt: '2026-12-03T10:00:00+10:00',
 }
 
@@ -38,9 +40,8 @@ afterEach(() => {
 })
 
 /**
- * A Cashier API: POST /orders creates order-1, order-2, … at version 0, and each add-item or remove-item answers the
- * order's next version (1, 2, …); add-item also answers the line at the menu's name and price. An override answers a
- * request instead, unless it returns undefined.
+ * A Cashier API: POST /orders creates order-1, order-2, … at version 0. Writes answer the next version. Adds
+ * use menu prices, place totals the item calls, and pay approves. An override answers a request if it returns a response.
  */
 function stubApi(overrides: Record<string, Override> = {}) {
   const calls: Call[] = []
@@ -59,6 +60,22 @@ function stubApi(overrides: Record<string, Override> = {}) {
       const id = `order-${versions.size + 1}`
       versions.set(id, 0)
       return Response.json({ id, version: 0 }, { status: 201 })
+    }
+    if (method === 'POST' && path === '/orders/place') {
+      const { orderId, version } = call.body as { orderId: string; version: number }
+      const total = calls.reduce((sum, item) => {
+        if (item.method !== 'POST' || (item.path !== '/orders/add-item' && item.path !== '/orders/remove-item')) return sum
+        const body = item.body as { orderId: string; productId: string; quantity: number }
+        if (body.orderId !== orderId) return sum
+        const price = products.find(({ id }) => id === body.productId)?.price ?? 0
+        const amount = body.quantity * price
+        return sum + (item.path === '/orders/add-item' ? amount : -amount)
+      }, 0)
+      return Response.json({ version: version + 1, total }, { status: 202 })
+    }
+    if (method === 'POST' && path === '/orders/pay') {
+      const { version } = call.body as { version: number }
+      return paid(version + 1)
     }
     if (method === 'POST' && (path === '/orders/add-item' || path === '/orders/remove-item')) {
       const { orderId, productId } = call.body as { orderId: string; productId: string }
@@ -136,6 +153,218 @@ async function expectConflictEmptiedTheCart() {
   expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
 }
 
+async function placeForAna(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  await screen.findByRole('dialog', { name: 'Place order' })
+  await user.keyboard('Ana{Enter}')
+}
+
+const takePayment = () => screen.findByRole('dialog', { name: 'Take payment' })
+const charge = (dialog: HTMLElement, total = ana.total) =>
+  within(dialog).getByRole('button', { name: `Charge ${formatCurrency(total)}` })
+const paid = (version: number) => Response.json({ version, payment: 'Paid', declineReason: null }, { status: 202 })
+const declineReason = 'Card declined (test card).'
+
+async function openPaymentFromList(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Take payment from Ana' }))
+  return takePayment()
+}
+
+test('placing an order opens Take payment for the total the order stored, and Charge closes it with a paid toast', async () => {
+  const total = 5.2
+  const api = stubApi({ 'POST /orders/place': () => Response.json({ version: 4, total }, { status: 202 }) })
+  renderPage()
+  const user = await addLattes(1, api)
+  await placeForAna(user)
+
+  expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
+  const dialog = await takePayment()
+  expect(dialog).toHaveAccessibleDescription('Ana · Demo payments use a test card; no money moves.')
+  expect(screen.queryByRole('region', { name: 'Current order' })).not.toBeInTheDocument()
+  expect(within(dialog).getByText(money(total))).toBeInTheDocument()
+  expect(charge(dialog, total)).toHaveFocus()
+  await user.click(charge(dialog, total))
+
+  expect(await screen.findByText(`Ana paid ${money(total)}`)).toBeInTheDocument()
+  expect(api.ofPath('/orders/pay')).toEqual([
+    { method: 'POST', path: '/orders/pay', body: { orderId: 'order-1', version: 4, paymentToken: 'tok_approve' } },
+  ])
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+})
+
+test('the declining test card keeps the dialog with the reason, and Charge then sends the version the decline returned', async () => {
+  let attempts = 0
+  const api = stubApi({
+    'GET /orders': () => Response.json([ana]),
+    'POST /orders/pay': () => ++attempts === 1
+      ? Response.json({ version: 4, payment: 'Declined', declineReason }, { status: 202 })
+      : paid(5),
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.click(within(dialog).getByRole('button', { name: 'Use declining test card' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(`Declined: ${declineReason}`)
+  await user.click(charge(dialog))
+
+  expect(await screen.findByText(`Ana paid ${money(ana.total)}`)).toBeInTheDocument()
+  expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
+    { orderId: ana.id, version: 3, paymentToken: 'tok_decline' },
+    { orderId: ana.id, version: 4, paymentToken: 'tok_approve' },
+  ])
+})
+
+test("the Orders list shows each order's payment beside its progress, with the reason and Take payment only for unpaid orders", async () => {
+  stubApi({
+    'GET /orders': () => Response.json([
+      ana,
+      { ...ana, id: 'order-2', customerName: 'Ben', status: 'Preparing', payment: 'Declined', paymentDeclineReason: declineReason },
+      { ...ana, id: 'order-3', customerName: 'Cy', status: 'Completed', payment: 'Paid' },
+    ]),
+  })
+  renderPage()
+
+  const rows = await orders().findAllByRole('listitem')
+  expect(rows).toHaveLength(3)
+  const [unpaid, declined, settled] = rows.map((row) => within(row))
+  expect(unpaid.getByText('Unpaid')).toBeInTheDocument()
+  expect(unpaid.getByText('Placed')).toBeInTheDocument()
+  expect(unpaid.getByRole('button', { name: 'Take payment from Ana' })).toBeInTheDocument()
+  expect(declined.getByText('Payment declined')).toBeInTheDocument()
+  expect(declined.getByText('Preparing')).toBeInTheDocument()
+  expect(declined.getByText(declineReason)).toBeInTheDocument()
+  expect(declined.getByRole('button', { name: 'Take payment from Ben' })).toBeInTheDocument()
+  expect(settled.getByText('Paid')).toBeInTheDocument()
+  expect(settled.getByText('Completed')).toBeInTheDocument()
+  expect(settled.queryByRole('button', { name: 'Take payment from Cy' })).not.toBeInTheDocument()
+})
+
+test('Take payment from the Orders list sends the version the list shows', async () => {
+  const api = stubApi({ 'GET /orders': () => Response.json([{ ...ana, version: 8 }]) })
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(charge(await openPaymentFromList(user)))
+
+  await waitFor(() => expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
+    { orderId: ana.id, version: 8, paymentToken: 'tok_approve' },
+  ]))
+})
+
+test('a version conflict on pay closes the dialog, says so and reloads the orders', async () => {
+  const api = stubApi({ 'GET /orders': () => Response.json([ana]), 'POST /orders/pay': versionConflict })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  expect(api.ofPath('/orders')).toHaveLength(1)
+  await user.click(charge(dialog))
+
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  expect(screen.getByText('Reloading the orders.')).toBeInTheDocument()
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(api.ofPath('/orders')).toHaveLength(2)
+})
+
+test('a double click on Charge sends one payment', async () => {
+  const payment = deferWrite()
+  const api = stubApi({ 'GET /orders': () => Response.json([ana]), 'POST /orders/pay': payment.respond })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.dblClick(charge(dialog))
+
+  expect(api.ofPath('/orders/pay')).toHaveLength(1)
+  for (const button of within(dialog).getAllByRole('button')) expect(button).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(dialog).toBeInTheDocument()
+  payment.release(paid(4))
+  expect(await screen.findByText(`Ana paid ${money(ana.total)}`)).toBeInTheDocument()
+})
+
+test("a refused payment keeps the dialog and gives the server's reason", async () => {
+  const detail = "Cannot take payment for order 'order-1' when it is not placed."
+  stubApi({
+    'GET /orders': () => Response.json([ana]),
+    'POST /orders/pay': () => Response.json(
+      { type: 'https://tools.ietf.org/html/rfc9110#section-15.5.10', title: 'Conflict', status: 409, detail },
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+    ),
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.click(charge(dialog))
+
+  expect(await screen.findByText('Couldn’t take payment from Ana')).toBeInTheDocument()
+  expect(screen.getByText(detail)).toBeInTheDocument()
+  expect(dialog).toBeInTheDocument()
+})
+
+test('an order paid before the list showed it shows Paid when the list first shows it at an older version', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    let paymentSent = false
+    const api = stubApi({
+      'GET /orders': () => Response.json(paymentSent ? [{ ...ana, version: 4 }] : []),
+      'POST /orders/place': () => Response.json({ version: 4, total: ana.total }, { status: 202 }),
+      'POST /orders/pay': () => {
+        paymentSent = true
+        return paid(5)
+      },
+    })
+    renderPage()
+    expect(await orders().findByText('No orders yet')).toBeInTheDocument()
+    const user = await addLattes(1, api)
+    await placeForAna(user)
+    await user.click(charge(await takePayment()))
+    expect(await screen.findByText(`Ana paid ${money(ana.total)}`)).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(api.ofPath('/orders').filter(({ method }) => method === 'GET')).toHaveLength(2)
+    const row = within(await orders().findByRole('listitem'))
+    expect(row.getByText('Paid')).toBeInTheDocument()
+    expect(row.queryByRole('button', { name: 'Take payment from Ana' })).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a paid order stays Paid while a listed row has not caught up', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    let row = { ...ana, version: 4 }
+    const api = stubApi({ 'GET /orders': () => Response.json([row]), 'POST /orders/pay': () => paid(5) })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(charge(await openPaymentFromList(user)))
+    expect(await orders().findByText('Paid')).toBeInTheDocument()
+
+    row = { ...row, status: 'Preparing' }
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(api.ofPath('/orders')).toHaveLength(2)
+    expect(await orders().findByText('Preparing')).toBeInTheDocument()
+    expect(orders().getByText('Paid')).toBeInTheDocument()
+
+    row = { ...row, version: 5, status: 'Completed', payment: 'Paid' }
+    await act(() => vi.advanceTimersByTimeAsync(3_000))
+    expect(api.ofPath('/orders')).toHaveLength(3)
+    expect(await orders().findByText('Completed')).toBeInTheDocument()
+    expect(orders().getByText('Paid')).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a place answer that fails the schema still ends the order and opens no payment dialog', async () => {
+  const api = stubApi({ 'POST /orders/place': () => Response.json({ version: 4 }, { status: 202 }) })
+  renderPage()
+  const user = await addLattes(1, api)
+  await placeForAna(user)
+
+  expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Take payment' })).not.toBeInTheDocument()
+  expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
+})
+
 test('an order moves to Preparing and then Completed without a reload', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {
@@ -171,6 +400,8 @@ test('lists placed orders as the view returns them, with items, total and status
     items: [{ productId: 'mocha', name: 'Mocha', quantity: 1, unitPrice: 5.4 }],
     total: 5.4,
     status: 'Preparing',
+    payment: 'Unpaid',
+    paymentDeclineReason: null,
     placedAt: '2026-12-03T10:01:00+10:00',
   }
   stubApi({ 'GET /orders': () => Response.json([ben, ana]) })
@@ -273,6 +504,8 @@ test('decrementing and placing the order sends both calls in order and empties t
   await user.keyboard('Ana{Enter}')
 
   expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
+  await user.click(within(await takePayment()).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Take payment' })).not.toBeInTheDocument())
   expect(api.writes().slice(3)).toEqual([
     { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 1, version: 2 } },
     { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 3 } },

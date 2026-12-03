@@ -9,8 +9,9 @@ public interface IRepository
     Task<TAggregate> GetById<TAggregate>(Guid id, long expectedVersion)
         where TAggregate : AggregateRoot;
 
-    /// <summary>Loads the aggregate at its current revision. Only for writes no screen made (integration messages);
-    /// a screen's command uses GetById with the version it saw. Save still rejects an append that raced in.</summary>
+    /// <summary>Loads the aggregate at its current revision. Only for writes whose decision no screen made at this
+    /// revision: integration messages, and a payment gateway's answer recorded after PayForOrder checked the screen's
+    /// version. A screen's command uses GetById with the version it saw. Save still rejects an append that raced in.</summary>
     /// <returns>The aggregate, or null when its stream does not exist.</returns>
     Task<TAggregate> GetLatest<TAggregate>(Guid id)
         where TAggregate : AggregateRoot;

@@ -10,15 +10,18 @@ public class GetReadyOrdersTests
     private static readonly DateTimeOffset PlacedAt = new(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ReturnsOnlyOrdersReadyForPickup()
+    public async Task ReturnsOnlyOrdersCompletedAndPaid()
     {
-        var ready = new Order { Status = OrderStatus.Completed, CompletedAt = PlacedAt.AddMinutes(3) };
+        var ready = ReadyOrder(PlacedAt, PlacedAt.AddMinutes(3));
+        ready.PaidAt = PlacedAt.AddMinutes(2);
         var result = await GetReadyOrdersFrom(
         [
-            new Order { Status = OrderStatus.Placed },
-            new Order { Status = OrderStatus.Preparing },
+            new Order { Status = OrderStatus.Placed, Payment = PaymentStatus.Paid, PaidAt = PlacedAt },
+            new Order { Status = OrderStatus.Preparing, Payment = PaymentStatus.Paid, PaidAt = PlacedAt },
             ready,
-            new Order { Status = OrderStatus.HandedOver, CompletedAt = PlacedAt.AddMinutes(1) },
+            new Order { Status = OrderStatus.Completed, Payment = PaymentStatus.Unpaid, CompletedAt = PlacedAt.AddMinutes(1) },
+            new Order { Status = OrderStatus.Completed, Payment = PaymentStatus.Declined, CompletedAt = PlacedAt.AddMinutes(2) },
+            new Order { Status = OrderStatus.HandedOver, Payment = PaymentStatus.Paid, PaidAt = PlacedAt, CompletedAt = PlacedAt.AddMinutes(1) },
         ]);
 
         result.ShouldBe([ready]);
@@ -37,6 +40,19 @@ public class GetReadyOrdersTests
     }
 
     [Fact]
+    public async Task ReturnsOldestReadyFirst_ByTheLaterOfCompletionAndPayment()
+    {
+        var paidLast = ReadyOrder(PlacedAt, PlacedAt.AddMinutes(1));
+        paidLast.PaidAt = PlacedAt.AddMinutes(5);
+        var completedLast = ReadyOrder(PlacedAt, PlacedAt.AddMinutes(3));
+        completedLast.PaidAt = PlacedAt.AddMinutes(2);
+
+        var result = await GetReadyOrdersFrom([paidLast, completedLast]);
+
+        result.ShouldBe([completedLast, paidLast]);
+    }
+
+    [Fact]
     public async Task ReturnsEveryReadyOrder()
     {
         var orders = Enumerable.Range(0, 25)
@@ -48,7 +64,14 @@ public class GetReadyOrdersTests
     }
 
     private static Order ReadyOrder(DateTimeOffset placedAt, DateTimeOffset completedAt) =>
-        new() { Status = OrderStatus.Completed, PlacedAt = placedAt, CompletedAt = completedAt };
+        new()
+        {
+            Status = OrderStatus.Completed,
+            Payment = PaymentStatus.Paid,
+            PlacedAt = placedAt,
+            CompletedAt = completedAt,
+            PaidAt = placedAt,
+        };
 
     private static Task<Order[]> GetReadyOrdersFrom(Order[] orders)
     {
