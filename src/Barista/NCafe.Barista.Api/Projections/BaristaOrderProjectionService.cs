@@ -45,6 +45,16 @@ public class BaristaOrderProjectionService : BackgroundService
                 order.IsCanceled = true;
                 order.CanceledAt = @event.CanceledAt;
             });
+
+        projectionService.OnUpdate<OrderRemakeRequested>(
+            order => order.Id,
+            (@event, order) =>
+            {
+                order.Remake = @event.Remake;
+                order.IsCompleted = false;
+                order.PreparationStartedAt = null;
+                order.OrderPreparedAt = null;
+            });
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => _projectionService.Run(stoppingToken);

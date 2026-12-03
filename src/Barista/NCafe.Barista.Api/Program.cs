@@ -45,7 +45,8 @@ app.UseExceptionHandler();
 
 app.UseMessageSubscriber()
    .Subscribe<OrderPlacedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message))
-   .Subscribe<OrderCanceledMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message));
+   .Subscribe<OrderCanceledMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message))
+   .Subscribe<OrderRemakeRequestedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message));
 
 app.MapDefaultEndpoints();
 

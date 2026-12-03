@@ -54,4 +54,19 @@ public class GetOrdersTests(BaristaWebApplicationFactory<Program> factory) : ICl
         byId[waiting].GetProperty("preparationStartedAt").ValueKind.ShouldBe(JsonValueKind.Null);
         byId[started].GetProperty("preparationStartedAt").GetString().ShouldBe("2026-12-03T10:00:00.1234567+00:00");
     }
+
+    [Fact]
+    public async Task GetOrders_ReturnsTheRemake()
+    {
+        A.CallTo(() => _factory.FakeReadModelRepository.GetAll()).Returns(
+        [
+            new BaristaOrder { Id = Guid.NewGuid(), CustomerName = "Ana", Items = [], OrderPlacedAt = DateTimeOffset.UtcNow, Version = 5, Remake = 2 },
+        ]);
+
+        var response = await _client.GetAsync("/orders");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var orders = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        orders.RootElement.EnumerateArray().ShouldHaveSingleItem().GetProperty("remake").GetInt32().ShouldBe(2);
+    }
 }
