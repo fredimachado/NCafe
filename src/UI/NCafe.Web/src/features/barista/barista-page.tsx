@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from '@tanstack/react-query'
+import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -53,12 +53,16 @@ export function BaristaPage() {
         for (const [id, order] of changes) {
           list = order ? upsertOrder(list, order) : removeOrder(list, id)
         }
-        // A lagging GET must not bring back the Start button or a stale version for a ticket whose start was confirmed.
-        return keepNewerVersions(list, queryClient.getQueryData<BaristaOrder[]>(ordersKey) ?? [])
+        return list
       } finally {
         if (changesDuringFetch.current === changes) changesDuringFetch.current = undefined
       }
     },
+    // A lagging GET must not bring back the Start button or a stale version for a ticket whose start was confirmed.
+    // The merge runs when the result is written, not in queryFn, so a start confirmed between the two is kept.
+    // The cache only ever holds orders parsed by ordersSchema.
+    structuralSharing: (oldData, newData) =>
+      replaceEqualDeep(oldData, keepNewerVersions(newData as BaristaOrder[], (oldData as BaristaOrder[] | undefined) ?? [])),
   })
 
   const connection = useOrderHub(baristaBaseAddress, {

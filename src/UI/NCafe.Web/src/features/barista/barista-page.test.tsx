@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, type QueryFunction, type QueryFunctionContext } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -52,11 +52,11 @@ const ben: HubOrder = {
 const cleo = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z', version: 1 }
 const baristaBaseAddress = 'http://c'
 
-function renderBarista() {
+function renderBarista(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <StrictMode>
       <ConfigProvider value={{ adminBaseAddress: 'http://a', cashierBaseAddress: 'http://b', baristaBaseAddress }}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <QueryClientProvider client={queryClient}>
           <ThemeProvider>
             <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/barista'] })} />
             <Toaster richColors />
@@ -392,3 +392,61 @@ test('keeps a started ticket when the placement announcement arrives late', asyn
     expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":1}' }),
   ))
 })
+
+test('keeps a started ticket when the start is confirmed after a reload is computed but before it is shown', async () => {
+  // The persister runs around the page's queryFn, so the reload's result is computed (Ana at version 4, not started)
+  // and then held until the start has been confirmed. Cleo is only in the reload, so seeing her proves it was applied.
+  const computed = signal()
+  const commit = signal()
+  let holdReload = false
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        persister: async (queryFn: QueryFunction, context: QueryFunctionContext) => {
+          const result = await queryFn(context)
+          if (holdReload) {
+            computed.release()
+            await commit.reached
+          }
+          return result
+        },
+      },
+    },
+  })
+  let isReconnecting = false
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json(isReconnecting ? [ana, cleo] : [ana])
+    if (url === `${baristaBaseAddress}/orders/started`) return Response.json({ version: 5 }, { status: 202 })
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista(queryClient)
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  holdReload = true
+  isReconnecting = true
+  act(() => hub.onreconnected.mock.lastCall?.[0]())
+  await act(() => computed.reached)
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+  await within(ticket).findByText('Preparing')
+  await act(async () => commit.release())
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  const reloaded = screen.getByRole('article', { name: 'Ana' })
+  expect(within(reloaded).getByText('Preparing')).toBeInTheDocument()
+  expect(within(reloaded).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+  await user.click(within(reloaded).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":5}' }),
+  ))
+})
+
+function signal() {
+  let release: () => void = () => { throw new Error('Signal is missing a resolver') }
+  const reached = new Promise<void>((resolve) => { release = resolve })
+  return { reached, release }
+}
