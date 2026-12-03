@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Contracts;
 using NCafe.Core.Projections;
+using NCafe.Core.ReadModels;
 using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.ReadModels;
 using Shouldly;
@@ -18,6 +19,7 @@ public class TestHostTests(CashierWebApplicationFactory<Program> factory) : ICla
     {
         var registrations = factory.Services.GetRequiredService<IServiceProviderIsService>();
         registrations.IsService(typeof(IProjectionService<Order>)).ShouldBeFalse();
+        registrations.IsService(typeof(IReadModelWriter<Order>)).ShouldBeFalse();
         factory.Services.GetServices<IHostedService>().OfType<EventStoreOutboxRelay>().ShouldBeEmpty();
         registrations.IsService(typeof(KurrentDBPersistentSubscriptionsClient)).ShouldBeFalse();
     }

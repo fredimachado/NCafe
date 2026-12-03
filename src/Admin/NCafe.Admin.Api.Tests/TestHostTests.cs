@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using NCafe.Admin.Domain.ReadModels;
 using NCafe.Contracts;
 using NCafe.Core.Projections;
+using NCafe.Core.ReadModels;
 using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.ReadModels;
 using RabbitMQ.Client;
@@ -19,6 +20,7 @@ public class TestHostTests(AdminWebApplicationFactory<Program> factory) : IClass
     {
         var registrations = factory.Services.GetRequiredService<IServiceProviderIsService>();
         registrations.IsService(typeof(IProjectionService<Product>)).ShouldBeFalse();
+        registrations.IsService(typeof(IReadModelWriter<Product>)).ShouldBeFalse();
         factory.Services.GetServices<IHostedService>().OfType<EventStoreOutboxRelay>().ShouldBeEmpty();
         registrations.IsService(typeof(KurrentDBPersistentSubscriptionsClient)).ShouldBeFalse();
     }

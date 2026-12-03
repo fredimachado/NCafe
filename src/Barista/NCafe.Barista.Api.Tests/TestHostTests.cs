@@ -9,6 +9,7 @@ using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Domain.ReadModels;
 using NCafe.Contracts;
 using NCafe.Core.Projections;
+using NCafe.Core.ReadModels;
 using NCafe.Infrastructure.EventStore;
 using NCafe.Infrastructure.ReadModels;
 using Shouldly;
@@ -22,6 +23,7 @@ public class TestHostTests(BaristaWebApplicationFactory<Program> factory) : ICla
     {
         var registrations = factory.Services.GetRequiredService<IServiceProviderIsService>();
         registrations.IsService(typeof(IProjectionService<BaristaOrder>)).ShouldBeFalse();
+        registrations.IsService(typeof(IReadModelWriter<BaristaOrder>)).ShouldBeFalse();
         factory.Services.GetServices<IHostedService>().OfType<EventStoreOutboxRelay>().ShouldBeEmpty();
         registrations.IsService(typeof(KurrentDBPersistentSubscriptionsClient)).ShouldBeFalse();
     }
