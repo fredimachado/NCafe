@@ -57,8 +57,8 @@ public sealed class CashierContractTests(ITestOutputHelper output)
             A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Placed(0));
             A.CallTo(() => mediator.Send(A<CancelOrder>._, CancellationToken.None)).Returns(CancelOrderResult.Canceled);
             A.CallTo(() => mediator.Send(A<RemakeOrder>._, CancellationToken.None)).Returns<RemakeOrderResult>(new RemakeOrderResult.Ignored());
-            var hub = A.Fake<IHubContext<OrderHub>>();
-            A.CallTo(() => hub.Clients.All).Returns(A.Fake<IClientProxy>());
+            var hub = A.Fake<IHubContext<OrderHub, IOrderHubClient>>();
+            A.CallTo(() => hub.Clients.All).Returns(A.Fake<IOrderHubClient>());
             var subscriber = new CashierMessagesSubscriber(mediator, hub);
 
             await pact.ExpectsToReceive(OrderPlaced)

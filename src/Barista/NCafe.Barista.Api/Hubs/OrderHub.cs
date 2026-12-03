@@ -2,6 +2,6 @@
 
 namespace NCafe.Barista.Api.Hubs;
 
-public class OrderHub : Hub
+public class OrderHub : Hub<IOrderHubClient>
 {
 }

@@ -15,12 +15,12 @@ namespace NCafe.Barista.Api.Tests;
 public sealed class CashierMessagesSubscriberTests
 {
     private readonly IMediator _mediator = A.Fake<IMediator>();
-    private readonly IClientProxy _clients = A.Fake<IClientProxy>();
+    private readonly IOrderHubClient _clients = A.Fake<IOrderHubClient>();
     private readonly CashierMessagesSubscriber _subscriber;
 
     public CashierMessagesSubscriberTests()
     {
-        var hubContext = A.Fake<IHubContext<OrderHub>>();
+        var hubContext = A.Fake<IHubContext<OrderHub, IOrderHubClient>>();
         A.CallTo(() => hubContext.Clients.All).Returns(_clients);
         _subscriber = new CashierMessagesSubscriber(_mediator, hubContext);
     }
@@ -33,8 +33,7 @@ public sealed class CashierMessagesSubscriberTests
 
         await _subscriber.Handle(NewMessage());
 
-        A.CallTo(() => _clients.SendCoreAsync("ReceiveOrder",
-                A<object?[]>.That.Matches(args => ((Order)args[0]!).Version == 7 && ((Order)args[0]!).Remake == 0), CancellationToken.None))
+        A.CallTo(() => _clients.ReceiveOrder(A<Order>.That.Matches(order => order.Version == 7 && order.Remake == 0)))
             .MustHaveHappenedOnceExactly();
     }
 
@@ -44,8 +43,7 @@ public sealed class CashierMessagesSubscriberTests
         var message = NewMessage();
         A.CallTo(() => _mediator.Send(A<PlaceOrder>._, CancellationToken.None))
             .ReturnsNextFromSequence<PlaceOrderResult>(new PlaceOrderResult.Placed(0), new PlaceOrderResult.AlreadyPlaced());
-        var receiveOrder = A.CallTo(() => _clients.SendCoreAsync("ReceiveOrder",
-            A<object?[]>.That.Matches(args => ((Order)args[0]!).Version == 0), CancellationToken.None));
+        var receiveOrder = A.CallTo(() => _clients.ReceiveOrder(A<Order>.That.Matches(order => order.Version == 0)));
 
         await _subscriber.Handle(message);
         receiveOrder.MustHaveHappenedOnceExactly();
@@ -64,7 +62,7 @@ public sealed class CashierMessagesSubscriberTests
         await _subscriber.Handle(message);
 
         A.CallTo(() => _mediator.Send(command, CancellationToken.None)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _clients.SendCoreAsync("OrderCanceled", new object?[] { new CanceledOrder(message.Id) }, CancellationToken.None))
+        A.CallTo(() => _clients.OrderCanceled(new CanceledOrder(message.Id)))
             .MustHaveHappenedOnceExactly();
     }
 
@@ -74,7 +72,7 @@ public sealed class CashierMessagesSubscriberTests
         var message = new OrderCanceledMessage(Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         A.CallTo(() => _mediator.Send(new CancelOrder(message.Id, message.CanceledAt), CancellationToken.None))
             .ReturnsNextFromSequence(CancelOrderResult.Canceled, CancelOrderResult.AlreadyCanceled);
-        var announce = A.CallTo(() => _clients.SendCoreAsync("OrderCanceled", new object?[] { new CanceledOrder(message.Id) }, CancellationToken.None));
+        var announce = A.CallTo(() => _clients.OrderCanceled(new CanceledOrder(message.Id)));
 
         await _subscriber.Handle(message);
         announce.MustHaveHappenedOnceExactly();
@@ -93,7 +91,7 @@ public sealed class CashierMessagesSubscriberTests
         await _subscriber.Handle(message);
 
         A.CallTo(() => _mediator.Send(command, CancellationToken.None)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustNotHaveHappened();
+        Fake.GetCalls(_clients).ShouldBeEmpty();
     }
 
     [Fact]
@@ -105,8 +103,8 @@ public sealed class CashierMessagesSubscriberTests
             .Returns<RemakeOrderResult>(new RemakeOrderResult.Reopened(9, 1, "Ana",
                 [new NCafe.Barista.Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 2, 3.5m)], placedAt));
         Order? announced = null;
-        A.CallTo(() => _clients.SendCoreAsync("ReceiveOrder", A<object?[]>._, CancellationToken.None))
-            .Invokes((string _, object?[] args, CancellationToken _) => announced = args.ShouldHaveSingleItem().ShouldBeOfType<Order>());
+        A.CallTo(() => _clients.ReceiveOrder(A<Order>._))
+            .Invokes((Order order) => announced = order);
 
         await _subscriber.Handle(message);
 
@@ -117,7 +115,7 @@ public sealed class CashierMessagesSubscriberTests
         announced.Customer.ShouldBe("Ana");
         announced.OrderPlacedAt.ShouldBe(placedAt);
         announced.OrderItems.ShouldBe([new NCafe.Shared.Hubs.OrderItem("Latte", 2)]);
-        A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        Fake.GetCalls(_clients).ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -131,7 +129,7 @@ public sealed class CashierMessagesSubscriberTests
 
         A.CallTo(() => _mediator.Send(new RemakeOrder(message.Id, 1, message.RequestedAt), CancellationToken.None))
             .MustHaveHappenedOnceExactly();
-        A.CallTo(() => _clients.SendCoreAsync(A<string>._, A<object?[]>._, A<CancellationToken>._)).MustNotHaveHappened();
+        Fake.GetCalls(_clients).ShouldBeEmpty();
     }
 
     private static OrderPlacedMessage NewMessage() =>
