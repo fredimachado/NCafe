@@ -114,6 +114,30 @@ public class RecordOrderProgressTests
     }
 
     [Fact]
+    public async Task RecordOrderCompleted_AfterHandOver_DoesNotSave()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Loads(id, PlacedOrder(id, order => order.Complete(now), order => order.HandOver(now.AddMinutes(1))));
+
+        await _completed.Handle(new RecordOrderCompleted(id, now), CancellationToken.None);
+
+        A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task RecordOrderPreparing_AfterHandOver_DoesNotSave()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Loads(id, PlacedOrder(id, order => order.Complete(now), order => order.HandOver(now.AddMinutes(1))));
+
+        await _preparing.Handle(new RecordOrderPreparing(id, now), CancellationToken.None);
+
+        A.CallTo(() => _repository.Save(A<Order>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task RecordOrderCompleted_WhenTheSaveLosesToAStart_ReloadsAndEndsCompleted()
     {
         // Arrange

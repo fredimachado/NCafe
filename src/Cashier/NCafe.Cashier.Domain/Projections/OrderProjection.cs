@@ -11,7 +11,12 @@ public static class OrderProjection
         // The view starts at placement. Every event after that must advance the view's version.
         projection.OnCreate<OrderPlaced>(Placed);
         projection.OnUpdate<OrderPreparationStarted>(@event => @event.Id, (_, order) => order.Status = OrderStatus.Preparing);
-        projection.OnUpdate<OrderCompleted>(@event => @event.Id, (_, order) => order.Status = OrderStatus.Completed);
+        projection.OnUpdate<OrderCompleted>(@event => @event.Id, (@event, order) =>
+        {
+            order.Status = OrderStatus.Completed;
+            order.CompletedAt = @event.CompletedAt;
+        });
+        projection.OnUpdate<OrderHandedOver>(@event => @event.Id, (_, order) => order.Status = OrderStatus.HandedOver);
     }
 
     private static Order Placed(OrderPlaced @event) => new()

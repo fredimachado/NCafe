@@ -16,7 +16,7 @@ export function HomePage() {
       </section>
       <section aria-labelledby="stations-heading">
         <h2 id="stations-heading" className="mb-4 text-lg font-semibold tracking-tight">Stations</h2>
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Object.values(stations).map(({ path, title, description, icon: Icon }) => (
             <Link key={path} to={path} className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring" aria-label={title}>
               <Card className="h-full shadow-sm motion-safe:transition hover:bg-secondary/60 hover:ring-primary/30 motion-safe:group-hover:-translate-y-0.5">

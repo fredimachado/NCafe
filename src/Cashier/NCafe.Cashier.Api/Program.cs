@@ -63,6 +63,9 @@ app.MapGet("/products", async (IMediator mediator) =>
 app.MapGet("/orders", async (IMediator mediator) => Results.Ok(await mediator.Send(new GetOrders())))
 .WithName("GetOrders");
 
+app.MapGet("/orders/ready", async (IMediator mediator) => Results.Ok(await mediator.Send(new GetReadyOrders())))
+.WithName("GetReadyOrders");
+
 app.MapPost("/orders", async (IMediator mediator, CreateOrder command) =>
     Results.Created("/orders", await mediator.Send(command)))
 .WithName("CreateOrder");
@@ -81,6 +84,13 @@ app.MapPost("/orders/place", async (IMediator mediator, PlaceOrder command) =>
     return Results.Accepted();
 })
 .WithName("PlaceOrder");
+
+app.MapPost("/orders/hand-over", async (IMediator mediator, HandOverOrder command) =>
+{
+    await mediator.Send(command);
+    return Results.Accepted();
+})
+.WithName("HandOverOrder");
 
 app.MapGet("/healthz", () => "OK");
 

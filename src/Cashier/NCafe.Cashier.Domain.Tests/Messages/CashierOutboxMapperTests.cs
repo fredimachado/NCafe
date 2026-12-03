@@ -61,6 +61,8 @@ public class CashierOutboxMapperTests
         // Barista's progress, recorded on Cashier's order: never published back.
         new OrderPreparationStarted(Guid.NewGuid(), DateTimeOffset.UtcNow),
         new OrderCompleted(Guid.NewGuid(), DateTimeOffset.UtcNow),
+        // The hand-over belongs to Cashier and never crosses services.
+        new OrderHandedOver(Guid.NewGuid(), DateTimeOffset.UtcNow),
     };
 
     [Theory]
@@ -77,10 +79,12 @@ public class CashierOutboxMapperTests
         var id = Guid.NewGuid();
         var startedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+01:00");
         var completedAt = DateTimeOffset.Parse("2026-12-03T10:05:00+01:00");
+        var handedOverAt = DateTimeOffset.Parse("2026-12-03T10:06:00+01:00");
 
         // Act
         var started = RoundTrip(new OrderPreparationStarted(id, startedAt)).ShouldBeOfType<OrderPreparationStarted>();
         var completed = RoundTrip(new OrderCompleted(id, completedAt)).ShouldBeOfType<OrderCompleted>();
+        var handedOver = RoundTrip(new OrderHandedOver(id, handedOverAt)).ShouldBeOfType<OrderHandedOver>();
 
         // Assert
         started.Id.ShouldBe(id);
@@ -89,6 +93,9 @@ public class CashierOutboxMapperTests
         completed.Id.ShouldBe(id);
         completed.CompletedAt.ShouldBe(completedAt);
         completed.CompletedAt.Offset.ShouldBe(completedAt.Offset);
+        handedOver.Id.ShouldBe(id);
+        handedOver.HandedOverAt.ShouldBe(handedOverAt);
+        handedOver.HandedOverAt.Offset.ShouldBe(handedOverAt.Offset);
     }
 
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).

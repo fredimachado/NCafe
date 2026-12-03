@@ -9,10 +9,11 @@ import { formatCurrency } from '@/lib/format'
 import { useOrders, type OrderStatus } from './orders'
 
 const statusBadges = {
-  Placed: 'outline',
-  Preparing: 'secondary',
-  Completed: 'default',
-} satisfies Record<OrderStatus, ComponentProps<typeof Badge>['variant']>
+  Placed: { variant: 'outline', label: 'Placed' },
+  Preparing: { variant: 'secondary', label: 'Preparing' },
+  Completed: { variant: 'default', label: 'Completed' },
+  HandedOver: { variant: 'ghost', label: 'Handed over' },
+} satisfies Record<OrderStatus, { variant: ComponentProps<typeof Badge>['variant']; label: string }>
 
 export function OrdersPanel(): JSX.Element {
   const titleId = useId()
@@ -52,7 +53,7 @@ export function OrdersPanel(): JSX.Element {
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="font-mono text-sm font-medium tabular-nums">{formatCurrency(total)}</span>
-                      <Badge variant={statusBadges[status]}>{status}</Badge>
+                      <Badge variant={statusBadges[status].variant}>{statusBadges[status].label}</Badge>
                     </div>
                   </li>
                 ))}
