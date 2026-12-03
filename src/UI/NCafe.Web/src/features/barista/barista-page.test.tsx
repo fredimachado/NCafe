@@ -111,7 +111,19 @@ function closeConnection() {
 // Installed before render, so the page's reconcile interval runs on the fake clock.
 const useReconcileTimers = () => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
-const toasts = () => document.querySelectorAll('[data-sonner-toast]')
+
+/**
+ * The titles of the toasts raised so far. Sonner adds each toast on a later task, in order, so once a marker toast
+ * shows, every toast raised before it shows too.
+ */
+async function shownToasts() {
+  const marker = 'Every earlier toast is shown'
+  act(() => void toast(marker))
+  await screen.findByText(marker)
+  return [...document.querySelectorAll('[data-sonner-toast] [data-title]')]
+    .map(({ textContent }) => textContent)
+    .filter((title) => title !== marker)
+}
 
 function versionConflict() {
   return Response.json(
@@ -1126,7 +1138,7 @@ test('reconciles a missed new order and a missed cancel at the next periodic rel
   expect(await screen.findByRole('article', { name: 'Ben' })).toBeInTheDocument()
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
   expect(screen.getByRole('article', { name: 'Cleo' })).toBeInTheDocument()
-  expect(toasts()).toHaveLength(0)
+  expect(await shownToasts()).toEqual([])
 })
 
 test('hub messages arriving faster than the interval do not postpone the periodic reload', async () => {
@@ -1249,7 +1261,7 @@ test('a failing periodic reload shows the load alert once, no toast, and the nex
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('article', { name: 'Ana' })).toBeInTheDocument()
   expect(screen.getByText('1 open')).toBeInTheDocument()
-  expect(toasts()).toHaveLength(0)
+  expect(await shownToasts()).toEqual([])
   expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
 
   answer = () => Response.json([ana])
