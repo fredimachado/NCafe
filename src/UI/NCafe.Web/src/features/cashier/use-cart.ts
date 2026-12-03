@@ -24,7 +24,9 @@ function toastConflict() {
 /**
  * Owns the cart and is the only writer of the server order. Every server call goes through one serial
  * queue, so the order is created once and items reach the server in the order they were clicked.
- * The screen updates first; a failed call rolls the affected line back to what it was before the click.
+ * The screen updates first; a failed call undoes only its own change, so changes that settle in any order
+ * leave the line right. A line's decrement and remove wait for its pending adds (isAdding), because they
+ * send the displayed quantity and an add that is later refused must not be part of it.
  *
  * A generation is the lifetime of one server order in the cart. It ends when the order is placed, when a version
  * conflict abandons it, or when creating it fails. Writes and dialogs belong to the generation they started in, a
@@ -36,6 +38,8 @@ export function useCart(cashierBaseAddress: string) {
   const [generation, setGeneration] = useState(0)
   const generationRef = useRef(0)
   const orderRef = useRef<ServerOrder | null>(null)
+  // Keyed by generation and product, so an add that settles after its generation ended never touches a newer line.
+  const [pendingAdds, setPendingAdds] = useState<Record<string, number>>({})
   const enqueue = useRef(createSerialQueue())
 
   const post = (path: string, body: unknown) => apiFetch<unknown>(cashierBaseAddress, path, { body })
@@ -84,21 +88,18 @@ export function useCart(cashierBaseAddress: string) {
     post(path, { orderId: order.id, version: order.version, ...body })
       .then((response) => ({ ...order, version: writtenSchema.parse(response).version }))
 
+  // `undo` reverses only `optimistic`, whatever other changes to the line settled in between.
   function changeLine(
-    productId: string,
     optimistic: CartAction,
+    undo: CartAction,
     failure: string,
     startedIn: number,
     mayCreate: boolean,
     request: (order: ServerOrder) => Promise<ServerOrder>,
   ) {
-    if (startedIn !== generationRef.current) return
-    const index = cart.lines.findIndex((line) => line.productId === productId)
-    const line = cart.lines[index] as CartLine | undefined
-    const rollback: CartAction = line ? { type: 'restoreLine', line, index } : { type: 'remove', productId }
-
+    if (startedIn !== generationRef.current) return Promise.resolve()
     dispatch(optimistic)
-    withOrder(startedIn, mayCreate, request).catch((error: unknown) => {
+    return withOrder(startedIn, mayCreate, request).catch((error: unknown) => {
       if (error instanceof EndedOrderError) return
       if (isVersionConflict(error)) {
         // The cart is already empty, so there is nothing to roll back.
@@ -106,25 +107,44 @@ export function useCart(cashierBaseAddress: string) {
         return
       }
       toast.error(failure, { description: errorMessage(error) })
-      // A failed create has already ended the generation and emptied the cart; there is no line to roll back.
-      if (startedIn === generationRef.current) dispatch(rollback)
+      // A failed create has already ended the generation and emptied the cart; there is no line to undo.
+      if (startedIn === generationRef.current) dispatch(undo)
     })
+  }
+
+  const indexOf = (productId: string) => cart.lines.findIndex((line) => line.productId === productId)
+  const pendingKey = (startedIn: number, productId: string) => `${startedIn}:${productId}`
+
+  function countPendingAdd(key: string, change: 1 | -1) {
+    setPendingAdds(({ [key]: count = 0, ...others }) => count + change === 0 ? others : { ...others, [key]: count + change })
   }
 
   return {
     cart,
     generation,
-    add: (product: Product) => changeLine(
-      product.id, { type: 'add', product }, `Couldn’t add ${product.name}`, generationRef.current, true,
-      (order) => write('orders/add-item', order, { productId: product.id, quantity: 1 }),
+    isAdding: (productId: string) => pendingKey(generation, productId) in pendingAdds,
+    add: (product: Product) => {
+      const startedIn = generationRef.current
+      const key = pendingKey(startedIn, product.id)
+      countPendingAdd(key, 1)
+      // Settles on every outcome, a write dropped because its generation ended included.
+      void changeLine(
+        { type: 'add', product }, { type: 'decrement', productId: product.id }, `Couldn’t add ${product.name}`,
+        startedIn, true,
+        (order) => write('orders/add-item', order, { productId: product.id, quantity: 1 }),
+      ).finally(() => countPendingAdd(key, -1))
+    },
+    decrement: (line: CartLine) => void changeLine(
+      { type: 'decrement', productId: line.productId },
+      { type: 'restoreLine', line: { ...line, quantity: 1 }, index: indexOf(line.productId) },
+      `Couldn’t update ${line.name}`, generationRef.current, false,
+      (order) => write('orders/remove-item', order, { productId: line.productId, quantity: 1 }),
     ),
-    decrement: ({ productId, name }: CartLine) => changeLine(
-      productId, { type: 'decrement', productId }, `Couldn’t update ${name}`, generationRef.current, false,
-      (order) => write('orders/remove-item', order, { productId, quantity: 1 }),
-    ),
-    remove: ({ productId, name, quantity }: CartLine, openedIn: number) => changeLine(
-      productId, { type: 'remove', productId }, `Couldn’t remove ${name}`, openedIn, false,
-      (order) => write('orders/remove-item', order, { productId, quantity }),
+    remove: (line: CartLine, openedIn: number) => void changeLine(
+      { type: 'remove', productId: line.productId },
+      { type: 'restoreLine', line, index: indexOf(line.productId) },
+      `Couldn’t remove ${line.name}`, openedIn, false,
+      (order) => write('orders/remove-item', order, { productId: line.productId, quantity: line.quantity }),
     ),
     /** Resolves true when the cart is done with this order: placed, ended by a version conflict, or already ended. */
     place: (customerName: string, openedIn: number) => withOrder(openedIn, false, async (order) => {

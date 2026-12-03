@@ -17,10 +17,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { formatCurrency } from '@/lib/format'
 import { cartItemsLabel, cartTotal, type Cart, type CartLine, type Product } from './cart'
 
-export function OrderPanel({ cart, generation, onAdd, onDecrement, onRemove, onCheckout, className }: {
+export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onRemove, onCheckout, className }: {
   cart: Cart
   /** The cart's current order generation; the Remove dialog is open only in the generation it opened in. */
   generation: number
+  /** While an add on a line is pending, its quantity is not settled, so it cannot be decremented or removed yet. */
+  isAdding: (productId: string) => boolean
   onAdd: (product: Product) => void
   onDecrement: (line: CartLine) => void
   onRemove: (line: CartLine, openedIn: number) => void
@@ -30,6 +32,9 @@ export function OrderPanel({ cart, generation, onAdd, onDecrement, onRemove, onC
   const titleId = useId()
   // openedIn is null once the dialog closes; the line stays so the closing dialog keeps its text.
   const [removing, setRemoving] = useState<{ line: CartLine; openedIn: number | null } | null>(null)
+  // The line as it is now: a pending add that settles while the dialog is open changes the quantity to remove.
+  const current = removing && cart.lines.find((line) => line.productId === removing.line.productId)
+  const shown = current ?? removing?.line
 
   return (
     <section aria-labelledby={titleId} className={className}>
@@ -57,7 +62,13 @@ export function OrderPanel({ cart, generation, onAdd, onDecrement, onRemove, onC
                     <p className="font-mono text-xs text-muted-foreground tabular-nums">{formatCurrency(line.unitPrice)} each</p>
                   </div>
                   <div className="flex items-center rounded-lg bg-muted p-0.5">
-                    <Button variant="ghost" size="icon-xs" aria-label={`Remove one ${line.name}`} onClick={() => onDecrement(line)}>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Remove one ${line.name}`}
+                      disabled={isAdding(line.productId)}
+                      onClick={() => onDecrement(line)}
+                    >
                       <Minus />
                     </Button>
                     <span className="w-7 text-center font-mono text-sm tabular-nums">{line.quantity}</span>
@@ -105,14 +116,18 @@ export function OrderPanel({ cart, generation, onAdd, onDecrement, onRemove, onC
       >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.line.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {shown?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {removing && `${removing.line.quantity} × ${removing.line.name} will be taken off this order.`}
+              {shown && `${shown.quantity} × ${shown.name} will be taken off this order.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => { if (removing?.openedIn != null) onRemove(removing.line, removing.openedIn) }}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={!current || isAdding(current.productId)}
+              onClick={() => { if (current && removing?.openedIn != null) onRemove(current, removing.openedIn) }}
+            >
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>

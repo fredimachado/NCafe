@@ -27,7 +27,7 @@ export function CashierPage() {
     queryKey: ['cashier', 'products'],
     queryFn: async () => productsSchema.parse(await apiFetch<unknown>(cashierBaseAddress, 'products')),
   })
-  const { cart, generation, add, decrement, remove, place } = useCart(cashierBaseAddress)
+  const { cart, generation, isAdding, add, decrement, remove, place } = useCart(cashierBaseAddress)
   const [sheetOpen, setSheetOpen] = useState(false)
   // The generation the checkout dialog opened in: it is open only while that generation is current.
   const [placingIn, setPlacingIn] = useState<number | null>(null)
@@ -38,6 +38,7 @@ export function CashierPage() {
     <OrderPanel
       cart={cart}
       generation={generation}
+      isAdding={isAdding}
       onAdd={add}
       onDecrement={decrement}
       onRemove={remove}

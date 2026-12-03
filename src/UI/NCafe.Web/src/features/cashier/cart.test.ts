@@ -31,3 +31,11 @@ test('restoreLine puts a removed quantity-3 line back at its index', () => {
 
   expect(cartReducer(removed, { type: 'restoreLine', line: line(latte, 3), index: 1 })).toEqual(before)
 })
+
+test('restoreLine adds the units back to a line a later add re-created', () => {
+  const before: Cart = { lines: [line(latte, 3)] }
+  const removed = cartReducer(before, { type: 'remove', productId: 'latte' })
+  const readded = cartReducer(removed, { type: 'add', product: latte })
+
+  expect(cartReducer(readded, { type: 'restoreLine', line: line(latte, 3), index: 0 }).lines).toEqual([line(latte, 4)])
+})

@@ -33,13 +33,17 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
       }
     case 'remove':
       return { ...cart, lines: cart.lines.filter((line) => line.productId !== action.productId) }
-    case 'restoreLine':
+    case 'restoreLine': {
+      // Puts units back: an add made after the change may have re-created the line, and its units stay.
+      const { line: restored, index } = action
+      const inCart = cart.lines.some((line) => line.productId === restored.productId)
       return {
         ...cart,
-        lines: cart.lines
-          .filter((line) => line.productId !== action.line.productId)
-          .toSpliced(action.index, 0, action.line),
+        lines: inCart
+          ? cart.lines.map((line) => line.productId === restored.productId ? { ...line, quantity: line.quantity + restored.quantity } : line)
+          : cart.lines.toSpliced(Math.min(index, cart.lines.length), 0, restored),
       }
+    }
     case 'reset':
       return emptyCart
   }
