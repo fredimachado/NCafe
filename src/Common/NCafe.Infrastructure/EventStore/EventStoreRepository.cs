@@ -62,6 +62,8 @@ internal class EventStoreRepository(KurrentDBClient KurrentDBClient, ILogger<Eve
         return aggregate;
     }
 
+    public Task<TAggregate> GetLatest<TAggregate>(Guid id) where TAggregate : AggregateRoot => Load<TAggregate>(id);
+
     public async Task<long> Save(AggregateRoot aggregate)
     {
         _logger.LogInformation("Saving aggregate {AggregateType} with ID {AggregateId}", aggregate.GetType().Name, aggregate.Id);
