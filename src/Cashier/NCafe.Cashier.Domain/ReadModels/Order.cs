@@ -17,6 +17,9 @@ public sealed class Order : AggregateReadModel
     public DateTimeOffset? CompletedAt { get; set; }
     public DateTimeOffset? CanceledAt { get; set; }
     public string RefundFailureReason { get; set; }
+
+    // A method, so it is never stored or sent. Contract with refundDue in src/UI/NCafe.Web/src/features/cashier/orders.ts.
+    public bool OwesRefund() => Status == OrderStatus.Canceled && Payment is PaymentStatus.Paid or PaymentStatus.RefundFailed;
 }
 
 public sealed class OrderLine

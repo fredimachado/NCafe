@@ -167,8 +167,9 @@ order. A message for an unknown order or for an order that was never placed (a N
 its first attempt.
 
 Cashier projects its own `order-{id}` streams into an order view with each placed order's current status. `GET /orders`
-(`GET /cashier/orders` through the gateway) returns the latest 20, newest placed first. Abandoned carts never reach the
-view. `GET /orders/ready` returns every order that is Completed and Paid, oldest ready first by the later of
+(`GET /cashier/orders` through the gateway) returns the latest 20, plus every older order that still owes a refund
+(Canceled and Paid or RefundFailed) so its Retry refund stays on screen, newest placed first. Abandoned carts never
+reach the view. `GET /orders/ready` returns every order that is Completed and Paid, oldest ready first by the later of
 `completedAt` and `paidAt`, with placement time breaking ties. A cancel takes an order off that list once
 `OrderCanceled` is projected. The Pickup board sends the order's `version` from that list to `POST /orders/hand-over`.
 Only ready orders can advance to HandedOver. Cashier records `OrderHandedOver` on its own stream and sends no message to
