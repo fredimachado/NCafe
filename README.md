@@ -9,6 +9,31 @@ More information about the application domain, please check the links below:
 https://www.slideshare.net/rbanks54/architecting-microservices-in-net
 https://www.enterpriseintegrationpatterns.com/ramblings/18_starbucks.html
 
+### How an order flows
+
+![An order goes from the Cashier page through Cashier API, KurrentDB, the outbox relay and RabbitMQ to Barista, then back to Cashier and the Pickup page](images/ncafe-order-to-pickup.svg)
+
+<details>
+<summary>Cancel and refund</summary>
+
+![Canceling a paid order stores OrderCanceled and OrderRefunded, and every Barista tab drops the ticket](images/ncafe-cancel-and-refund.svg)
+
+</details>
+
+<details>
+<summary>Remake at no charge</summary>
+
+![A remake reopens the ticket in Barista with remake 1, and Cashier ignores stale progress from the first drink](images/ncafe-remake.svg)
+
+</details>
+
+<details>
+<summary>When RabbitMQ or a replica fails</summary>
+
+![With RabbitMQ down the APIs still work, the outbox relay retries until the broker is back, and a redelivered message changes nothing](images/ncafe-when-things-fail.svg)
+
+</details>
+
 ### Tech stack:
 
 - **.NET 11**
