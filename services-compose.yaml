@@ -24,11 +24,11 @@ services:
   barista:
     build:
       context: src/Barista/NCafe.Barista.Api/
-    container_name: ncafe-barista
     restart: unless-stopped
     env_file: .env-local
     ports:
-      - 5030:8080
+      - 5030-5031:8080
+    deploy: { replicas: 2 }
     networks:
       - ncafe
 
