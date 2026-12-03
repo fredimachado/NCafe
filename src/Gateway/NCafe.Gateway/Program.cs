@@ -18,8 +18,7 @@ builder.Services.AddOptions<UpstreamConnectionOptions>()
     .BindConfiguration(UpstreamConnectionOptions.SectionName)
     .Validate(
         options => options.PooledConnectionLifetime is not { } lifetime || lifetime >= TimeSpan.Zero,
-        "Upstream:PooledConnectionLifetime must be zero or positive, for example 00:00:00.")
-    .ValidateOnStart();
+        "Upstream:PooledConnectionLifetime must be zero or positive, for example 00:00:00.");
 builder.Services.AddCors();
 builder.Services.AddOptions<CorsOptions>()
     .Configure<IOptions<GatewayCorsOptions>>((cors, gateway) => cors.AddDefaultPolicy(policy => policy
@@ -45,7 +44,8 @@ builder.Services.AddSingleton<IForwarderHttpClientFactory, UpstreamForwarderHttp
 
 var app = builder.Build();
 
-// Validate Upstream before MapReverseProxy builds handlers (that path wraps OptionsValidationException).
+// Startup validation for Upstream: resolve once here so a bad lifetime fails with OptionsValidationException
+// before MapReverseProxy builds handlers (that path would wrap the failure).
 _ = app.Services.GetRequiredService<IOptions<UpstreamConnectionOptions>>().Value;
 
 app.MapDefaultEndpoints();
