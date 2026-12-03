@@ -3,19 +3,31 @@ using System.Text.Json;
 using FakeItEasy;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Domain.Commands;
+using NCafe.Barista.Domain.Entities;
+using NCafe.Barista.Domain.Events;
 using NCafe.Barista.Domain.Messages;
 using NCafe.Contracts;
+using NCafe.Core.Domain;
+using NCafe.Core.MessageBus;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
 using PactNet;
+using PactNet.Verifier;
+using Shouldly;
 using Xunit.Abstractions;
 using OrderItem = NCafe.Barista.Domain.Messages.OrderItem;
 
 namespace NCafe.Barista.Api.Tests.Contracts;
 
-public sealed class CashierContractTests(ITestOutputHelper output)
+// Both directions of the conversation with Cashier: Barista as consumer of Barista-Cashier.json and as provider of
+// Cashier-Barista.json. The factory's host runs no relay (TestHost_RegistersNoOutboxRelay) and touches no KurrentDB;
+// only its configuration is used, so the exchange name comes from Barista's appsettings.json.
+public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> factory, ITestOutputHelper output)
+    : IClassFixture<BaristaWebApplicationFactory<Program>>
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
     internal const string OrderPlaced = "an order placed message";
@@ -66,4 +78,41 @@ public sealed class CashierContractTests(ITestOutputHelper output)
             }
         }
     }
+
+    [Fact]
+    public async Task PublishedMessages_SatisfyCashiersContract()
+    {
+        PactFiles.RequireUsageTrackingDisabled();
+        var order = new BaristaOrder(Guid.NewGuid(), [new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m)], "Ada");
+        order.CompletePreparation();
+        var prepared = order.GetPendingEvents().Last().ShouldBeOfType<OrderPrepared>();
+        // The relay uses the stored event ID and aggregate ID.
+        var identity = new MessageIdentity(Guid.NewGuid(), order.Id);
+        var published = await PublishCapture.PublishAsync(Configuration, PublishedFor(prepared), identity);
+
+        published.MessageId.ShouldBe(identity.MessageId.ToString());
+        published.CorrelationId.ShouldBe(identity.CorrelationId.ToString());
+
+        using var verifier = new PactVerifier("Barista", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
+        verifier
+            // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
+            .WithHttpEndpoint(new Uri("http://localhost"))
+            .WithMessages(scenarios => scenarios
+                .Add("an order prepared message", builder => Scenario(builder, published)))
+            .WithFileSource(PactFiles.Committed("Cashier", "Barista"))
+            .Verify();
+    }
+
+    private static void Scenario(PactNet.Verifier.Messaging.IMessageScenarioBuilder builder, PublishCapture.Published published) => builder
+        .WithMetadata(new Dictionary<string, string>
+        {
+            ["exchange"] = published.Exchange,
+            ["routingKey"] = published.RoutingKey,
+        })
+        .WithContent(() => JsonSerializer.Deserialize<JsonElement>(published.Body));
+
+    private IConfiguration Configuration => factory.Services.GetRequiredService<IConfiguration>();
+
+    private static IBusMessage PublishedFor(Event @event)
+        => new BaristaOutboxMapper().Map(@event).ShouldBeOfType<OutboxMapping.Publish>().Message;
 }

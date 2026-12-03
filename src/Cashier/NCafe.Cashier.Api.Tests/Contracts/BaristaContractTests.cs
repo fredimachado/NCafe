@@ -1,6 +1,10 @@
 using System.Text.Json;
+using FakeItEasy;
+using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NCafe.Cashier.Api.Messaging;
+using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
 using NCafe.Cashier.Domain.Messages;
@@ -9,15 +13,53 @@ using NCafe.Contracts;
 using NCafe.Core.Domain;
 using NCafe.Core.MessageBus;
 using NCafe.Infrastructure.MessageBrokers.RabbitMQ;
+using PactNet;
 using PactNet.Verifier;
 using Shouldly;
 using Xunit.Abstractions;
 
 namespace NCafe.Cashier.Api.Tests.Contracts;
 
+// Both directions of the conversation with Barista: Cashier as provider of Barista-Cashier.json and as consumer of
+// Cashier-Barista.json.
 public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> factory, ITestOutputHelper output)
     : IClassFixture<CashierWebApplicationFactory<Program>>
 {
+    // One test writes every interaction for the pair. The provider uses the same descriptions.
+    internal const string OrderPrepared = "an order prepared message";
+
+    private static readonly Guid OrderId = Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff");
+
+    [Fact]
+    public async Task ExpectedMessages_AreHandled_AndMatchTheCommittedContract()
+    {
+        PactFiles.RequireUsageTrackingDisabled();
+        var directory = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "ncafe-pacts", Guid.NewGuid().ToString("N")));
+        try
+        {
+            var config = new PactConfig { PactDir = directory.FullName, Outputters = [new XunitPactOutput(output)] };
+            var pact = Pact.V4("Cashier", "Barista", config).WithMessageInteractions();
+            var mediator = A.Fake<IMediator>();
+            var subscriber = new BaristaMessagesSubscriber(mediator);
+            var preparedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+00:00");
+
+            await MessageExpectations.Expect<OrderPreparedMessage>(pact, OrderPrepared, new OrderPreparedMessage(OrderId, preparedAt), subscriber.Handle);
+
+            A.CallTo(() => mediator.Send(new RecordOrderCompleted(OrderId, preparedAt), A<CancellationToken>._))
+                .MustHaveHappenedOnceExactly();
+
+            var committed = PactFiles.Committed("Cashier", "Barista");
+            PactFiles.MatchCommitted(new FileInfo(Path.Combine(directory.FullName, committed.Name)), committed);
+        }
+        finally
+        {
+            if (directory.Exists)
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+    }
+
     [Fact]
     public async Task PublishedMessages_SatisfyBaristasContract()
     {

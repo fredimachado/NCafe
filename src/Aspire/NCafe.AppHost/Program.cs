@@ -41,6 +41,9 @@ var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Ba
     .WaitFor(eventStore)
     .WaitFor(rabbitMq);
 
+// Barista publishes order progress with mandatory routing, so it fails until Cashier has bound its queues.
+baristaApi.WaitFor(cashierApi);
+
 // These API resource names match the service-discovery destinations in the gateway configuration.
 var gateway = builder.AddDotnetProject("gateway", "../../Gateway/NCafe.Gateway/NCafe.Gateway.csproj",
         options => options.LaunchProfileName = "aspire")
