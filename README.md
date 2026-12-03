@@ -269,10 +269,11 @@ instances of a service the events alternate between them rather than one standin
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
-also reads the stored `messageTimeout`: if it is shorter than the publish timeout plus `MaxRetryDelay` plus a 20 s
-margin (60 s with the defaults), KurrentDB would redeliver events the relay still holds, so the relay logs an Error
-and does not consume the group, retrying with backoff until the group is fixed. The relay also stays off a group whose
-settings it cannot read.
+also reads the stored `resolveLinkTos` and `messageTimeout`: if `resolveLinkTos` is off, category links arrive as raw
+`$>` events and would be dropped as system events, and if `messageTimeout` is shorter than the publish timeout plus
+`MaxRetryDelay` plus a 20 s margin (60 s with the defaults), KurrentDB would redeliver events the relay still holds.
+In either case the relay logs an Error and does not consume the group, retrying with backoff until the group is fixed.
+The relay also stays off a group whose settings it cannot read.
 
 To change a setting, update the existing group in place: in the KurrentDB UI (Persistent Subscriptions, edit the
 `cashier-outbox-relay` group on `$ce-order` or the `admin-outbox-relay` group on `$ce-product`, and set its message
