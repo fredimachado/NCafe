@@ -9,10 +9,11 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from '@/components/ui/skeleton'
 import { useConfig } from '@/lib/config-context'
 import { pendingOrderId } from '@/lib/order-mutations'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, remakeLabel } from '@/lib/format'
 import { cancelKey, recordCancellationOutcome, refundKey, reloadOnVersionConflict, writeCancellation, type CancelableOrder } from './cancellation'
-import { canCancel, canTakePayment, refundDue, shownOrders, useOrders, type OrderStatus, type PaymentStatus } from './orders'
+import { canCancel, canRemake, canTakePayment, refundDue, shownOrders, useOrders, type OrderStatus, type PaymentStatus } from './orders'
 import type { PayableOrder } from './payment'
+import { remakeKey, type RemakableOrder } from './remake'
 
 const statusBadges = {
   Placed: { variant: 'outline', label: 'Placed' },
@@ -30,9 +31,10 @@ const paymentBadges = {
   Refunded: { variant: 'secondary', label: 'Refunded' },
 } satisfies Record<PaymentStatus, { variant: ComponentProps<typeof Badge>['variant']; label: string }>
 
-export function OrdersPanel({ onTakePayment, onCancel }: {
+export function OrdersPanel({ onTakePayment, onCancel, onRemake }: {
   onTakePayment: (order: PayableOrder) => void
   onCancel: (order: CancelableOrder) => void
+  onRemake: (order: RemakableOrder) => void
 }): JSX.Element {
   const titleId = useId()
   const { data, dataUpdatedAt, error, errorUpdatedAt, isError, isFetching, refetch } = useOrders()
@@ -41,6 +43,7 @@ export function OrdersPanel({ onTakePayment, onCancel }: {
   const queryClient = useQueryClient()
   const cancelingIds = useMutationState({ filters: { mutationKey: cancelKey, status: 'pending' }, select: pendingOrderId })
   const refundingIds = useMutationState({ filters: { mutationKey: refundKey, status: 'pending' }, select: pendingOrderId })
+  const remakingIds = useMutationState({ filters: { mutationKey: remakeKey, status: 'pending' }, select: pendingOrderId })
   const refund = useMutation({
     mutationKey: refundKey,
     mutationFn: (order: CancelableOrder) => writeCancellation(cashierBaseAddress, 'refund', order),
@@ -104,6 +107,7 @@ export function OrdersPanel({ onTakePayment, onCancel }: {
                         <Badge variant={paymentBadges[order.payment].variant}>{paymentBadges[order.payment].label}</Badge>
                       )}
                       <Badge variant={statusBadges[order.status].variant}>{statusBadges[order.status].label}</Badge>
+                      {order.remake > 0 && <Badge variant="outline">{remakeLabel(order.remake)}</Badge>}
                       {canTakePayment(order) && (
                         <Button
                           type="button"
@@ -113,6 +117,17 @@ export function OrdersPanel({ onTakePayment, onCancel }: {
                           onClick={() => onTakePayment(order)}
                         >
                           Take payment
+                        </Button>
+                      )}
+                      {canRemake(order) && !remakingIds.includes(order.id) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Remake ${order.customerName}'s order`}
+                          onClick={() => onRemake(order)}
+                        >
+                          Remake
                         </Button>
                       )}
                       {canCancel(order) && !cancelingIds.includes(order.id) && (

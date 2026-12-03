@@ -20,6 +20,8 @@ import { PayDialog } from './pay-dialog'
 import type { PayableOrder } from './payment'
 import { PlaceOrderDialog } from './place-order-dialog'
 import { ProductGrid, ProductGridSkeleton } from './product-grid'
+import type { RemakableOrder } from './remake'
+import { RemakeOrderDialog } from './remake-order-dialog'
 import { useCart } from './use-cart'
 
 const { title, description } = stations.cashier
@@ -37,6 +39,7 @@ export function CashierPage() {
   // The generation the checkout dialog opened in: it is open only while that generation is current.
   const [placingIn, setPlacingIn] = useState<number | null>(null)
   const [canceling, setCanceling] = useState<CancelableOrder | null>(null)
+  const [remaking, setRemaking] = useState<RemakableOrder | null>(null)
   const [paying, setPaying] = useState<PayableOrder | null>(null)
   const itemsLabel = cartItemsLabel(cart)
   const total = cartTotal(cart)
@@ -92,7 +95,7 @@ export function CashierPage() {
               <ProductGrid products={products.data} cart={cart} onAdd={add} />
             )}
           </section>
-          <OrdersPanel onTakePayment={setPaying} onCancel={setCanceling} />
+          <OrdersPanel onTakePayment={setPaying} onCancel={setCanceling} onRemake={setRemaking} />
         </div>
 
         <aside className="sticky top-6 hidden lg:block">{panel}</aside>
@@ -129,6 +132,7 @@ export function CashierPage() {
         }}
       />
       <CancelOrderDialog order={canceling} onClose={() => setCanceling(null)} />
+      <RemakeOrderDialog order={remaking} onClose={() => setRemaking(null)} />
       <PayDialog order={paying} onOrderChange={setPaying} onClose={() => setPaying(null)} />
     </>
   )
