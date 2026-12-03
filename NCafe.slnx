@@ -2,10 +2,12 @@
   <Folder Name="/Admin/">
     <Project Path="src/Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj" />
     <Project Path="src/Admin/NCafe.Admin.Domain/NCafe.Admin.Domain.csproj" />
+    <Project Path="src/Admin/NCafe.Admin.Worker/NCafe.Admin.Worker.csproj" />
   </Folder>
   <Folder Name="/Admin/tests/">
     <Project Path="src/Admin/NCafe.Admin.Api.Tests/NCafe.Admin.Api.Tests.csproj" />
     <Project Path="src/Admin/NCafe.Admin.Domain.Tests/NCafe.Admin.Domain.Tests.csproj" />
+    <Project Path="src/Admin/NCafe.Admin.Worker.Tests/NCafe.Admin.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Aspire/">
     <Project Path="src/Aspire/NCafe.AppHost/NCafe.AppHost.csproj" />

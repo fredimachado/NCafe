@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using NCafe.Admin.Domain.Entities;
 using NCafe.Admin.Domain.Events;
 using NCafe.Admin.Domain.Messages;
@@ -14,10 +13,8 @@ using Xunit.Abstractions;
 
 namespace NCafe.Admin.Api.Tests.Contracts;
 
-// The factory's host runs no relay (TestHost_RegistersNoOutboxRelay) and touches no KurrentDB; only its configuration
-// is used, so the exchange name comes from Admin's appsettings.json.
-public sealed class CashierContractTests(AdminWebApplicationFactory<Program> factory, ITestOutputHelper output)
-    : IClassFixture<AdminWebApplicationFactory<Program>>
+// The publish exchange comes from the Admin worker's appsettings.json.
+public sealed class CashierContractTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task PublishedMessages_SatisfyCashiersContract()
@@ -67,7 +64,7 @@ public sealed class CashierContractTests(AdminWebApplicationFactory<Program> fac
         })
         .WithContent(() => JsonSerializer.Deserialize<JsonElement>(published.Body));
 
-    private IConfiguration Configuration => factory.Services.GetRequiredService<IConfiguration>();
+    private IConfiguration Configuration => RepositoryFiles.WorkerSettings("Admin");
 
     private static IBusMessage PublishedFor(Event @event)
         => new AdminOutboxMapper().Map(@event).ShouldBeOfType<OutboxMapping.Publish>().Message;

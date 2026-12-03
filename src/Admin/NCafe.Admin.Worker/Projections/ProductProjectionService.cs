@@ -2,7 +2,7 @@
 using NCafe.Admin.Domain.ReadModels;
 using NCafe.Core.Projections;
 
-namespace NCafe.Admin.Api.Projections;
+namespace NCafe.Admin.Worker.Projections;
 
 public class ProductProjectionService : BackgroundService
 {
