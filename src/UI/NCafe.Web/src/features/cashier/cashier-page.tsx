@@ -19,7 +19,7 @@ import { useCart } from './use-cart'
 
 const { title, description } = stations.cashier
 
-const productsSchema = z.array(z.object({ id: z.string(), name: z.string(), price: z.number() }))
+const productsSchema = z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), price: z.number() }))
 
 export function CashierPage() {
   const { cashierBaseAddress } = useConfig()

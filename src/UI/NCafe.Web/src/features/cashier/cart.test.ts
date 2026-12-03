@@ -39,3 +39,17 @@ test('restoreLine adds the units back to a line a later add re-created', () => {
 
   expect(cartReducer(readded, { type: 'restoreLine', line: line(latte, 3), index: 0 }).lines).toEqual([line(latte, 4)])
 })
+
+test("confirmLine sets the line's name and unit price and keeps its quantity", () => {
+  const cart: Cart = { lines: [line(mocha, 1), line(latte, 2)] }
+
+  const confirmed = cartReducer(cart, { type: 'confirmLine', productId: 'latte', name: 'Latte', unitPrice: 5.2 })
+
+  expect(confirmed.lines).toEqual([line(mocha, 1), { productId: 'latte', name: 'Latte', unitPrice: 5.2, quantity: 2 }])
+})
+
+test('confirmLine on a missing line changes nothing', () => {
+  const cart: Cart = { lines: [line(mocha, 1)] }
+
+  expect(cartReducer(cart, { type: 'confirmLine', productId: 'latte', name: 'Latte', unitPrice: 5.2 })).toBe(cart)
+})
