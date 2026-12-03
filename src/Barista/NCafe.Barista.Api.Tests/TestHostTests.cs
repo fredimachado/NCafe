@@ -1,7 +1,9 @@
 using KurrentDB.Client;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NCafe.Barista.Api.Hubs;
 using NCafe.Infrastructure.EventStore;
 using Shouldly;
 
@@ -25,6 +27,13 @@ public class TestHostTests(BaristaWebApplicationFactory<Program> factory) : ICla
 
         Causes(exception).OfType<InvalidOperationException>()
             .ShouldContain(e => e.Message.StartsWith("The test host registered the outbox relay."));
+    }
+
+    [Fact]
+    public void TestHost_ReplacesProgramsRedisBackplane()
+    {
+        factory.Services.GetRequiredService<HubLifetimeManager<OrderHub>>()
+            .ShouldBeOfType<DefaultHubLifetimeManager<OrderHub>>();
     }
 
     private static IEnumerable<Exception> Causes(Exception exception)
