@@ -17,6 +17,7 @@ env:
   PROJECT_NAME: NCafe.Cashier.Api
   REGISTRY: ghcr.io
   IMAGE_NAME: fredimachado/ncafe-cashier-api
+  WORKER_IMAGE_NAME: fredimachado/ncafe-cashier-worker
   MINVERTAGPREFIX: cas-
       
 defaults:
@@ -78,6 +79,10 @@ jobs:
     - name: Publish
       run: dotnet publish -c Release --no-restore --no-build -o ./output
 
+    - name: Publish worker
+      working-directory: src/Cashier/NCafe.Cashier.Worker
+      run: dotnet publish -c Release --no-restore --no-build -o ./output
+
     - name: Log in to the Container registry
       uses: docker/login-action@v3
       with:
@@ -100,3 +105,19 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+
+    - name: Extract metadata (tags, labels) for the worker image
+      id: meta-worker
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.WORKER_IMAGE_NAME }}
+        tags: |
+          type=semver,pattern={{version}},value=${{ env.VERSION }}
+
+    - name: Build and push the worker image
+      uses: docker/build-push-action@v5
+      with:
+        context: src/Cashier/NCafe.Cashier.Worker
+        push: true
+        tags: ${{ steps.meta-worker.outputs.tags }}
+        labels: ${{ steps.meta-worker.outputs.labels }}
