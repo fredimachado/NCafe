@@ -44,16 +44,19 @@ public sealed class CashierContractTests(AdminWebApplicationFactory<Program> fac
         publishedDeleted.MessageId.ShouldBe(deletedIdentity.MessageId.ToString());
         publishedDeleted.CorrelationId.ShouldBe(deletedIdentity.CorrelationId.ToString());
 
-        using var verifier = new PactVerifier("Admin", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
-        verifier
-            // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
-            .WithHttpEndpoint(new Uri("http://localhost"))
-            .WithMessages(scenarios => scenarios
-                .Add("a product created message", builder => Scenario(builder, publishedCreated))
-                .Add("a product changed message", builder => Scenario(builder, publishedChanged))
-                .Add("a product deleted message", builder => Scenario(builder, publishedDeleted)))
-            .WithFileSource(PactFiles.Committed("Cashier", "Admin"))
-            .Verify();
+        PactFiles.VerifyExclusively(() =>
+        {
+            using var verifier = new PactVerifier("Admin", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
+            verifier
+                // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
+                .WithHttpEndpoint(new Uri("http://localhost"))
+                .WithMessages(scenarios => scenarios
+                    .Add("a product created message", builder => Scenario(builder, publishedCreated))
+                    .Add("a product changed message", builder => Scenario(builder, publishedChanged))
+                    .Add("a product deleted message", builder => Scenario(builder, publishedDeleted)))
+                .WithFileSource(PactFiles.Committed("Cashier", "Admin"))
+                .Verify();
+        });
     }
 
     private static void Scenario(PactNet.Verifier.Messaging.IMessageScenarioBuilder builder, PublishCapture.Published published) => builder

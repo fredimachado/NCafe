@@ -36,6 +36,30 @@ internal static class PactFiles
         => Assert.True(Environment.GetEnvironmentVariable("PACT_DO_NOT_TRACK") == "true",
             "Set PACT_DO_NOT_TRACK=true in the test host with contracts/contracts.runsettings before calling PactNet.");
 
+    // PactNet chooses a port before binding in WithMessages and closes the listener on disposal.
+    public static void VerifyExclusively(Action verify)
+    {
+        using var mutex = new Mutex(false, @"Global\NCafe.PactMessageVerifier");
+        var timeout = TimeSpan.FromMinutes(2);
+        try
+        {
+            Assert.True(mutex.WaitOne(timeout), $"Timed out after {timeout} waiting for the Pact message verifier mutex.");
+        }
+        catch (AbandonedMutexException)
+        {
+            // WaitOne transferred ownership after the previous holder exited.
+        }
+
+        try
+        {
+            verify();
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
     public static void MatchCommitted(FileInfo generated, FileInfo committed)
     {
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "true")
