@@ -708,10 +708,10 @@ write landed first.
 The Barista screen shows `GET /orders` corrected by its ledger, because a GET can read the projection before it applied a
 write the screen already saw. A copy of an order at or below the revision the screen's own completion wrote is never
 shown again; a remake reopens the ticket at a higher version, so that copy is shown again. A start the screen saw
-confirmed is never undone, and an order the hub said was canceled is never shown again, a remake announcement included.
-An order a GET lacks is shown only if the hub announced it after that GET was sent. Starting or completing a ticket
-never cancels a reload. The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes after
-leaving the page.
+confirmed is never undone within the same preparation; a remake opens the next preparation unstarted, at a higher
+version. An order the hub said was canceled is never shown again, a remake announcement included. An order a GET lacks
+is shown only if the hub announced it after that GET was sent. Starting or completing a ticket never cancels a reload.
+The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes after leaving the page.
 
 The Pickup board keeps the versions it handed over or saw refused as stale in its cached query so a GET that reads a
 lagging projection cannot bring a name back.
