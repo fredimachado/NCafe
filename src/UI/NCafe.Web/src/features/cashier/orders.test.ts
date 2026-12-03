@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { canCancel, canTakePayment, mergeOrders, recordAnswer, refundDue, shownOrders, type OrderAnswer, type OrdersData, type PlacedOrder } from './orders'
+import { canCancel, canRemake, canTakePayment, mergeOrders, recordAnswer, refundDue, shownOrders, type OrderAnswer, type OrdersData, type PlacedOrder } from './orders'
 
 const ana: PlacedOrder = {
   id: 'ana',
@@ -11,6 +11,7 @@ const ana: PlacedOrder = {
   payment: 'Unpaid',
   paymentDeclineReason: null,
   refundFailureReason: null,
+  remake: 0,
 }
 const ben: PlacedOrder = { ...ana, id: 'ben', customerName: 'Ben' }
 const paid: OrderAnswer = {
@@ -74,6 +75,15 @@ test('canTakePayment, canCancel and refundDue follow status and payment', () => 
       const order = { ...ana, status, payment }
       expect([canTakePayment(order), canCancel(order), refundDue(order)], `${status}/${payment}`).toEqual([take, cancel, refund])
     }
+  }
+})
+
+test('canRemake follows status', () => {
+  const remakable: Record<PlacedOrder['status'], boolean> = {
+    Placed: false, Preparing: false, Completed: true, HandedOver: true, Canceled: false,
+  }
+  for (const [status, expected] of Object.entries(remakable) as [PlacedOrder['status'], boolean][]) {
+    expect(canRemake({ ...ana, status, payment: 'Paid' }), status).toBe(expected)
   }
 })
 

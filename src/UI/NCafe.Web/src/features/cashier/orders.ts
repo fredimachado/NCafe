@@ -21,10 +21,11 @@ const ordersSchema = z.array(z.object({
   payment: z.enum(paymentStatuses),
   paymentDeclineReason: z.string().nullable(),
   refundFailureReason: z.string().nullable(),
+  remake: z.number().int().nonnegative(),
 }))
 export type PlacedOrder = z.infer<typeof ordersSchema>[number]
 
-const answerFields = ['status', 'payment', 'paymentDeclineReason', 'refundFailureReason'] as const
+const answerFields = ['status', 'payment', 'paymentDeclineReason', 'refundFailureReason', 'remake'] as const
 type AnswerField = (typeof answerFields)[number]
 export type AnswerChanges = Partial<Pick<PlacedOrder, AnswerField>>
 
@@ -117,6 +118,11 @@ export function canTakePayment(order: PlacedOrder): boolean {
 
 export function canCancel(order: PlacedOrder): boolean {
   return order.status === 'Placed' || order.status === 'Preparing' || order.status === 'Completed'
+}
+
+/** Completed: the drink came out wrong before pickup. HandedOver: the customer brought it back. */
+export function canRemake(order: PlacedOrder): boolean {
+  return order.status === 'Completed' || order.status === 'HandedOver'
 }
 
 export function refundDue(order: PlacedOrder): boolean {
