@@ -78,7 +78,7 @@ public class OrderTests
         var startedAt = DateTimeOffset.UtcNow;
 
         // Act
-        order.StartPreparation(startedAt);
+        order.StartPreparation(startedAt, remake: 0);
 
         // Assert
         var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>();
@@ -95,7 +95,7 @@ public class OrderTests
         var completedAt = DateTimeOffset.UtcNow;
 
         // Act
-        order.Complete(completedAt);
+        order.Complete(completedAt, remake: 0);
 
         // Assert
         var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderCompleted>();
@@ -109,10 +109,10 @@ public class OrderTests
     {
         // Arrange
         var order = PlacedOrder();
-        order.StartPreparation(DateTimeOffset.UtcNow);
+        order.StartPreparation(DateTimeOffset.UtcNow, remake: 0);
 
         // Act
-        order.Complete(DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
 
         // Assert
         order.GetPendingEvents().Last().ShouldBeOfType<OrderCompleted>();
@@ -124,7 +124,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
         var handedOverAt = DateTimeOffset.UtcNow;
-        order.Complete(handedOverAt.AddMinutes(-1));
+        order.Complete(handedOverAt.AddMinutes(-1), remake: 0);
         Pay(order, handedOverAt);
 
         order.HandOver(handedOverAt);
@@ -146,7 +146,7 @@ public class OrderTests
         var order = initialStatus == OrderStatus.New ? new Order(Guid.NewGuid(), "cashier-1", now) : PlacedOrder();
         if (initialStatus == OrderStatus.Preparing)
         {
-            order.StartPreparation(now);
+            order.StartPreparation(now, remake: 0);
         }
         var before = order.GetPendingEvents().Count;
 
@@ -161,7 +161,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
-        order.Complete(now);
+        order.Complete(now, remake: 0);
         Pay(order, now);
 
         order.HandOver(now.AddMinutes(1));
@@ -177,7 +177,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
-        order.Complete(now);
+        order.Complete(now, remake: 0);
         if (declined)
         {
             order.RecordPayment(Request(order).Charge, new PaymentResult.Declined("Card declined."), now);
@@ -194,7 +194,7 @@ public class OrderTests
     public void HandOver_WithDefaultTime_ThrowsArgumentException()
     {
         var order = PlacedOrder();
-        order.Complete(DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
 
         Should.Throw<ArgumentException>(() => order.HandOver(default));
     }
@@ -219,11 +219,11 @@ public class OrderTests
         {
             if (step == 'S')
             {
-                order.StartPreparation(DateTimeOffset.UtcNow);
+                order.StartPreparation(DateTimeOffset.UtcNow, remake: 0);
             }
             else
             {
-                order.Complete(DateTimeOffset.UtcNow);
+                order.Complete(DateTimeOffset.UtcNow, remake: 0);
             }
         }
 
@@ -243,7 +243,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
-        order.Complete(now);
+        order.Complete(now, remake: 0);
         Pay(order, now);
         order.HandOver(now.AddMinutes(1));
         var before = order.GetPendingEvents().Count;
@@ -252,11 +252,11 @@ public class OrderTests
         {
             if (step == 'S')
             {
-                order.StartPreparation(now);
+                order.StartPreparation(now, remake: 0);
             }
             else
             {
-                order.Complete(now);
+                order.Complete(now, remake: 0);
             }
         }
 
@@ -273,10 +273,39 @@ public class OrderTests
         var before = order.GetPendingEvents().Count;
 
         // Act & Assert
-        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
-        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow, remake: 0)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow, remake: 0)).OrderId.ShouldBe(order.Id);
         order.GetPendingEvents().Count.ShouldBe(before);
         order.Status.ShouldBe(OrderStatus.New);
+    }
+
+    // I5: Barista learns a remake number only from Cashier's own stored request, so a higher one is a broken message.
+    [Theory]
+    [InlineData('S')]
+    [InlineData('C')]
+    public void BaristaProgress_ForARemakeNotRequested_ThrowsAndRaisesNothing(char step)
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        var exception = Should.Throw<ArgumentOutOfRangeException>(() => Progress(order, step, remake: 1));
+
+        exception.ParamName.ShouldBe("remake");
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Placed);
+    }
+
+    [Theory]
+    [InlineData('S')]
+    [InlineData('C')]
+    public void BaristaProgress_WithANegativeRemake_ThrowsArgumentException(char step)
+    {
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<ArgumentException>(() => Progress(order, step, remake: -1));
+
+        order.GetPendingEvents().Count.ShouldBe(before);
     }
 
     [Fact]
@@ -284,7 +313,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
 
-        Should.Throw<ArgumentException>(() => order.StartPreparation(default));
+        Should.Throw<ArgumentException>(() => order.StartPreparation(default, remake: 0));
     }
 
     [Fact]
@@ -292,7 +321,7 @@ public class OrderTests
     {
         var order = PlacedOrder();
 
-        Should.Throw<ArgumentException>(() => order.Complete(default));
+        Should.Throw<ArgumentException>(() => order.Complete(default, remake: 0));
     }
 
     [Theory]
@@ -477,11 +506,11 @@ public class OrderTests
         order.RecordPayment(Request(order).Charge, result, now);
         order.Status.ShouldBe(OrderStatus.Placed);
 
-        order.StartPreparation(now.AddMinutes(1));
+        order.StartPreparation(now.AddMinutes(1), remake: 0);
         order.Status.ShouldBe(OrderStatus.Preparing);
         order.Payment.ShouldBe(payment);
 
-        order.Complete(now.AddMinutes(2));
+        order.Complete(now.AddMinutes(2), remake: 0);
         order.Status.ShouldBe(OrderStatus.Completed);
         order.Payment.ShouldBe(payment);
     }
@@ -574,8 +603,8 @@ public class OrderTests
         order.Cancel(DateTimeOffset.UtcNow);
         var before = order.GetPendingEvents().Count;
 
-        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
-        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow, remake: 0)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow, remake: 0)).OrderId.ShouldBe(order.Id);
 
         order.GetPendingEvents().Count.ShouldBe(before);
         order.Status.ShouldBe(OrderStatus.Abandoned);
@@ -604,10 +633,10 @@ public class OrderTests
             switch (step)
             {
                 case 'S':
-                    order.StartPreparation(DateTimeOffset.UtcNow);
+                    order.StartPreparation(DateTimeOffset.UtcNow, remake: 0);
                     break;
                 case 'C':
-                    order.Complete(DateTimeOffset.UtcNow);
+                    order.Complete(DateTimeOffset.UtcNow, remake: 0);
                     break;
                 default:
                     order.Cancel(DateTimeOffset.UtcNow);
@@ -779,7 +808,262 @@ public class OrderTests
         handedOver.Status.ShouldBe(OrderStatus.HandedOver);
     }
 
+    [Theory]
+    [InlineData(nameof(OrderStatus.Completed))]
+    [InlineData(nameof(OrderStatus.HandedOver))]
+    public void RequestRemake_OnACompletedOrHandedOverOrder_RaisesRemakeOneAndPutsItBackToPlaced(string state)
+    {
+        var order = ReadyOrder();
+        if (state == nameof(OrderStatus.HandedOver))
+        {
+            order.HandOver(DateTimeOffset.UtcNow);
+        }
+
+        var paidAmount = order.PaidAmount;
+        var before = order.GetPendingEvents().Count;
+        var requestedAt = DateTimeOffset.Parse("2026-12-03T10:10:00+00:00");
+
+        order.RequestRemake(requestedAt);
+
+        var remade = order.GetPendingEvents().Skip(before).ShouldHaveSingleItem().ShouldBeOfType<OrderRemakeRequested>();
+        remade.Id.ShouldBe(order.Id);
+        remade.Remake.ShouldBe(1);
+        remade.RequestedAt.ShouldBe(requestedAt);
+        order.Status.ShouldBe(OrderStatus.Placed);
+        order.Remake.ShouldBe(1);
+        order.Payment.ShouldBe(PaymentStatus.Paid);
+        order.PaidAmount.ShouldBe(paidAmount);
+    }
+
+    // I1.
+    [Theory]
+    [InlineData(nameof(OrderStatus.New))]
+    [InlineData(nameof(OrderStatus.Abandoned))]
+    [InlineData(nameof(OrderStatus.Placed))]
+    [InlineData(nameof(OrderStatus.Preparing))]
+    [InlineData(nameof(OrderStatus.Canceled))]
+    public void RequestRemake_BeforeItIsPreparedOrAfterCancel_ThrowsCannotRemakeAndRaisesNothing(string state)
+    {
+        var order = state switch
+        {
+            nameof(OrderStatus.New) => CartOrder(),
+            nameof(OrderStatus.Abandoned) => CartOrder(),
+            nameof(OrderStatus.Canceled) => ReadyOrder(),
+            _ => PlacedOrderAt(Enum.Parse<OrderStatus>(state)),
+        };
+        if (state is nameof(OrderStatus.Abandoned) or nameof(OrderStatus.Canceled))
+        {
+            order.Cancel(DateTimeOffset.UtcNow);
+        }
+
+        order.Status.ToString().ShouldBe(state);
+        var before = order.GetPendingEvents().Count;
+
+        var exception = Should.Throw<CannotRemakeOrderException>(() => order.RequestRemake(DateTimeOffset.UtcNow));
+
+        exception.OrderId.ShouldBe(order.Id);
+        exception.Message.ShouldBe($"Cannot remake order '{order.Id}' before it is prepared or after it is canceled.");
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Remake.ShouldBe(0);
+    }
+
+    [Fact]
+    public void RequestRemake_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = ReadyOrder();
+
+        Should.Throw<ArgumentException>(() => order.RequestRemake(default));
+    }
+
+    // I2.
+    [Fact]
+    public void RequestRemake_Twice_NumbersTheRemakesOneAndTwo()
+    {
+        var order = ReadyOrder();
+
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 1);
+        order.RequestRemake(DateTimeOffset.UtcNow);
+
+        order.GetPendingEvents().OfType<OrderRemakeRequested>().Select(e => e.Remake).ShouldBe([1, 2]);
+        order.Remake.ShouldBe(2);
+        order.Status.ShouldBe(OrderStatus.Placed);
+    }
+
+    // I3: s = the earlier preparation's start message, c = its completion, in the order and repetition they arrive.
+    [Theory]
+    [InlineData("s", false)]
+    [InlineData("c", false)]
+    [InlineData("cs", false)]
+    [InlineData("sc", false)]
+    [InlineData("s", true)]
+    [InlineData("c", true)]
+    [InlineData("cs", true)]
+    [InlineData("sc", true)]
+    public void BaristaProgress_FromAnEarlierPreparation_ChangesNothing(string steps, bool handedOver)
+    {
+        var order = ReadyOrder();
+        if (handedOver)
+        {
+            order.HandOver(DateTimeOffset.UtcNow);
+        }
+
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        foreach (var step in steps)
+        {
+            Progress(order, char.ToUpperInvariant(step), remake: 0);
+        }
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Placed);
+    }
+
+    // I4: s/c = the original preparation's start and completion (remake 0), R = the cashier's remake request, S/C = the
+    // remake's start and completion (remake 1), in the order and repetition they arrive.
+    [Theory]
+    [InlineData("cR")]
+    [InlineData("cRsc")]
+    [InlineData("cRSsC")]
+    [InlineData("cRCcS")]
+    [InlineData("scRccssC")]
+    [InlineData("cRsS")]
+    [InlineData("cRCC")]
+    [InlineData("cRcSsCc")]
+    public void BaristaProgress_AcrossARemake_InAnyOrderAndRepetition_EndsAtTheLatestRemakesFurthestStep(string deliveries)
+    {
+        var order = PlacedOrder();
+        var afterRemake = -1;
+
+        foreach (var delivery in deliveries)
+        {
+            if (delivery == 'R')
+            {
+                order.RequestRemake(DateTimeOffset.UtcNow);
+                afterRemake = order.GetPendingEvents().Count;
+            }
+            else
+            {
+                Progress(order, char.ToUpperInvariant(delivery), remake: char.IsUpper(delivery) ? 1 : 0);
+            }
+        }
+
+        var remakeSteps = deliveries[(deliveries.IndexOf('R') + 1)..];
+        order.Status.ShouldBe(remakeSteps.Contains('C') ? OrderStatus.Completed
+            : remakeSteps.Contains('S') ? OrderStatus.Preparing
+            : OrderStatus.Placed);
+        var appended = order.GetPendingEvents().Skip(afterRemake).ToArray();
+        appended.OfType<OrderPreparationStarted>().Count().ShouldBeLessThanOrEqualTo(1);
+        appended.OfType<OrderCompleted>().Count().ShouldBeLessThanOrEqualTo(1);
+        appended.SkipWhile(e => e is not OrderCompleted).Skip(1).ShouldBeEmpty();
+    }
+
+    // I6.
+    [Fact]
+    public void Remake_NeverRequestsAChargeAgain()
+    {
+        var order = ReadyOrder();
+        var paidAmount = order.PaidAmount;
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        var afterRemake = order.GetPendingEvents().Count;
+
+        Request(order).ShouldBeNull();
+
+        order.GetPendingEvents().Skip(afterRemake).OfType<OrderChargeRequested>().ShouldBeEmpty();
+        order.Payment.ShouldBe(PaymentStatus.Paid);
+        order.PaidAmount.ShouldBe(paidAmount);
+    }
+
+    // I7.
+    [Fact]
+    public void Refund_AfterAnyNumberOfRemakes_RefundsThePaidAmountOnce()
+    {
+        var order = PlacedOrder();
+        Pay(order, DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 1);
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        order.Cancel(DateTimeOffset.UtcNow);
+
+        var refund = order.RefundFor();
+
+        refund.ShouldBe(new RefundCharge(order.Id, 1, order.Total, "ref-1"));
+        order.PaidAmount.ShouldBe(order.Total);
+        order.RecordRefund(refund, new RefundResult.Refunded("refund-1"), DateTimeOffset.UtcNow);
+        order.RefundFor().ShouldBeNull();
+        order.GetPendingEvents().OfType<OrderRefunded>().ShouldHaveSingleItem();
+    }
+
+    // I8.
+    [Fact]
+    public void RemakeAndCancel_InEitherOrder_EndCanceled()
+    {
+        var remadeFirst = ReadyOrder();
+        remadeFirst.RequestRemake(DateTimeOffset.UtcNow);
+        remadeFirst.Cancel(DateTimeOffset.UtcNow);
+        var afterCancel = remadeFirst.GetPendingEvents().Count;
+        remadeFirst.StartPreparation(DateTimeOffset.UtcNow, remake: 1);
+        remadeFirst.Complete(DateTimeOffset.UtcNow, remake: 1);
+        remadeFirst.Status.ShouldBe(OrderStatus.Canceled);
+        remadeFirst.GetPendingEvents().OfType<OrderCanceled>().ShouldHaveSingleItem();
+        remadeFirst.GetPendingEvents().Count.ShouldBe(afterCancel);
+
+        var canceledFirst = ReadyOrder();
+        canceledFirst.Cancel(DateTimeOffset.UtcNow);
+        var before = canceledFirst.GetPendingEvents().Count;
+        Should.Throw<CannotRemakeOrderException>(() => canceledFirst.RequestRemake(DateTimeOffset.UtcNow));
+        canceledFirst.Status.ShouldBe(OrderStatus.Canceled);
+        canceledFirst.GetPendingEvents().Count.ShouldBe(before);
+    }
+
+    // I9.
+    [Fact]
+    public void HandOver_AfterARemake_WaitsUntilTheRemakeIsCompleted()
+    {
+        var order = ReadyOrder();
+        order.RequestRemake(DateTimeOffset.UtcNow);
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotHandOverOrderException>(() => order.HandOver(DateTimeOffset.UtcNow));
+        order.GetPendingEvents().Count.ShouldBe(before);
+
+        order.Complete(DateTimeOffset.UtcNow, remake: 1);
+        order.HandOver(DateTimeOffset.UtcNow);
+
+        order.GetPendingEvents().Last().ShouldBeOfType<OrderHandedOver>();
+        order.Status.ShouldBe(OrderStatus.HandedOver);
+    }
+
+    // D1: compensation after a failed retry. A handed-over order that was remade is no longer handed over.
+    [Fact]
+    public void Cancel_AfterARemakeOfAHandedOverOrder_CancelsAndOwesTheRefund()
+    {
+        var order = ReadyOrder();
+        order.HandOver(DateTimeOffset.UtcNow);
+        order.RequestRemake(DateTimeOffset.UtcNow);
+
+        order.Cancel(DateTimeOffset.UtcNow);
+
+        order.Status.ShouldBe(OrderStatus.Canceled);
+        order.OwesRefund.ShouldBeTrue();
+    }
+
     private const string ApprovingToken = "tok_approve";
+
+    // S = Barista's start message, C = its completion message, for the given remake.
+    private static void Progress(Order order, char step, int remake)
+    {
+        if (step == 'S')
+        {
+            order.StartPreparation(DateTimeOffset.UtcNow, remake);
+        }
+        else
+        {
+            order.Complete(DateTimeOffset.UtcNow, remake);
+        }
+    }
 
     private static RequestedCharge Request(Order order, string token = ApprovingToken) =>
         order.RequestCharge(new PaymentToken(token), DateTimeOffset.UtcNow);
@@ -792,11 +1076,11 @@ public class OrderTests
         var order = PlacedOrder();
         if (status == OrderStatus.Preparing)
         {
-            order.StartPreparation(DateTimeOffset.UtcNow);
+            order.StartPreparation(DateTimeOffset.UtcNow, remake: 0);
         }
         else if (status == OrderStatus.Completed)
         {
-            order.Complete(DateTimeOffset.UtcNow);
+            order.Complete(DateTimeOffset.UtcNow, remake: 0);
         }
 
         return order;

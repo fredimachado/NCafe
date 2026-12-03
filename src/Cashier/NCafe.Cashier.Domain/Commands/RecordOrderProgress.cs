@@ -8,22 +8,22 @@ using NCafe.Core.Repositories;
 
 namespace NCafe.Cashier.Domain.Commands;
 
-public record RecordOrderPreparing(Guid OrderId, DateTimeOffset StartedAt) : IRequest;
+public record RecordOrderPreparing(Guid OrderId, DateTimeOffset StartedAt, int Remake) : IRequest;
 
-public record RecordOrderCompleted(Guid OrderId, DateTimeOffset CompletedAt) : IRequest;
+public record RecordOrderCompleted(Guid OrderId, DateTimeOffset CompletedAt, int Remake) : IRequest;
 
 internal sealed class RecordOrderPreparingHandler(IRepository repository, ILogger<RecordOrderPreparingHandler> logger)
     : IRequestHandler<RecordOrderPreparing>
 {
     public Task Handle(RecordOrderPreparing command, CancellationToken cancellationToken) =>
-        OrderProgress.Record(repository, logger, command.OrderId, order => order.StartPreparation(command.StartedAt));
+        OrderProgress.Record(repository, logger, command.OrderId, order => order.StartPreparation(command.StartedAt, command.Remake));
 }
 
 internal sealed class RecordOrderCompletedHandler(IRepository repository, ILogger<RecordOrderCompletedHandler> logger)
     : IRequestHandler<RecordOrderCompleted>
 {
     public Task Handle(RecordOrderCompleted command, CancellationToken cancellationToken) =>
-        OrderProgress.Record(repository, logger, command.OrderId, order => order.Complete(command.CompletedAt));
+        OrderProgress.Record(repository, logger, command.OrderId, order => order.Complete(command.CompletedAt, command.Remake));
 }
 
 internal static class OrderProgress
@@ -49,7 +49,8 @@ internal static class OrderProgress
             progress(order);
             if (order.GetPendingEvents().Count == pendingBefore)
             {
-                logger.LogInformation("Order {OrderId} is already {Status}; the message changes nothing.", orderId, order.Status);
+                logger.LogInformation(
+                    "Order {OrderId} is already {Status} at remake {Remake}; the message changes nothing.", orderId, order.Status, order.Remake);
                 return;
             }
 

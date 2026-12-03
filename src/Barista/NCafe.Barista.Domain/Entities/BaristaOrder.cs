@@ -33,6 +33,11 @@ public sealed class BaristaOrder : AggregateRoot
     public DateTimeOffset? OrderPlacedAt { get; private set; }
     public DateTimeOffset? OrderPreparedAt { get; private set; }
     public DateTimeOffset? PreparationStartedAt { get; private set; }
+    public int Remake { get; private set; }
+
+    // The stream revision of the latest OrderRemakeRequested: the version screens send back to start or complete the
+    // reopened ticket.
+    public long RemakeVersion { get; private set; }
 
     public static BaristaOrder CanceledBeforePlaced(Guid id, DateTimeOffset canceledAt)
     {
@@ -55,7 +60,25 @@ public sealed class BaristaOrder : AggregateRoot
         RaiseEvent(new OrderCanceled(Id, canceledAt));
     }
 
-    // Once only, and never after completion or cancel. Completing does not require a start.
+    public void RequestRemake(int remake, DateTimeOffset requestedAt)
+    {
+        Guard.Against.NegativeOrZero(remake);
+        Guard.Against.Default(requestedAt);
+
+        // Canceled: Barista already wrote the drink off. Same or lower: a redelivery, or a remake a later one replaced.
+        if (IsCanceled || remake <= Remake)
+        {
+            return;
+        }
+
+        RaiseEvent(new OrderRemakeRequested(Id, remake, requestedAt));
+    }
+
+    // Open at that remake and untouched since the remake reopened it.
+    public bool IsReopenedFor(int remake) =>
+        remake > 0 && remake == Remake && !IsCanceled && !IsCompleted && PreparationStartedAt is null;
+
+    // Once per remake, and never after completion or cancel. Completing does not require a start.
     public void StartPreparation()
     {
         if (IsCanceled)
@@ -73,7 +96,7 @@ public sealed class BaristaOrder : AggregateRoot
             return;
         }
 
-        RaiseEvent(new OrderPreparationStarted(Id));
+        RaiseEvent(new OrderPreparationStarted(Id, Remake));
     }
 
     public void CompletePreparation()
@@ -88,7 +111,7 @@ public sealed class BaristaOrder : AggregateRoot
             return;
         }
 
-        RaiseEvent(new OrderPrepared(Id));
+        RaiseEvent(new OrderPrepared(Id, Remake));
     }
 
     private void Apply(OrderPlaced @event)
@@ -106,6 +129,15 @@ public sealed class BaristaOrder : AggregateRoot
     {
         IsCompleted = true;
         OrderPreparedAt = @event.OrderPreparedAt;
+    }
+
+    private void Apply(OrderRemakeRequested @event)
+    {
+        Remake = @event.Remake;
+        RemakeVersion = @event.Version;
+        IsCompleted = false;
+        PreparationStartedAt = null;
+        OrderPreparedAt = null;
     }
 
     private void Apply(OrderCanceled @event) => ApplyCancel(@event.CanceledAt);

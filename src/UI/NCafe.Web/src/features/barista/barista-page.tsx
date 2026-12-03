@@ -74,7 +74,7 @@ export function BaristaPage() {
   // The reload itself is the effect below, so a GET in flight is not cancelled: it settles first, and the next GET's
   // `since` covers the conflict.
   function reloadAfterConflict(order: BaristaOrder) {
-    record((data) => recordConflict(data, order.id))
+    record((data) => recordConflict(data, order))
     toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
   }
 
@@ -84,7 +84,7 @@ export function BaristaPage() {
       const next = announceOrder(data, order)
       if (next === data) return
       queryClient.setQueryData(ordersKey, next)
-      toast.info(`New order · ${order.customerName}`)
+      toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
     },
     onCanceled(id) {
       const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
@@ -104,7 +104,7 @@ export function BaristaPage() {
     mutationFn: ({ id, version }: BaristaOrder) =>
       apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id, version } }),
     onSuccess: (_data, order) => {
-      record((data) => recordCompletion(data, order.id))
+      record((data) => recordCompletion(data, order))
       const { ledger } = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
       if (!Object.hasOwn(ledger.canceled, order.id)) {
         toast.success(`${order.customerName}'s order is ready`)

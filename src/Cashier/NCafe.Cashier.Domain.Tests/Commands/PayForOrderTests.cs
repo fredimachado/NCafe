@@ -234,7 +234,7 @@ public class PayForOrderTests
     {
         var first = PlacedOrder();
         LoadsAtVersion(first);
-        var latest = PlacedOrder(first.Id, Requested, order => order.StartPreparation(_clock.GetUtcNow()));
+        var latest = PlacedOrder(first.Id, Requested, order => order.StartPreparation(_clock.GetUtcNow(), remake: 0));
         A.CallTo(() => _repository.GetLatest<Order>(first.Id)).Returns(latest);
         var saves = 0;
         A.CallTo(() => _repository.Save(A<Order>._))

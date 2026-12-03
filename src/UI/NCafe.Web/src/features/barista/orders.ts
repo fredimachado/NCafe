@@ -4,6 +4,7 @@ const orderIdentity = z.object({
   id: z.string(),
   orderPlacedAt: z.iso.datetime({ offset: true }),
   version: z.number().int().nonnegative(),
+  remake: z.number().int().nonnegative(),
 })
 const items = z.array(z.object({ name: z.string(), quantity: z.number() }))
 
@@ -28,7 +29,8 @@ export function fromHubOrder(order: HubOrder): BaristaOrder {
     items: order.orderItems,
     orderPlacedAt: order.orderPlacedAt,
     version: order.version,
-    // The hub announces new orders only, and a new order is never started.
+    remake: order.remake,
+    // The hub announces placements and reopened tickets, and neither is started.
     preparationStartedAt: null,
   }
 }
@@ -44,16 +46,19 @@ export type FetchedOrders = { orders: BaristaOrder[]; since: number; sent: numbe
  */
 export type Ledger = {
   clock: number
-  /** New orders the hub announced, with the clock when each arrived. */
+  /** The newest copy of each order the hub announced (a placement or a reopened ticket), with the clock when it arrived. */
   announced: Record<string, { order: BaristaOrder; at: number }>
   /** This page's confirmed starts: a newer copy of a ticket that is shown, never a reason to show one. */
   started: Record<string, BaristaOrder>
-  /** Orders this page completed. Completion is final, so no copy of them is shown again. */
-  completed: Record<string, true>
+  /**
+   * The revision each completion this page made wrote (the version it sent plus one): no copy at or below it is shown.
+   * A remake reopens the ticket above that revision, so a higher copy is shown again.
+   */
+  completed: Record<string, number>
   /** Orders the hub said were canceled. Cancel is final, so no copy of them is shown again. */
   canceled: Record<string, true>
-  /** Orders whose write was refused as stale, with the clock at the refusal. */
-  conflicted: Record<string, number>
+  /** Orders whose write was refused as stale: the clock at the refusal and the version the refused write sent. */
+  conflicted: Record<string, { at: number; through: number }>
 }
 
 export type OrdersData = {
@@ -77,13 +82,18 @@ function change(data: OrdersData, edit: (ledger: Ledger, clock: number) => Parti
   return { ...data, ledger: { ...data.ledger, ...edit(data.ledger, clock), clock } }
 }
 
-/** Records a new order from the hub. Returns `data` itself when the page already knows the id (no toast then). */
+function completedThrough(ledger: Ledger, id: string) {
+  return Object.hasOwn(ledger.completed, id) ? ledger.completed[id] : -1
+}
+
+/** Records an order copy from the hub. Returns `data` itself when the page already knows that copy (no toast then). */
 export function announceOrder(data: OrdersData, order: BaristaOrder): OrdersData {
   const { listed, ledger } = data
-  // A placement is announced once, so an id the page already knows makes this a late or repeated copy.
-  const known = [listed, ledger.announced, ledger.started, ledger.completed, ledger.canceled, ledger.conflicted]
-    .some((ids) => Object.hasOwn(ids, order.id))
-  if (known) return data
+  if (Object.hasOwn(ledger.canceled, order.id)) return data
+  // A copy the page holds at this version or later makes this one late or repeated. A remake is a higher version.
+  const held = [listed[order.id], ledger.announced[order.id]?.order, ledger.started[order.id]]
+  if (held.some((copy) => copy && copy.version >= order.version)) return data
+  if (completedThrough(ledger, order.id) >= order.version) return data
   return change(data, (l, clock) => ({ announced: { ...l.announced, [order.id]: { order, at: clock } } }))
 }
 
@@ -94,8 +104,11 @@ export function recordStart(data: OrdersData, started: BaristaOrder): OrdersData
   return change(data, (l) => ({ started: { ...l.started, [started.id]: started } }))
 }
 
-export function recordCompletion(data: OrdersData, id: string): OrdersData {
-  return change(data, (l) => ({ completed: { ...l.completed, [id]: true } }))
+/** Records a confirmed completion of `order`, the copy whose version the page sent. */
+export function recordCompletion(data: OrdersData, order: BaristaOrder): OrdersData {
+  // CompleteOrder appends one event (OrderPrepared), so the completion's revision is the version sent plus one.
+  const through = Math.max(completedThrough(data.ledger, order.id), order.version + 1)
+  return change(data, (l) => ({ completed: { ...l.completed, [order.id]: through } }))
 }
 
 export function recordCancellation(data: OrdersData, id: string): OrdersData {
@@ -103,8 +116,9 @@ export function recordCancellation(data: OrdersData, id: string): OrdersData {
   return change(data, (l) => ({ canceled: { ...l.canceled, [id]: true } }))
 }
 
-export function recordConflict(data: OrdersData, id: string): OrdersData {
-  return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [id]: clock } }))
+/** Records that a write of `order`, the copy whose version the page sent, was refused as stale. */
+export function recordConflict(data: OrdersData, order: BaristaOrder): OrdersData {
+  return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [order.id]: { at: clock, through: order.version } } }))
 }
 
 /** A Complete failed without a conflict: re-stamps the order's announcement, if any, so a GET sent before now cannot hide it. */
@@ -134,7 +148,7 @@ export function keepNewest(current: OrdersData = noOrders, incoming: OrdersData)
 /** The clock of the newest version conflict still waiting for a GET sent after it, if any. */
 export function latestUnresolvedConflict(data: OrdersData | undefined): number | undefined {
   if (!data) return undefined
-  const waiting = Object.values(data.ledger.conflicted).filter((at) => isAwaitingReload(data, at))
+  const waiting = Object.values(data.ledger.conflicted).map(({ at }) => at).filter((at) => isAwaitingReload(data, at))
   return waiting.length > 0 ? Math.max(...waiting) : undefined
 }
 
@@ -145,18 +159,30 @@ export function openOrders(data: OrdersData | undefined): BaristaOrder[] {
   // The fetched list decides which orders are open; a copy another stored GET showed can only make one newer.
   const shown = new Map(fetched?.orders.map((order) => [order.id, newest(order, listed[order.id])]))
   for (const { order, at } of Object.values(ledger.announced)) {
-    // Once any GET has listed the order, GETs decide whether it is open. A GET sent after the announcement is newer too.
-    if (Object.hasOwn(listed, order.id) || (fetched && at <= fetched.since)) continue
-    shown.set(order.id, newest(shown.get(order.id), order))
+    const fetchedCopy = shown.get(order.id)
+    if (fetchedCopy) {
+      shown.set(order.id, newest(fetchedCopy, order))
+      continue
+    }
+    // A GET saw this copy or a newer one and a later GET left it out, or a GET sent after the announcement lacks it.
+    if ((listed[order.id]?.version ?? -1) >= order.version || (fetched && at <= fetched.since)) continue
+    shown.set(order.id, order)
   }
   for (const order of Object.values(ledger.started)) {
     const current = shown.get(order.id)
     if (current) shown.set(order.id, newest(current, order))
   }
   return [...shown.values()]
-    .filter(({ id }) => !ledger.completed[id] && !Object.hasOwn(ledger.canceled, id))
-    .filter(({ id }) => !(Object.hasOwn(ledger.conflicted, id) && isAwaitingReload(data, ledger.conflicted[id])))
+    .filter(({ id, version }) => version > completedThrough(ledger, id) && !Object.hasOwn(ledger.canceled, id))
+    .filter((order) => !isHiddenByConflict(data, order))
     .sort((a, b) => Date.parse(a.orderPlacedAt) - Date.parse(b.orderPlacedAt))
+}
+
+// Until its reload, a conflict hides the refused copy and older ones; a copy the page holds above it (a remake) is newer.
+function isHiddenByConflict(data: OrdersData, { id, version }: BaristaOrder) {
+  if (!Object.hasOwn(data.ledger.conflicted, id)) return false
+  const { at, through } = data.ledger.conflicted[id]
+  return version <= through && isAwaitingReload(data, at)
 }
 
 function isAwaitingReload({ fetched }: OrdersData, conflictAt: number) {

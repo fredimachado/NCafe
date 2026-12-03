@@ -25,6 +25,7 @@ const ana = {
   payment: 'Unpaid',
   paymentDeclineReason: null,
   refundFailureReason: null,
+  remake: 0,
   placedAt: '2026-12-03T10:00:00+10:00',
 }
 
@@ -404,6 +405,7 @@ test('lists placed orders as the view returns them, with items, total and status
     payment: 'Unpaid',
     paymentDeclineReason: null,
     refundFailureReason: null,
+    remake: 0,
     placedAt: '2026-12-03T10:01:00+10:00',
   }
   stubApi({ 'GET /orders': () => Response.json([ben, ana]) })
@@ -1137,4 +1139,103 @@ test('the refund-failing test card pays the order', async () => {
   expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
     { orderId: ana.id, version: 3, paymentToken: 'tok_refund_fail' },
   ])
+})
+
+const remade = (version: number, remake = 1) => Response.json({ version, remake }, { status: 202 })
+
+async function openRemake(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await orders().findByRole('button', { name: "Remake Ana's order" }))
+  return screen.findByRole('alertdialog', { name: "Remake Ana's order?" })
+}
+
+const confirmRemake = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Remake order' })
+
+test("the Orders list offers Remake only for completed and handed-over orders, and shows each order's remake", async () => {
+  stubApi({ 'GET /orders': () => Response.json([
+    { ...ana, remake: 1 },
+    { ...ana, id: 'order-2', customerName: 'Ben', status: 'Preparing' },
+    { ...ana, id: 'order-3', customerName: 'Cy', status: 'Completed', remake: 2 },
+    { ...ana, id: 'order-4', customerName: 'Dee', status: 'HandedOver', payment: 'Paid' },
+    { ...ana, id: 'order-5', customerName: 'Eli', status: 'Canceled' },
+  ]) })
+  renderPage()
+
+  const buttons = await orders().findAllByRole('button', { name: /^Remake .*'s order$/ })
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(["Remake Cy's order", "Remake Dee's order"])
+  const rows = orders().getAllByRole('listitem')
+  expect(within(rows[0]).getByText('Remake')).toBeInTheDocument()
+  expect(within(rows[2]).getByText('Remake 2')).toBeInTheDocument()
+  expect(within(rows[1]).queryByText(/^Remake/)).not.toBeInTheDocument()
+  expect(within(rows[4]).queryByText(/^Remake/)).not.toBeInTheDocument()
+})
+
+test('remaking asks first, sends the version shown, then shows Placed with a Remake mark before the list catches up', async () => {
+  const pending = deferWrite()
+  const api = stubApi({
+    'GET /orders': () => Response.json([{ ...ana, status: 'Completed', payment: 'Paid' }]),
+    'POST /orders/remake': pending.respond,
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openRemake(user)
+  expect(dialog).toHaveAccessibleDescription('Barista makes it again at no charge. It leaves the pickup board until it is ready again.')
+  await user.click(within(dialog).getByRole('button', { name: 'Keep order' }))
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(api.ofPath('/orders/remake')).toEqual([])
+
+  const confirming = await openRemake(user)
+  await user.click(confirmRemake(confirming))
+  expect(confirmRemake(confirming)).toBeDisabled()
+  // The open dialog hides the rest of the page from the accessibility tree.
+  const ordersBehindDialog = within(screen.getByRole('region', { name: 'Orders', hidden: true }))
+  expect(ordersBehindDialog.queryByRole('button', { name: "Remake Ana's order", hidden: true })).not.toBeInTheDocument()
+  expect(api.ofPath('/orders/remake')).toEqual([
+    { method: 'POST', path: '/orders/remake', body: { orderId: ana.id, version: 3 } },
+  ])
+
+  pending.release(remade(4))
+  await waitFor(() => expect(confirming).not.toBeInTheDocument())
+  expect(await orders().findByText('Placed')).toBeInTheDocument()
+  expect(orders().getByText('Remake')).toBeInTheDocument()
+  expect(orders().getByText('Paid')).toBeInTheDocument()
+  expect(orders().queryByText('Completed')).not.toBeInTheDocument()
+  expect(await screen.findByText("Ana's order is being remade")).toBeInTheDocument()
+})
+
+test("a refused remake keeps the dialog and gives the server's reason", async () => {
+  const detail = "Cannot remake order 'order-1' before it is prepared or after it is canceled."
+  stubApi({
+    'GET /orders': () => Response.json([{ ...ana, status: 'Completed' }]),
+    'POST /orders/remake': () => Response.json({ status: 409, detail }, {
+      status: 409,
+      headers: { 'Content-Type': 'application/problem+json' },
+    }),
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openRemake(user)
+  await user.click(confirmRemake(dialog))
+
+  expect(await screen.findByText("Couldn’t remake Ana's order")).toBeInTheDocument()
+  expect(screen.getByText(detail)).toBeInTheDocument()
+  expect(dialog).toBeInTheDocument()
+  expect(confirmRemake(dialog)).toBeEnabled()
+  expect(within(screen.getByRole('region', { name: 'Orders', hidden: true })).getByText('Completed')).toBeInTheDocument()
+})
+
+test('a version conflict on remake closes the dialog, says so and reloads the orders', async () => {
+  const api = stubApi({
+    'GET /orders': () => Response.json([{ ...ana, status: 'HandedOver', payment: 'Paid' }]),
+    'POST /orders/remake': versionConflict,
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openRemake(user)
+  expect(api.ofPath('/orders')).toHaveLength(1)
+  await user.click(confirmRemake(dialog))
+
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  expect(screen.getByText('Reloading the orders.')).toBeInTheDocument()
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(api.ofPath('/orders')).toHaveLength(2)
 })

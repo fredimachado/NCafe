@@ -48,6 +48,7 @@ const ana = {
   items: [{ name: 'Latte', quantity: 2 }],
   orderPlacedAt: '2026-12-02T00:00:00Z',
   version: 4,
+  remake: 0,
   preparationStartedAt: null,
 }
 const ben: HubOrder = {
@@ -56,6 +57,7 @@ const ben: HubOrder = {
   orderItems: [{ name: 'Mocha', quantity: 1 }],
   orderPlacedAt: '2026-12-02T00:01:00Z',
   version: 0,
+  remake: 0,
 }
 const cleo = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z', version: 1 }
 const benOrder = {
@@ -64,6 +66,7 @@ const benOrder = {
   items: ben.orderItems,
   orderPlacedAt: ben.orderPlacedAt,
   version: ben.version,
+  remake: ben.remake,
   preparationStartedAt: null,
 }
 const anaStartedElsewhere = { ...ana, version: 5, preparationStartedAt: '2026-12-02T00:03:00Z' }
@@ -158,6 +161,34 @@ test('shows live orders without fetching again and completes a ticket', async ()
   ))
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('a remade order comes back with a Remake mark and a toast after this page completed it', async () => {
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await screen.findByText("Ana's order is ready")
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+
+  const remade = { id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 6, remake: 1 }
+  receiveOrder(remade)
+
+  const shown = await screen.findByRole('article', { name: 'Ana' })
+  expect(within(shown).getByText('Remake')).toBeInTheDocument()
+  expect(within(shown).queryByText('Preparing')).not.toBeInTheDocument()
+  expect(within(shown).getByRole('button', { name: 'Start' })).toBeInTheDocument()
+  expect(await screen.findByText('Remake · Ana')).toBeInTheDocument()
+
+  receiveOrder(remade)
+  expect(screen.getAllByText('Remake · Ana')).toHaveLength(1)
 })
 
 test('a canceled order leaves the screen with a warning', async () => {
@@ -324,6 +355,7 @@ test('keeps a completed ticket out of an older reconnect response', async () => 
     items: ben.orderItems,
     orderPlacedAt: ben.orderPlacedAt,
     version: ben.version,
+    remake: ben.remake,
     preparationStartedAt: null,
   }]))
   let isReconnecting = false
@@ -491,7 +523,7 @@ test('keeps a started ticket when the placement announcement arrives late', asyn
   const ticket = await screen.findByRole('article', { name: 'Ana' })
   await user.click(within(ticket).getByRole('button', { name: 'Start' }))
   await within(ticket).findByText('Preparing')
-  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0 })
+  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0, remake: 0 })
 
   const shown = screen.getByRole('article', { name: 'Ana' })
   expect(within(shown).getByText('Preparing')).toBeInTheDocument()
@@ -611,7 +643,7 @@ test('a failed completion shows the started ticket after a late placement announ
   await within(ticket).findByText('Preparing')
   await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
   await waitFor(() => expect(ticket).not.toBeInTheDocument())
-  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0 })
+  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0, remake: 0 })
   prepared.release()
   await screen.findByText("Could not complete Ana's order")
 

@@ -27,7 +27,26 @@ public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<Or
                 message.OrderItems.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
                 message.CustomerName,
                 DateTimeOffset.UtcNow,
-                placed.Version));
+                placed.Version,
+                Remake: 0));
+    }
+
+    public async Task Handle(OrderRemakeRequestedMessage message)
+    {
+        if (await mediator.Send(new RemakeOrder(message.Id, message.Remake, message.RequestedAt)) is not RemakeOrderResult.Reopened ticket)
+        {
+            return;
+        }
+
+        // The same method as a placement: a reopened ticket is a new open copy at a higher version (the SPA's announceOrder).
+        await hubContext.Clients.All.SendAsync(
+            "ReceiveOrder",
+            new Order(message.Id,
+                ticket.Items.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
+                ticket.Customer,
+                ticket.OrderPlacedAt,
+                ticket.Version,
+                ticket.Remake));
     }
 
     public async Task Handle(OrderCanceledMessage message)

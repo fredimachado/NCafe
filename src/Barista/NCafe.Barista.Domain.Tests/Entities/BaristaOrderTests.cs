@@ -194,5 +194,127 @@ public class BaristaOrderTests
         order.GetPendingEvents().Count.ShouldBe(pendingBefore);
     }
 
+    [Fact]
+    public void RequestRemake_OnACompletedOrder_ReopensItUnstartedAtThatRemake()
+    {
+        var order = NewOrder();
+        order.StartPreparation();
+        order.CompletePreparation();
+        var requestedAt = DateTimeOffset.Parse("2026-12-03T10:10:00+00:00");
+
+        order.RequestRemake(1, requestedAt);
+
+        var remade = order.GetPendingEvents().OfType<OrderRemakeRequested>().ShouldHaveSingleItem();
+        order.GetPendingEvents().Last().ShouldBeSameAs(remade);
+        remade.Id.ShouldBe(order.Id);
+        remade.Remake.ShouldBe(1);
+        remade.RequestedAt.ShouldBe(requestedAt);
+        order.IsCompleted.ShouldBeFalse();
+        order.PreparationStartedAt.ShouldBeNull();
+        order.OrderPreparedAt.ShouldBeNull();
+        order.Remake.ShouldBe(1);
+        order.RemakeVersion.ShouldBe(remade.Version);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    public void RequestRemake_SameOrOlderRemake_RaisesNothing(int first, int second)
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        order.RequestRemake(first, DateTimeOffset.UnixEpoch);
+        order.CompletePreparation();
+        var pendingBefore = order.GetPendingEvents().Count;
+
+        order.RequestRemake(second, DateTimeOffset.UnixEpoch.AddMinutes(1));
+
+        order.GetPendingEvents().Count.ShouldBe(pendingBefore);
+        order.Remake.ShouldBe(first);
+        order.IsCompleted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void RequestRemake_OnACanceledOrder_RaisesNothing()
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        order.Cancel(DateTimeOffset.UnixEpoch);
+        var pendingBefore = order.GetPendingEvents().Count;
+
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch.AddMinutes(1));
+
+        order.GetPendingEvents().Count.ShouldBe(pendingBefore);
+        order.IsCanceled.ShouldBeTrue();
+        order.Remake.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void RequestRemake_WithRemakeBelowOne_ThrowsArgumentException(int remake)
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        var pendingBefore = order.GetPendingEvents().Count;
+
+        Should.Throw<ArgumentException>(() => order.RequestRemake(remake, DateTimeOffset.UnixEpoch));
+
+        order.GetPendingEvents().Count.ShouldBe(pendingBefore);
+    }
+
+    [Fact]
+    public void StartAndComplete_AfterARemake_CarryTheRemake()
+    {
+        var order = NewOrder();
+        order.StartPreparation();
+        order.CompletePreparation();
+        order.GetPendingEvents().OfType<OrderPrepared>().Single().Remake.ShouldBe(0);
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+        var pendingBefore = order.GetPendingEvents().Count;
+
+        order.StartPreparation();
+        order.StartPreparation();
+        order.CompletePreparation();
+
+        var afterRemake = order.GetPendingEvents().Skip(pendingBefore).ToArray();
+        afterRemake.Length.ShouldBe(2);
+        afterRemake[0].ShouldBeOfType<OrderPreparationStarted>().Remake.ShouldBe(1);
+        afterRemake[1].ShouldBeOfType<OrderPrepared>().Remake.ShouldBe(1);
+        order.IsCompleted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsReopenedFor_IsTrueOnlyForAnUntouchedReopenedTicket()
+    {
+        static BaristaOrder Reopened()
+        {
+            var order = NewOrder();
+            order.CompletePreparation();
+            order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+            return order;
+        }
+
+        var untouched = Reopened();
+        untouched.IsReopenedFor(1).ShouldBeTrue();
+        untouched.IsReopenedFor(0).ShouldBeFalse();
+        untouched.IsReopenedFor(2).ShouldBeFalse();
+
+        var started = Reopened();
+        started.StartPreparation();
+        started.IsReopenedFor(1).ShouldBeFalse();
+
+        var completed = Reopened();
+        completed.CompletePreparation();
+        completed.IsReopenedFor(1).ShouldBeFalse();
+
+        var canceled = Reopened();
+        canceled.Cancel(DateTimeOffset.UnixEpoch.AddMinutes(1));
+        canceled.IsReopenedFor(1).ShouldBeFalse();
+
+        var neverRemade = NewOrder();
+        neverRemade.IsReopenedFor(0).ShouldBeFalse();
+    }
+
     private static BaristaOrder NewOrder() => new(Guid.NewGuid(), [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");
 }
