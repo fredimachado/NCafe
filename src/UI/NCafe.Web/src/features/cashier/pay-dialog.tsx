@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 import { formatCurrency } from '@/lib/format'
-import { noOrders, ordersKey, recordPaymentAnswer, type OrdersData } from './orders'
-import { approvingTestCard, decliningTestCard, payKey, paymentOutcomeSchema, type PayableOrder } from './payment'
+import { noOrders, ordersKey, recordAnswer, type OrdersData } from './orders'
+import { approvingTestCard, decliningTestCard, payKey, paymentOutcomeSchema, refundFailingTestCard, type PayableOrder } from './payment'
 
 export function PayDialog({ order, onOrderChange, onClose }: {
   order: PayableOrder | null
@@ -21,7 +21,7 @@ export function PayDialog({ order, onOrderChange, onClose }: {
     mutationKey: payKey,
     mutationFn: async ({ order, paymentToken }: {
       order: PayableOrder
-      paymentToken: typeof approvingTestCard | typeof decliningTestCard
+      paymentToken: typeof approvingTestCard | typeof decliningTestCard | typeof refundFailingTestCard
     }) => paymentOutcomeSchema.parse(await apiFetch<unknown>(cashierBaseAddress, '/orders/pay', {
       method: 'POST',
       body: { orderId: order.id, version: order.version, paymentToken },
@@ -29,7 +29,10 @@ export function PayDialog({ order, onOrderChange, onClose }: {
     onSuccess: (outcome, { order }) => {
       queryClient.setQueryData<OrdersData>(
         ordersKey,
-        (data = noOrders) => recordPaymentAnswer(data, order.id, outcome),
+        (data = noOrders) => recordAnswer(data, order.id, { changes: {
+          payment: { value: outcome.payment, version: outcome.version },
+          paymentDeclineReason: { value: outcome.declineReason, version: outcome.version },
+        } }),
         { updatedAt: queryClient.getQueryState(ordersKey)?.dataUpdatedAt },
       )
       if (outcome.payment === 'Paid') {
@@ -68,7 +71,7 @@ export function PayDialog({ order, onOrderChange, onClose }: {
               <p role="alert" className="text-destructive">Declined: {order.paymentDeclineReason}</p>
             )}
             <DialogFooter className="flex-wrap">
-              <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="outline" disabled={pending} onClick={onClose}>Pay later</Button>
               <Button
                 type="button"
                 variant="outline"
@@ -77,6 +80,15 @@ export function PayDialog({ order, onOrderChange, onClose }: {
               >
                 {pendingToken === decliningTestCard && <LoaderCircle className="animate-spin" aria-hidden />}
                 Use declining test card
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => pay.mutate({ order, paymentToken: refundFailingTestCard })}
+              >
+                {pendingToken === refundFailingTestCard && <LoaderCircle className="animate-spin" aria-hidden />}
+                Use refund-failing test card
               </Button>
               <Button
                 type="button"

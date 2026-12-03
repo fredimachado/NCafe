@@ -11,6 +11,8 @@ import { apiFetch } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 import { formatCurrency } from '@/lib/format'
 import { stations } from '@/lib/stations'
+import { CancelOrderDialog } from './cancel-order-dialog'
+import type { CancelableOrder } from './cancellation'
 import { cartItemsLabel, cartTotal } from './cart'
 import { OrderPanel } from './order-panel'
 import { OrdersPanel } from './orders-panel'
@@ -30,10 +32,11 @@ export function CashierPage() {
     queryKey: ['cashier', 'products'],
     queryFn: async () => productsSchema.parse(await apiFetch<unknown>(cashierBaseAddress, 'products')),
   })
-  const { cart, generation, isAdding, hasPendingAdds, add, decrement, remove, place } = useCart(cashierBaseAddress)
+  const { cart, generation, isAdding, hasPendingAdds, add, decrement, remove, place, cancel } = useCart(cashierBaseAddress)
   const [sheetOpen, setSheetOpen] = useState(false)
   // The generation the checkout dialog opened in: it is open only while that generation is current.
   const [placingIn, setPlacingIn] = useState<number | null>(null)
+  const [canceling, setCanceling] = useState<CancelableOrder | null>(null)
   const [paying, setPaying] = useState<PayableOrder | null>(null)
   const itemsLabel = cartItemsLabel(cart)
   const total = cartTotal(cart)
@@ -46,6 +49,7 @@ export function CashierPage() {
       onAdd={add}
       onDecrement={decrement}
       onRemove={remove}
+      onCancel={(openedIn) => void cancel(openedIn)}
       onCheckout={() => { setSheetOpen(false); setPlacingIn(generation) }}
     />
   )
@@ -88,7 +92,7 @@ export function CashierPage() {
               <ProductGrid products={products.data} cart={cart} onAdd={add} />
             )}
           </section>
-          <OrdersPanel onTakePayment={setPaying} />
+          <OrdersPanel onTakePayment={setPaying} onCancel={setCanceling} />
         </div>
 
         <aside className="sticky top-6 hidden lg:block">{panel}</aside>
@@ -124,6 +128,7 @@ export function CashierPage() {
           return outcome.kind !== 'kept'
         }}
       />
+      <CancelOrderDialog order={canceling} onClose={() => setCanceling(null)} />
       <PayDialog order={paying} onOrderChange={setPaying} onClose={() => setPaying(null)} />
     </>
   )

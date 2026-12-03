@@ -37,7 +37,7 @@ function toastConflict() {
  * leave the line right. A line's decrement and remove wait for its pending adds (isAdding), because they
  * send the displayed quantity and an add that is later refused must not be part of it.
  *
- * A generation is the lifetime of one server order in the cart. It ends when the order is placed, when a version
+ * A generation is the lifetime of one server order in the cart. It ends on place or cancel, when a version
  * conflict abandons it, or when creating it fails. Writes and dialogs belong to the generation they started in, a
  * write whose generation has ended never reaches the server, and only a product add may create the order.
  */
@@ -163,6 +163,19 @@ export function useCart(cashierBaseAddress: string) {
       `Couldn’t remove ${line.name}`, openedIn, false,
       (order) => write('orders/remove-item', order, { productId: line.productId, quantity: line.quantity }),
     ),
+    cancel: (openedIn: number): Promise<void> =>
+      withOrder(openedIn, false, async (order) => {
+        await post('orders/cancel', { orderId: order.id, version: order.version })
+        endOrder()
+        toast.success('Order canceled')
+      }).catch((error: unknown) => {
+        if (error instanceof EndedOrderError) return
+        if (isVersionConflict(error)) {
+          toastConflict()
+          return
+        }
+        toast.error('Couldn’t cancel the order', { description: errorMessage(error) })
+      }),
     place: (customerName: string, openedIn: number): Promise<PlaceOutcome> =>
       withOrder<PlaceOutcome>(openedIn, false, async (order) => {
         const response = await post('orders/place', { orderId: order.id, customer: { name: customerName }, version: order.version })
