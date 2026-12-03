@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { HubConnectionBuilder } from '@microsoft/signalr'
+import { HttpTransportType, HubConnectionBuilder } from '@microsoft/signalr'
 import { fromHubOrder, hubOrderSchema, type BaristaOrder } from './orders'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
@@ -17,7 +17,12 @@ export function useOrderHub(baseAddress: string, handlers: {
 
   useEffect(() => {
     const connection = new HubConnectionBuilder()
-      .withUrl(`${baseAddress}/orderHub`, { withCredentials: false })
+      .withUrl(`${baseAddress}/orderHub`, {
+        // With AddRedisBackplane and no affinity, negotiate and the WebSocket could reach different instances.
+        skipNegotiation: true,
+        transport: HttpTransportType.WebSockets,
+        withCredentials: false,
+      })
       .withAutomaticReconnect()
       .build()
     let disposed = false

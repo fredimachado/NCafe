@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -66,6 +67,22 @@ public static class DependencyRegistration
         builder.Services.AddSingleton(typeof(RedisProjectionStore<>));
 
         return builder;
+    }
+
+    // Without session affinity, negotiation and the WebSocket can reach different instances.
+    // Clients of this backplane, including use-order-hub.ts, connect directly over WebSockets.
+    public static ISignalRServerBuilder AddRedisBackplane(this ISignalRServerBuilder signalR, IConfiguration configuration,
+        string connectionName, string channelPrefix)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelPrefix);
+        var connectionString = configuration.GetConnectionString(connectionName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"Invalid Redis configuration: ConnectionStrings:{connectionName} is required.");
+        }
+
+        return signalR.AddStackExchangeRedis(connectionString, options =>
+            options.Configuration.ChannelPrefix = RedisChannel.Literal(channelPrefix));
     }
 
     // A durable writer for read models kept from integration messages (IReadModelWriter). Requires AddRedisReadModels,

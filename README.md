@@ -228,6 +228,40 @@ Under Aspire, replace `docker compose -f infrastructure-compose.yaml exec rabbit
 keeps their properties (`message_id` included), and then deletes itself, so the same command can be run again later.
 In the management UI, with `rabbitmq_shovel_management` enabled, a queue's page has "Move messages" for the same move.
 
+#### Several Barista instances
+
+Both Barista instances consume `OrderPlacedMessage` from one durable, non-exclusive RabbitMQ quorum queue. RabbitMQ
+sends each delivery to one consumer. Each consumer has a prefetch of 1 and manually acknowledges the message after
+the handler succeeds. `PlaceOrder` appends with `NoStream`. If the stream already exists on redelivery, it returns
+`AlreadyPlaced`, so Barista acknowledges the duplicate without another write or hub announcement.
+
+Both instances serve `GET /orders` from the Redis hash `barista:baristaOrder`. Both project the same KurrentDB category
+stream, `$ce-baristaOrder`. A Redis script updates the order and checkpoint together only when the stored checkpoint
+matches the one the projection expects. If another instance already applied the event, the projection takes its
+checkpoint and skips the event. `TwoInstances_ApplyEachEventOnce` covers this in `EventStoreProjectionServiceTests`.
+
+Either instance can handle Start or Complete. Barista checks the screen's version when it loads the order, and
+KurrentDB checks the expected stream revision on append. A version conflict returns 409 with
+`/problems/version-conflict` and the page reloads the order list.
+
+The SignalR Redis backplane uses the `barista` channel prefix. When one instance sends `ReceiveOrder`, the backplane
+passes it to clients connected to either instance. The web client uses WebSockets only with `skipNegotiation: true`,
+so it connects in one request and needs no session affinity. WebSocket handshakes are outside the browser's CORS
+rules. `OrderHub` exposes no client-callable methods.
+
+On graceful shutdown, the consumer stops admitting new handler attempts, including retries. It cancels its broker
+subscriptions, waits for deliveries in flight to finish and acknowledge on success, then closes its channels.
+The host's shutdown token bounds the waits for broker cancel, drain and close. If the deadline cuts a wait short,
+the consumer logs one Warning, `Stop deadline reached with {InFlight} message(s) in flight; the broker redelivers them.`
+It issues an abort on each channel it still owns and returns while those aborts can still be pending. Each channel
+is disposed when its abort finishes. A broker cancel or close failure before the deadline also aborts that channel
+and logs a Warning with its consumer tag. Channels the broker reports as already closed take the Debug path.
+A repeat stop call shares the first call's task and deadline.
+
+If an instance crashes after `PlaceOrder` saves the order and before SignalR sends `ReceiveOrder`, a redelivery
+finds `AlreadyPlaced` and skips the announcement. A Redis backplane send failure after the save can leave the same
+gap. Once the projection catches up, the page can pick up the order on its next `GET /orders`.
+
 #### Integration rule
 
 A service reads and writes only its own streams and its own Redis keys. Everything between services is an integration
@@ -585,6 +619,7 @@ data. This is by design: a read model that silently skips an event is wrong with
 
 **Two instances are safe.** Several instances of one API can share the same read models. Each event is applied once, and the
 checkpoint never moves backwards: an instance that finds a stored checkpoint at or past its event skips that event.
+See [Several Barista instances](#several-barista-instances).
 
 **Keys.** Each projection keeps its read models and its checkpoint in one Redis hash. `ReadModels:KeyPrefix` (lowercase letters,
 digits and `-`) names each service's part of Redis, so services can share one Redis without sharing keys.
@@ -654,7 +689,8 @@ or run it from the repo's root folder with the Aspire CLI:
     aspire run
 
 Aspire starts EventStore, RabbitMQ, Redis, the three APIs, the gateway and the Web UI (`web-ui`, a Vite dev server).
-It prints a link to the dashboard.
+It prints a link to the dashboard. Barista runs as two replicas, each with its own dashboard row and
+`service.instance.id`. For `aspire wait`, use the replica's name from the dashboard.
 
 ![Aspire dashboard](images/aspire-dashboard.png?raw=true)
 
@@ -730,7 +766,7 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 
 - **Admin**: [http://localhost:5010/swagger/index.html](http://localhost:5010/swagger/index.html)
 - **Cashier**: [http://localhost:5020/swagger/index.html](http://localhost:5020/swagger/index.html)
-- **Barista**: [http://localhost:5030/swagger/index.html](http://localhost:5030/swagger/index.html)
+- **Barista** in Compose uses [port 5030](http://localhost:5030/swagger/index.html) and [port 5031](http://localhost:5031/swagger/index.html).
 
 ## NCafe in action
 

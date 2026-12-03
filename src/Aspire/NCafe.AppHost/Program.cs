@@ -33,7 +33,9 @@ var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Ca
 // answers /alive only after its consumer has declared and bound them.
 adminApi.WaitFor(cashierApi);
 
+// Two competing instances: one shared queue, one read model, hub messages through Redis (README, 'Several Barista instances').
 var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
+    .WithReplicas(2)
     .WithReference(eventStore)
     .WithReference(rabbitMq)
     .WithReference(redis)
