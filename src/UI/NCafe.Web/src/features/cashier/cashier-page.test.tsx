@@ -545,3 +545,31 @@ test('an add from a stale menu shows the price the order stored, and a second ad
   const dialog = await screen.findByRole('dialog', { name: 'Place order' })
   expect(within(dialog).getByText(money(10.4))).toBeInTheDocument()
 })
+
+test('Place waits for a pending add, then the dialog shows the total the order stored', async () => {
+  // The menu says 4.90; the order stores the line at 5.20.
+  const pendingAdd = deferWrite()
+  const api = stubApi({ 'POST /orders/add-item': pendingAdd.respond })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Place order' })
+  await user.type(within(dialog).getByLabelText('Customer name'), 'Ana')
+  const place = within(dialog).getByRole('button', { name: 'Place order' })
+  expect(place).toBeDisabled()
+  expect(within(dialog).getByRole('status')).toHaveTextContent('Confirming prices with the order…')
+  await user.keyboard('{Enter}')
+  expect(api.ofPath('/orders/place')).toHaveLength(0)
+
+  pendingAdd.release(addedLine(1, 'Latte', 5.2))
+
+  await waitFor(() => expect(place).toBeEnabled())
+  expect(within(dialog).getByText(money(5.2))).toBeInTheDocument()
+  expect(within(dialog).getByRole('status')).toBeEmptyDOMElement()
+  await user.click(place)
+  expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
+  expect(api.ofPath('/orders/place')).toEqual([
+    { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 1 } },
+  ])
+})

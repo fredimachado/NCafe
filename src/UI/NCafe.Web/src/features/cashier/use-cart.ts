@@ -125,6 +125,8 @@ export function useCart(cashierBaseAddress: string) {
     cart,
     generation,
     isAdding: (productId: string) => pendingKey(generation, productId) in pendingAdds,
+    /** Whether any add of the current order is pending: until it settles, the cart may not show the price the order stores. */
+    hasPendingAdds: Object.keys(pendingAdds).some((key) => key.startsWith(pendingKey(generation, ''))),
     add: (product: Product) => {
       const startedIn = generationRef.current
       const key = pendingKey(startedIn, product.id)
