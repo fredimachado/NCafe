@@ -7,10 +7,11 @@ import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 
 const productsSchema = z.array(z.object({
-  id: z.string(), name: z.string(), price: z.number(), version: z.number().int().nonnegative(),
+  id: z.string(), name: z.string(), description: z.string(), price: z.number(), version: z.number().int().nonnegative(),
 }))
 export type Product = z.infer<typeof productsSchema>[number]
-type CreateProduct = Pick<Product, 'name' | 'price'>
+export type ProductDetails = Pick<Product, 'name' | 'description' | 'price'>
+const changedSchema = z.object({ version: z.number().int().nonnegative() })
 
 export const productsKey = ['admin', 'products']
 const deletedIdsKey = ['admin', 'deleted-product-ids']
@@ -35,9 +36,26 @@ export function useProducts(): UseQueryResult<Product[]> {
   })
 }
 
-export function useCreateProduct(): UseMutationResult<void, Error, CreateProduct> {
+export function useCreateProduct(): UseMutationResult<void, Error, ProductDetails> {
   const { adminBaseAddress } = useConfig()
   return useMutation({ mutationFn: (body) => apiFetch<void>(adminBaseAddress, '/products', { method: 'POST', body }) })
+}
+
+/** Resolves the product's new version. A version conflict reloads the menu and says so, like a delete's. */
+export function useChangeProduct(): UseMutationResult<number, Error, { product: Product; details: ProductDetails }> {
+  const { adminBaseAddress } = useConfig()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ product, details }) => changedSchema.parse(await apiFetch<unknown>(
+      adminBaseAddress, `/products/${encodeURIComponent(product.id)}`,
+      { method: 'PUT', body: { ...details, version: product.version } },
+    )).version,
+    onError: (error, { product }) => {
+      if (!isVersionConflict(error)) return
+      void queryClient.invalidateQueries({ queryKey: productsKey })
+      toast.error(`${product.name} was changed elsewhere`, { description: 'Reloading the menu.' })
+    },
+  })
 }
 
 export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
@@ -85,12 +103,12 @@ export function useDeleteProduct(): UseMutationResult<void, Error, Product> {
   })
 }
 
-export async function waitForProduct({ refetch, name, knownIds, signal }: {
+/** Refetches the menu until it satisfies `until` (Admin's projection catches up after a write), at most 5 times. */
+export async function waitForProducts({ refetch, until, signal }: {
   refetch: UseQueryResult<Product[]>['refetch']
-  name: string
-  knownIds: ReadonlySet<string>
+  until: (products: Product[]) => boolean
   signal: AbortSignal
-}) {
+}): Promise<void> {
   for (let attempt = 0; attempt < 5 && !signal.aborted; attempt += 1) {
     if (attempt > 0) {
       await new Promise<void>((resolve) => {
@@ -106,6 +124,6 @@ export async function waitForProduct({ refetch, name, knownIds, signal }: {
     if (signal.aborted) break
 
     const result = await refetch({ cancelRefetch: false })
-    if (result.data?.some((product) => product.name === name && !knownIds.has(product.id))) break
+    if (result.data && until(result.data)) break
   }
 }

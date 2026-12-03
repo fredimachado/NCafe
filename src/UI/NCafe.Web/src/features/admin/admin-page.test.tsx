@@ -12,9 +12,9 @@ import { routes } from '@/router'
 import { productsKey } from './products'
 
 const productsUrl = 'http://a/products'
-const latte = { id: 'a', name: 'Latte', price: 4.9, version: 3 }
-const americano = { id: 'b', name: 'Americano', price: 3.5, version: 0 }
-const mocha = { id: 'c', name: 'Mocha', price: 5.4, version: 1 }
+const latte = { id: 'a', name: 'Latte', description: 'Espresso and steamed milk', price: 4.9, version: 3 }
+const americano = { id: 'b', name: 'Americano', description: '', price: 3.5, version: 0 }
+const mocha = { id: 'c', name: 'Mocha', description: 'Chocolate and espresso', price: 5.4, version: 1 }
 const versionConflict = () => Response.json(
   { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "Product 'a' was changed by someone else." },
   { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
@@ -23,11 +23,13 @@ const versionConflict = () => Response.json(
 function stubProducts(
   getProducts: () => (typeof latte)[],
   deleteLatte = () => Promise.resolve(new Response(null, { status: 204 })),
+  changeLatte = () => Promise.resolve(Response.json({ version: latte.version + 1 })),
 ) {
   const fetch = vi.fn(async (url: string, { method }: RequestInit = {}) => {
     if (url === productsUrl && method === 'GET') return Response.json(getProducts())
     if (url === productsUrl && method === 'POST') return new Response(null, { status: 201 })
     if (url === `${productsUrl}/${latte.id}?version=${latte.version}` && method === 'DELETE') return deleteLatte()
+    if (url === `${productsUrl}/${latte.id}` && method === 'PUT') return changeLatte()
     throw new Error(`Unexpected request ${method} ${url}`)
   })
   vi.stubGlobal('fetch', fetch)
@@ -222,7 +224,7 @@ test('waits for the newly created product even when the name already exists', as
   })
   expect(router.state.location.pathname).toBe('/admin')
   expect(fetch).toHaveBeenCalledWith(productsUrl, expect.objectContaining({
-    method: 'POST', body: JSON.stringify({ name: 'Latte', price: 4.9 }),
+    method: 'POST', body: JSON.stringify({ name: 'Latte', description: '', price: 4.9 }),
   }))
   expect(projectedReads).toBe(1)
   expect(screen.getAllByRole('cell', { name: 'Latte' })).toHaveLength(1)
@@ -264,4 +266,134 @@ test('retries a failed menu load and shows the empty menu action', async () => {
 
   await user.click(create)
   expect(screen.getByRole('dialog', { name: 'Create product' })).toBeVisible()
+})
+
+test('creates with a description and shows it in the table', async () => {
+  const flatWhite = { id: 'd', name: 'Flat white', description: 'Velvet milk', price: 4.2, version: 0 }
+  const fetch = stubProducts(() => (fetch.mock.calls.some(([, init]) => init?.method === 'POST') ? [latte, flatWhite] : [latte]))
+  const user = userEvent.setup()
+  renderApp()
+  expect(await screen.findByRole('cell', { name: 'Espresso and steamed milk' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'New product' }))
+  const dialog = screen.getByRole('dialog', { name: 'Create product' })
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Flat white')
+  await user.type(within(dialog).getByRole('textbox', { name: 'Description' }), ' Velvet milk ')
+  await user.type(within(dialog).getByRole('spinbutton', { name: 'Price' }), '4.20')
+  await user.click(within(dialog).getByRole('button', { name: 'Create product' }))
+
+  expect(await screen.findByRole('cell', { name: 'Velvet milk' })).toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledWith(productsUrl, expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ name: 'Flat white', description: 'Velvet milk', price: 4.2 }),
+  }))
+})
+
+test('Save stays disabled until a field changes', async () => {
+  stubProducts(() => [latte])
+  const user = userEvent.setup()
+  renderApp()
+
+  await user.click(await screen.findByRole('button', { name: 'Edit Latte' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit product' })
+  const name = within(dialog).getByRole('textbox', { name: 'Name' })
+  expect(name).toHaveValue('Latte')
+  expect(within(dialog).getByRole('textbox', { name: 'Description' })).toHaveValue('Espresso and steamed milk')
+  expect(within(dialog).getByRole('spinbutton', { name: 'Price' })).toHaveValue(4.9)
+  const save = within(dialog).getByRole('button', { name: 'Save changes' })
+  expect(save).toBeDisabled()
+
+  await user.type(name, 's')
+  expect(save).toBeEnabled()
+  await user.type(name, '{Backspace}')
+  expect(save).toBeDisabled()
+
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog', { name: 'Edit product' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit Latte' })).toHaveFocus()
+})
+
+test('edits a product and waits for the projection to show the new version', async () => {
+  const flatWhite = { ...latte, name: 'Flat white', description: 'Velvet milk', price: 4.2, version: 4 }
+  let projectedReads = 0
+  const fetch = stubProducts(() => {
+    if (fetch.mock.calls.some(([, init]) => init?.method === 'PUT')) projectedReads += 1
+    return projectedReads >= 2 ? [flatWhite] : [latte]
+  })
+  const user = userEvent.setup()
+  renderApp()
+  await user.click(await screen.findByRole('button', { name: 'Edit Latte' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit product' })
+  const name = within(dialog).getByRole('textbox', { name: 'Name' })
+  await user.clear(name)
+  await user.type(name, 'Flat white')
+  const description = within(dialog).getByRole('textbox', { name: 'Description' })
+  await user.clear(description)
+  await user.type(description, 'Velvet milk')
+  const price = within(dialog).getByRole('spinbutton', { name: 'Price' })
+  await user.clear(price)
+  await user.type(price, '4.20')
+
+  // Run user-event on real timers and advance the projection polling timer explicitly.
+  const save = within(dialog).getByRole('button', { name: 'Save changes' })
+  vi.useFakeTimers()
+  await act(async () => {
+    save.click()
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(fetch).toHaveBeenCalledWith(`${productsUrl}/${latte.id}`, expect.objectContaining({
+    method: 'PUT', body: JSON.stringify({ name: 'Flat white', description: 'Velvet milk', price: 4.2, version: 3 }),
+  }))
+  expect(screen.queryByRole('dialog', { name: 'Edit product' })).not.toBeInTheDocument()
+  expect(screen.getByText('Flat white saved')).toBeInTheDocument()
+  expect(projectedReads).toBe(1)
+  expect(screen.getByRole('cell', { name: 'Latte' })).toBeInTheDocument()
+
+  await act(async () => vi.advanceTimersByTimeAsync(605))
+  expect(projectedReads).toBe(2)
+  expect(screen.getByRole('cell', { name: 'Flat white' })).toBeInTheDocument()
+  expect(screen.getByRole('cell', { name: 'Velvet milk' })).toBeInTheDocument()
+
+  await act(async () => vi.advanceTimersByTimeAsync(3_000))
+  expect(projectedReads).toBe(2)
+})
+
+test('an edit version conflict closes the dialog, says so and reloads the menu', async () => {
+  // Mocha is only in the reads after the PUT, so seeing it proves the menu was reloaded.
+  const changed = () => fetch.mock.calls.some(([, init]) => init?.method === 'PUT')
+  const fetch = stubProducts(() => (changed() ? [{ ...latte, price: 4.6, version: 4 }, mocha] : [latte]), undefined,
+    async () => versionConflict())
+  const user = userEvent.setup()
+  renderApp()
+
+  await user.click(await screen.findByRole('button', { name: 'Edit Latte' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit product' })
+  const price = within(dialog).getByRole('spinbutton', { name: 'Price' })
+  await user.clear(price)
+  await user.type(price, '9.99')
+  await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+
+  expect(await screen.findByText('Latte was changed elsewhere')).toBeInTheDocument()
+  expect(await screen.findByRole('cell', { name: 'Mocha' })).toBeInTheDocument()
+  expect(screen.getByRole('cell', { name: /4\.60/ })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Edit product' })).not.toBeInTheDocument()
+  const methods = fetch.mock.calls.map(([, init]) => init?.method)
+  expect(methods.filter((method) => method === 'PUT')).toHaveLength(1)
+})
+
+test('validates the description length', async () => {
+  const fetch = stubProducts(() => [latte])
+  const user = userEvent.setup()
+  renderApp()
+
+  await user.click(await screen.findByRole('button', { name: 'Edit Latte' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit product' })
+  const description = within(dialog).getByRole('textbox', { name: 'Description' })
+  await user.clear(description)
+  await user.click(description)
+  await user.paste('x'.repeat(201))
+  await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Use 200 characters or fewer.')
+  expect(description).toHaveAccessibleDescription('Use 200 characters or fewer.')
+  expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
 })

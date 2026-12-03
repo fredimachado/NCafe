@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpDown, Package, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpDown, Package, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useMatch, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -15,28 +15,36 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/comp
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { isVersionConflict } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
-import { CreateProductDialog } from './create-product-dialog'
-import { productsKey, useCreateProduct, useDeleteProduct, useProducts, waitForProduct, type Product } from './products'
+import { ProductDialog } from './product-dialog'
+import {
+  productsKey, useChangeProduct, useCreateProduct, useDeleteProduct, useProducts, waitForProducts,
+  type Product, type ProductDetails,
+} from './products'
 
 const adminPath = '/admin'
 const createPath = '/admin/create-product'
 const columns = [
   { key: 'name', label: 'Name', className: 'pl-3 sm:pl-6' },
+  { key: 'description', label: 'Description', className: 'hidden md:table-cell' },
   { key: 'price', label: 'Price', className: 'text-right' },
-] satisfies { key: 'name' | 'price'; label: string; className: string }[]
+] satisfies { key: 'name' | 'description' | 'price'; label: string; className: string }[]
 
 export function AdminPage() {
   const navigate = useNavigate()
   const creating = Boolean(useMatch(createPath))
   const products = useProducts()
   const createProduct = useCreateProduct()
+  const changeProduct = useChangeProduct()
   const deleteProduct = useDeleteProduct()
   const queryClient = useQueryClient()
   const lifetime = useRef<AbortSignal>(null)
   const newProductButton = useRef<HTMLButtonElement>(null)
   const deleteButton = useRef<HTMLButtonElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
   const [selected, setSelected] = useState<Product | null>(null)
+  const [editing, setEditing] = useState<Product | null>(null)
   const [sort, setSort] = useState<{ key: 'name' | 'price'; descending: boolean }>({ key: 'name', descending: false })
 
   useEffect(() => {
@@ -54,7 +62,7 @@ export function AdminPage() {
     void navigate(adminPath, { replace: true })
   }
 
-  async function submitProduct(product: Parameters<typeof createProduct.mutateAsync>[0]) {
+  async function submitProduct(product: ProductDetails) {
     const signal = lifetime.current
     if (!signal || signal.aborted) return
     const knownIds = new Set(queryClient.getQueryData<Product[]>(productsKey)?.map(({ id }) => id))
@@ -67,7 +75,35 @@ export function AdminPage() {
     if (signal.aborted) return
     toast.success(`${product.name} created`)
     closeCreateDialog()
-    void waitForProduct({ refetch: products.refetch, name: product.name, knownIds, signal })
+    void waitForProducts({
+      refetch: products.refetch,
+      until: (list) => list.some(({ id, name }) => name === product.name && !knownIds.has(id)),
+      signal,
+    })
+  }
+
+  async function submitChange(details: ProductDetails) {
+    const signal = lifetime.current
+    const product = editing
+    if (!signal || signal.aborted || !product) return
+    let version: number
+    try {
+      version = await changeProduct.mutateAsync({ product, details })
+    } catch (error) {
+      if (signal.aborted) return
+      // The hook has said so and reloaded the menu.
+      if (isVersionConflict(error)) setEditing(null)
+      else toast.error(error instanceof Error ? error.message : 'Could not save product.')
+      return
+    }
+    if (signal.aborted) return
+    toast.success(`${details.name} saved`)
+    setEditing(null)
+    void waitForProducts({
+      refetch: products.refetch,
+      until: (list) => list.some(({ id, version: projected }) => id === product.id && projected >= version),
+      signal,
+    })
   }
 
   return (
@@ -78,7 +114,18 @@ export function AdminPage() {
       }}>
         <PageHeader title="Products" description="Manage the menu customers order from at the cashier."
           actions={<DialogTrigger asChild><Button ref={newProductButton}><Plus /> New product</Button></DialogTrigger>} />
-        {creating && <CreateProductDialog onCreate={submitProduct} pending={createProduct.isPending} />}
+        {creating && <ProductDialog onSubmit={submitProduct} pending={createProduct.isPending} />}
+      </Dialog>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open && !changeProduct.isPending) setEditing(null) }}>
+        {editing && (
+          <ProductDialog key={editing.id} product={editing} onSubmit={submitChange} pending={changeProduct.isPending}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              const button = editButton.current
+              if (button?.isConnected) button.focus()
+              else newProductButton.current?.focus()
+            }} />
+        )}
       </Dialog>
 
       {products.isError && !products.data ? (
@@ -116,28 +163,46 @@ export function AdminPage() {
                 {columns.map(({ key, label, className }) => (
                   <TableHead key={key} scope="col" className={className}
                     aria-sort={sort.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined}>
-                    <Button variant="ghost" size="sm" onClick={() => setSort((current) => ({
-                      key, descending: current.key === key && !current.descending,
-                    }))}>
-                      {label} <ArrowUpDown aria-hidden className="text-muted-foreground" />
-                    </Button>
+                    {key === 'description' ? <span className="px-2.5">{label}</span> : (
+                      <Button variant="ghost" size="sm" onClick={() => setSort((current) => ({
+                        key, descending: current.key === key && !current.descending,
+                      }))}>
+                        {label} <ArrowUpDown aria-hidden className="text-muted-foreground" />
+                      </Button>
+                    )}
                   </TableHead>
                 ))}
-                <TableHead scope="col" className="w-14 sm:w-20"><span className="sr-only">Actions</span></TableHead>
+                <TableHead scope="col" className="w-20 sm:w-24"><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {products.isPending ? [1, 2, 3].map((row) => (
                 <TableRow key={row} aria-hidden>
                   <TableCell className="h-14 pl-5 sm:pl-8"><Skeleton className="h-4 w-28" /></TableCell>
+                  <TableCell className="hidden md:table-cell"><Skeleton className="h-4 w-40" /></TableCell>
                   <TableCell><Skeleton className="ml-auto h-4 w-12" /></TableCell>
                   <TableCell><Skeleton className="mx-auto size-6" /></TableCell>
                 </TableRow>
               )) : sortedProducts.map((product) => (
                 <TableRow key={product.id}>
                   <TableCell className="h-14 max-w-0 wrap-anywhere whitespace-normal pl-5 font-medium sm:pl-8">{product.name}</TableCell>
+                  <TableCell className="hidden max-w-0 wrap-anywhere whitespace-normal pl-5 text-muted-foreground md:table-cell">
+                    {product.description}
+                  </TableCell>
                   <TableCell className="pr-4 text-right font-mono tabular-nums">{formatCurrency(product.price)}</TableCell>
                   <TableCell className="text-center">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${product.name}`}
+                          className="text-muted-foreground" onClick={(event) => {
+                            editButton.current = event.currentTarget
+                            setEditing(product)
+                          }}>
+                          <Pencil aria-hidden />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Edit</TooltipContent>
+                    </Tooltip>
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button variant="ghost" size="icon-sm" aria-label={`Delete ${product.name}`} disabled={deleteProduct.isPending}
