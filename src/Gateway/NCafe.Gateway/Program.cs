@@ -45,6 +45,9 @@ builder.Services.AddSingleton<IForwarderHttpClientFactory, UpstreamForwarderHttp
 
 var app = builder.Build();
 
+// Validate Upstream before MapReverseProxy builds handlers (that path wraps OptionsValidationException).
+_ = app.Services.GetRequiredService<IOptions<UpstreamConnectionOptions>>().Value;
+
 app.MapDefaultEndpoints();
 app.UseCors();
 app.MapReverseProxy();
