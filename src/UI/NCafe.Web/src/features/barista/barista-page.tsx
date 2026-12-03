@@ -17,8 +17,8 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersSchema, recordCompletion, recordConflict,
-  recordFailedCompletion, recordStart, startedSchema, type BaristaOrder, type OrdersData,
+  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersSchema, recordCancellation,
+  recordCompletion, recordConflict, recordFailedCompletion, recordStart, startedSchema, type BaristaOrder, type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
 
@@ -86,6 +86,14 @@ export function BaristaPage() {
       queryClient.setQueryData(ordersKey, next)
       toast.info(`New order · ${order.customerName}`)
     },
+    onCanceled(id) {
+      const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
+      const order = openOrders(data).find((order) => order.id === id)
+      const next = recordCancellation(data, id)
+      if (next === data) return
+      queryClient.setQueryData(ordersKey, next)
+      if (order) toast.warning(`${order.customerName}'s order was canceled`, { description: 'Stop preparing it.' })
+    },
     onReconnected() {
       void queryClient.invalidateQueries({ queryKey: ordersKey })
     },
@@ -97,7 +105,10 @@ export function BaristaPage() {
       apiFetch<void>(baristaBaseAddress, 'orders/prepared', { method: 'POST', body: { orderId: id, version } }),
     onSuccess: (_data, order) => {
       record((data) => recordCompletion(data, order.id))
-      toast.success(`${order.customerName}'s order is ready`)
+      const { ledger } = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
+      if (!Object.hasOwn(ledger.canceled, order.id)) {
+        toast.success(`${order.customerName}'s order is ready`)
+      }
     },
     onError: (error, order) => {
       if (isVersionConflict(error)) {

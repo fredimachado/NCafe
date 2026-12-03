@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  announceOrder, fromHubOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, recordCompletion, recordConflict,
+  announceOrder, fromHubOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, recordCancellation, recordCompletion, recordConflict,
   recordFailedCompletion, recordStart, type BaristaOrder, type HubOrder, type OrdersData,
 } from './orders'
 
@@ -85,11 +85,27 @@ test('never shows an order this page completed, whatever arrives later', () => {
   expect(openOrders(recordStart(refetched, { ...ana, version: 9 }))).toEqual([])
 })
 
+test('never shows an order the hub said was canceled, whatever arrives later', () => {
+  const canceled = recordCancellation(store(undefined, [ana], 0, 1), ana.id)
+  const refetched = store(canceled, [ana], canceled.ledger.clock, 2)
+
+  expect(openOrders(canceled)).toEqual([])
+  expect(openOrders(refetched)).toEqual([])
+  expect(openOrders(announceOrder(refetched, ana))).toEqual([])
+  expect(openOrders(recordStart(refetched, { ...ana, version: 9 }))).toEqual([])
+})
+
+test('ignores an announcement of a canceled order', () => {
+  const canceled = recordCancellation(noOrders, ana.id)
+  expect(announceOrder(canceled, ana)).toBe(canceled)
+})
+
 test('ignores an announcement of an order the page already knows', () => {
   const known: Record<string, OrdersData> = {
     listed: store(undefined, [ana], 0, 1),
     started: recordStart(noOrders, anaStarted),
     completed: recordCompletion(noOrders, ana.id),
+    canceled: recordCancellation(noOrders, ana.id),
     conflicted: recordConflict(noOrders, ana.id),
     announced: announceOrder(noOrders, ana),
   }
@@ -153,6 +169,47 @@ test('holds its invariants in every order of announce, start, complete and two G
       const shown = openOrders(data).find(({ id }) => id === ana.id)
       const story = steps.slice(0, index + 1).join(' → ')
       if (completed) expect(shown, `${story}: a completed order is shown`).toBeUndefined()
+      if (shown) {
+        expect(shown.version, `${story}: the shown version dropped`).toBeGreaterThanOrEqual(highest)
+        highest = shown.version
+      }
+    })
+  }
+})
+
+test('holds its invariants in every order of announce, start, cancel and two GETs', () => {
+  const events = ['announce', 'start', 'cancel', 'send1', 'store1', 'send2', 'store2']
+  const orderings = permutations(events).filter((steps) =>
+    steps.indexOf('send1') < steps.indexOf('store1')
+    && steps.indexOf('send2') < steps.indexOf('store2')
+    && steps.indexOf('send1') < steps.indexOf('send2'))
+  expect(orderings).toHaveLength(630)
+
+  for (const steps of orderings) {
+    let data = noOrders
+    const since = { 1: 0, 2: 0 }
+    let canceled = false
+    let highest = -1
+    steps.forEach((step, index) => {
+      if (step === 'announce') {
+        const next = announceOrder(data, ana)
+        if (canceled) expect(next, 'a canceled order was announced').toBe(data)
+        data = next
+      }
+      if (step === 'start') data = recordStart(data, anaStarted)
+      if (step === 'cancel') {
+        data = recordCancellation(data, ana.id)
+        canceled = true
+      }
+      if (step === 'send1') since[1] = data.ledger.clock
+      if (step === 'send2') since[2] = data.ledger.clock
+      // Another screen started Ana before GET 1 read the projection, and canceled her before GET 2 read it.
+      if (step === 'store1') data = store(data, [anaStarted], since[1], 1)
+      if (step === 'store2') data = store(data, [], since[2], 2)
+
+      const shown = openOrders(data).find(({ id }) => id === ana.id)
+      const story = steps.slice(0, index + 1).join(' → ')
+      if (canceled) expect(shown, `${story}: a canceled order is shown`).toBeUndefined()
       if (shown) {
         expect(shown.version, `${story}: the shown version dropped`).toBeGreaterThanOrEqual(highest)
         highest = shown.version

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { HttpTransportType, HubConnectionBuilder } from '@microsoft/signalr'
-import { fromHubOrder, hubOrderSchema, type BaristaOrder } from './orders'
+import { fromHubOrder, hubCanceledSchema, hubOrderSchema, type BaristaOrder } from './orders'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 
 export function useOrderHub(baseAddress: string, handlers: {
   onOrder(order: BaristaOrder): void
+  onCanceled(id: string): void
   onReconnected(): void
 }): ConnectionState {
   const [state, setState] = useState<ConnectionState>('connecting')
@@ -32,6 +33,11 @@ export function useOrderHub(baseAddress: string, handlers: {
       if (disposed) return
       const result = hubOrderSchema.safeParse(payload)
       if (result.success) latestHandlers.current.onOrder(fromHubOrder(result.data))
+    })
+    connection.on('OrderCanceled', (payload: unknown) => {
+      if (disposed) return
+      const result = hubCanceledSchema.safeParse(payload)
+      if (result.success) latestHandlers.current.onCanceled(result.data.id)
     })
     connection.onreconnecting(() => {
       if (!disposed) setState('reconnecting')

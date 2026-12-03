@@ -24,6 +24,7 @@ const ana = {
   status: 'Placed',
   payment: 'Unpaid',
   paymentDeclineReason: null,
+  refundFailureReason: null,
   placedAt: '2026-12-03T10:00:00+10:00',
 }
 
@@ -402,6 +403,7 @@ test('lists placed orders as the view returns them, with items, total and status
     status: 'Preparing',
     payment: 'Unpaid',
     paymentDeclineReason: null,
+    refundFailureReason: null,
     placedAt: '2026-12-03T10:01:00+10:00',
   }
   stubApi({ 'GET /orders': () => Response.json([ben, ana]) })
@@ -504,7 +506,7 @@ test('decrementing and placing the order sends both calls in order and empties t
   await user.keyboard('Ana{Enter}')
 
   expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
-  await user.click(within(await takePayment()).getByRole('button', { name: 'Cancel' }))
+  await user.click(within(await takePayment()).getByRole('button', { name: 'Pay later' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Take payment' })).not.toBeInTheDocument())
   expect(api.writes().slice(3)).toEqual([
     { method: 'POST', path: '/orders/remove-item', body: { orderId: 'order-1', productId: 'latte', quantity: 1, version: 2 } },
@@ -951,4 +953,188 @@ test('a refused removal and a refused re-add from a newer menu leave the line th
   await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
   expect(within(latteLine()).getByText(`${money(4.6)} each`)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(4.6)}`)
+})
+
+const cancellation = (version: number, payment = 'Unpaid', refundFailureReason: string | null = null) =>
+  Response.json({ version, payment, refundFailureReason }, { status: 202 })
+
+async function openCartCancel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(order()).getByRole('button', { name: 'Cancel order' }))
+  return screen.findByRole('alertdialog', { name: 'Cancel this order?' })
+}
+
+async function openPlacedCancel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await orders().findByRole('button', { name: "Cancel Ana's order" }))
+  return screen.findByRole('alertdialog', { name: "Cancel Ana's order?" })
+}
+
+const confirmCancel = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Cancel order' })
+
+test('canceling the cart asks first, sends the order’s version to /orders/cancel and empties the cart', async () => {
+  const api = stubApi({ 'POST /orders/cancel': () => cancellation(2) })
+  renderPage()
+  expect(within(order()).getByRole('button', { name: 'Cancel order' })).toBeDisabled()
+  const user = await addLattes(1, api)
+  const dialog = await openCartCancel(user)
+  expect(dialog).toHaveAccessibleDescription('1 item will be discarded.')
+  expect(api.ofPath('/orders/cancel')).toEqual([])
+  await user.click(within(dialog).getByRole('button', { name: 'Keep order' }))
+  expect(api.ofPath('/orders/cancel')).toEqual([])
+  await user.click(confirmCancel(await openCartCancel(user)))
+
+  expect(await screen.findByText('Order canceled')).toBeInTheDocument()
+  expect(within(order()).getByText('Tap a product to start an order')).toBeInTheDocument()
+  expect(api.ofPath('/orders/cancel')).toEqual([
+    { method: 'POST', path: '/orders/cancel', body: { orderId: 'order-1', version: 1 } },
+  ])
+})
+
+test("a refused cart cancel keeps the lines and gives the server's reason", async () => {
+  const detail = "Order 'order-1' cannot be canceled."
+  const api = stubApi({ 'POST /orders/cancel': () => Response.json({ status: 409, detail }, {
+    status: 409,
+    headers: { 'Content-Type': 'application/problem+json' },
+  }) })
+  renderPage()
+  const user = await addLattes(1, api)
+  await user.click(confirmCancel(await openCartCancel(user)))
+
+  expect(await screen.findByText('Couldn’t cancel the order')).toBeInTheDocument()
+  expect(screen.getByText(detail)).toBeInTheDocument()
+  expect(within(latteLine()).getByText('1')).toBeInTheDocument()
+})
+
+test('a write queued behind a cart cancel is never sent', async () => {
+  const pending = deferWrite()
+  const api = stubApi({
+    'POST /orders/cancel': pending.respond,
+    'POST /orders/add-item': ({ body }) => (body as { productId: string }).productId === 'mocha'
+      ? new Response(null, { status: 500 })
+      : undefined,
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+  const mocha = await menuButton(/Mocha/)
+  fireEvent.click(confirmCancel(await openCartCancel(user)))
+  fireEvent.click(mocha)
+  expect(lineOf('Mocha')).toBeInTheDocument()
+
+  pending.release(cancellation(2))
+  expect(await screen.findByText('Order canceled')).toBeInTheDocument()
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item').at(-1)).toEqual(addItem('latte', 0, 'order-2')))
+  expect(api.ofPath('/orders/add-item')).toEqual([addItem('latte', 0), addItem('latte', 0, 'order-2')])
+})
+
+test('the Orders list offers Cancel only for placed, preparing and completed orders, and Take payment never for a canceled one', async () => {
+  stubApi({ 'GET /orders': () => Response.json([
+    ana,
+    { ...ana, id: 'order-2', customerName: 'Ben', status: 'Preparing' },
+    { ...ana, id: 'order-3', customerName: 'Cy', status: 'Completed' },
+    { ...ana, id: 'order-4', customerName: 'Dee', status: 'HandedOver', payment: 'Paid' },
+    { ...ana, id: 'order-5', customerName: 'Eli', status: 'Canceled' },
+    { ...ana, id: 'order-6', customerName: 'Flo', status: 'Canceled', payment: 'Paid' },
+  ]) })
+  renderPage()
+
+  const buttons = await orders().findAllByRole('button', { name: /^Cancel .*'s order$/ })
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    "Cancel Ana's order", "Cancel Ben's order", "Cancel Cy's order",
+  ])
+  expect(orders().queryByRole('button', { name: 'Take payment from Eli' })).not.toBeInTheDocument()
+  expect(orders().queryByRole('button', { name: 'Take payment from Flo' })).not.toBeInTheDocument()
+  expect(orders().getByText('Refund due')).toBeInTheDocument()
+  expect(orders().getByRole('button', { name: 'Retry refund' })).toBeEnabled()
+})
+
+test('canceling a paid order asks first, then shows Canceled and Refunded before the list catches up', async () => {
+  const pending = deferWrite()
+  const api = stubApi({
+    'GET /orders': () => Response.json([{ ...ana, status: 'Completed', payment: 'Paid' }]),
+    'POST /orders/cancel': pending.respond,
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPlacedCancel(user)
+  expect(dialog).toHaveAccessibleDescription(`The drink is ready and will be discarded. ${formatCurrency(ana.total)} is refunded to the card.`)
+  expect(api.ofPath('/orders/cancel')).toEqual([])
+  await user.click(confirmCancel(dialog))
+  expect(dialog).toBeInTheDocument()
+  expect(confirmCancel(dialog)).toBeDisabled()
+  expect(api.ofPath('/orders/cancel')).toEqual([
+    { method: 'POST', path: '/orders/cancel', body: { orderId: ana.id, version: 3 } },
+  ])
+
+  pending.release(cancellation(4, 'Refunded'))
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(await orders().findByText('Canceled')).toBeInTheDocument()
+  expect(orders().getByText('Refunded')).toBeInTheDocument()
+  expect(await screen.findByText("Ana's order is canceled")).toBeInTheDocument()
+  expect(screen.getByText(`Refunded ${money(ana.total)}.`)).toBeInTheDocument()
+  expect(orders().queryByRole('button', { name: 'Retry refund' })).not.toBeInTheDocument()
+})
+
+test('a failed refund shows the reason, and Retry refund refunds with the version the answer returned', async () => {
+  const reason = 'Refund failed (test card).'
+  const pending = deferWrite()
+  const api = stubApi({
+    'GET /orders': () => Response.json([ana]),
+    'POST /orders/cancel': () => cancellation(5, 'RefundFailed', reason),
+    'POST /orders/refund': pending.respond,
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPlacedCancel(user)
+  expect(dialog).toHaveAccessibleDescription('Barista will drop it.')
+  await user.click(confirmCancel(dialog))
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+
+  expect(await orders().findByText('Refund failed')).toBeInTheDocument()
+  expect(orders().getByText('Canceled')).toBeInTheDocument()
+  expect(orders().getByText(reason)).toBeInTheDocument()
+  expect(await screen.findByText("Ana's order is canceled, but the refund failed")).toBeInTheDocument()
+  expect(screen.getByText(`${reason} Retry the refund from the Orders list.`)).toBeInTheDocument()
+  const retry = orders().getByRole('button', { name: 'Retry refund' })
+  await user.click(retry)
+  expect(retry).toBeDisabled()
+  expect(api.ofPath('/orders/refund')).toEqual([
+    { method: 'POST', path: '/orders/refund', body: { orderId: ana.id, version: 5 } },
+  ])
+
+  pending.release(cancellation(6, 'Refunded'))
+  expect(await orders().findByText('Refunded')).toBeInTheDocument()
+  expect(orders().queryByText(reason)).not.toBeInTheDocument()
+  expect(await screen.findByText(`Refunded ${money(ana.total)} to Ana`)).toBeInTheDocument()
+})
+
+test('a version conflict on cancel closes the dialog, says so and reloads the orders', async () => {
+  const api = stubApi({
+    'GET /orders': () => Response.json([{ ...ana, status: 'Preparing' }]),
+    'POST /orders/cancel': versionConflict,
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPlacedCancel(user)
+  expect(dialog).toHaveAccessibleDescription('Barista will stop preparing it.')
+  expect(api.ofPath('/orders')).toHaveLength(1)
+  await user.click(confirmCancel(dialog))
+
+  expect(await screen.findByText("Ana's order was changed elsewhere")).toBeInTheDocument()
+  expect(screen.getByText('Reloading the orders.')).toBeInTheDocument()
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(api.ofPath('/orders')).toHaveLength(2)
+})
+
+test('the refund-failing test card pays the order', async () => {
+  const api = stubApi({ 'GET /orders': () => Response.json([ana]) })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.click(within(dialog).getByRole('button', { name: 'Use refund-failing test card' }))
+
+  expect(await orders().findByText('Paid')).toBeInTheDocument()
+  expect(await screen.findByText(`Ana paid ${money(ana.total)}`)).toBeInTheDocument()
+  expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
+    { orderId: ana.id, version: 3, paymentToken: 'tok_refund_fail' },
+  ])
 })

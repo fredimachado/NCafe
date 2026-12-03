@@ -33,6 +33,8 @@ public sealed class PactMessageVerifierTests
                     .WithMetadata(metadata)
                     .WithContent(() => content)))
                 .WithFileSource(pact)
+                // The pact has two interactions; this test registers only interactions[0].
+                .WithFilter(description)
                 .Verify();
         }));
 

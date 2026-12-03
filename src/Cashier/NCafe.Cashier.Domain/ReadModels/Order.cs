@@ -15,6 +15,11 @@ public sealed class Order : AggregateReadModel
     public string PaymentDeclineReason { get; set; }
     public DateTimeOffset PlacedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    public DateTimeOffset? CanceledAt { get; set; }
+    public string RefundFailureReason { get; set; }
+
+    // A method, so it is never stored or sent. Contract with refundDue in src/UI/NCafe.Web/src/features/cashier/orders.ts.
+    public bool OwesRefund() => Status == OrderStatus.Canceled && Payment is PaymentStatus.Paid or PaymentStatus.RefundFailed;
 }
 
 public sealed class OrderLine
@@ -25,7 +30,7 @@ public sealed class OrderLine
     public decimal UnitPrice { get; set; }
 }
 
-// Redis, HTTP and the SPA use these declared names.
+// Redis, HTTP and the SPA use these declared names, so a new value is appended.
 [JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
 public enum OrderStatus
 {
@@ -33,13 +38,16 @@ public enum OrderStatus
     Preparing,
     Completed,
     HandedOver,
+    Canceled,
 }
 
-// Redis, HTTP and the SPA use these declared names.
+// Redis, HTTP and the SPA use these declared names, so a new value is appended.
 [JsonConverter(typeof(JsonStringEnumConverter<PaymentStatus>))]
 public enum PaymentStatus
 {
     Unpaid,
     Declined,
     Paid,
+    RefundFailed,
+    Refunded,
 }

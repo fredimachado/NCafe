@@ -115,5 +115,84 @@ public class BaristaOrderTests
         baristaOrder.IsCompleted.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Cancel_OpenOrder_RaisesOrderCanceled()
+    {
+        var order = NewOrder();
+        var canceledAt = DateTimeOffset.UnixEpoch;
+
+        order.Cancel(canceledAt);
+
+        var canceled = order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>();
+        canceled.Id.ShouldBe(order.Id);
+        canceled.CanceledAt.ShouldBe(canceledAt);
+        order.IsCanceled.ShouldBeTrue();
+        order.CanceledAt.ShouldBe(canceledAt);
+    }
+
+    [Fact]
+    public void Cancel_CompletedOrder_RecordsTheCancelAndStaysCompleted()
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        var preparedAt = order.OrderPreparedAt;
+        var canceledAt = DateTimeOffset.UnixEpoch;
+
+        order.Cancel(canceledAt);
+
+        order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>().CanceledAt.ShouldBe(canceledAt);
+        order.IsCanceled.ShouldBeTrue();
+        order.IsCompleted.ShouldBeTrue();
+        order.OrderPreparedAt.ShouldBe(preparedAt);
+    }
+
+    [Fact]
+    public void CanceledBeforePlaced_StartsACanceledStream()
+    {
+        var id = Guid.NewGuid();
+        var canceledAt = DateTimeOffset.UnixEpoch;
+
+        var order = BaristaOrder.CanceledBeforePlaced(id, canceledAt);
+
+        var canceled = order.GetPendingEvents().ShouldHaveSingleItem().ShouldBeOfType<OrderCanceledBeforePlaced>();
+        canceled.Version.ShouldBe(0);
+        canceled.Id.ShouldBe(id);
+        canceled.CanceledAt.ShouldBe(canceledAt);
+        order.Id.ShouldBe(id);
+        order.IsCanceled.ShouldBeTrue();
+        order.CanceledAt.ShouldBe(canceledAt);
+        order.OrderPlacedAt.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData('S', false, false)]
+    [InlineData('C', false, false)]
+    [InlineData('S', true, false)]
+    [InlineData('C', true, false)]
+    [InlineData('S', true, true)]
+    [InlineData('C', true, true)]
+    public void StartOrComplete_AfterCancel_ThrowsAndRaisesNothing(char action, bool started, bool completed)
+    {
+        var order = NewOrder();
+        if (started)
+        {
+            order.StartPreparation();
+        }
+
+        if (completed)
+        {
+            order.CompletePreparation();
+        }
+
+        order.Cancel(DateTimeOffset.UnixEpoch);
+        var pendingBefore = order.GetPendingEvents().Count;
+        Action prepare = action == 'S' ? order.StartPreparation : order.CompletePreparation;
+
+        var exception = Should.Throw<CannotPrepareCanceledOrderException>(prepare);
+
+        exception.OrderId.ShouldBe(order.Id);
+        order.GetPendingEvents().Count.ShouldBe(pendingBefore);
+    }
+
     private static BaristaOrder NewOrder() => new(Guid.NewGuid(), [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");
 }

@@ -16,7 +16,7 @@ import { noOrders, type HubOrder } from './orders'
 
 const hub = vi.hoisted(() => ({
   withUrl: vi.fn<(url: string, options: IHttpConnectionOptions) => void>(),
-  on: vi.fn<(name: string, handler: (order: HubOrder) => void) => void>(),
+  on: vi.fn<(name: string, handler: (payload: unknown) => void) => void>(),
   onreconnected: vi.fn<(handler: () => void) => void>(),
   start: vi.fn(async () => {}),
 }))
@@ -90,6 +90,11 @@ function receiveOrder(order: HubOrder) {
   act(() => handler?.(order))
 }
 
+function cancelOrder(id: string) {
+  const handler = hub.on.mock.calls.findLast(([name]) => name === 'OrderCanceled')?.[1]
+  act(() => handler?.({ id }))
+}
+
 function versionConflict() {
   return Response.json(
     { type: '/problems/version-conflict', title: 'Conflict', status: 409, detail: "BaristaOrder 'ana-order' was changed by someone else." },
@@ -153,6 +158,79 @@ test('shows live orders without fetching again and completes a ticket', async ()
   ))
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
+})
+
+test('a canceled order leaves the screen with a warning', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([ana, cleo])))
+  renderBarista()
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+
+  cancelOrder(ana.id)
+
+  expect(await screen.findByText("Ana's order was canceled")).toBeInTheDocument()
+  expect(screen.getByText('Stop preparing it.')).toBeInTheDocument()
+  expect(ticket).not.toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+
+  cancelOrder(ana.id)
+  expect(screen.getAllByText("Ana's order was canceled")).toHaveLength(1)
+})
+
+test('a cancel for an order not shown shows no toast', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([ana])))
+  renderBarista()
+  await screen.findByRole('article', { name: 'Ana' })
+
+  cancelOrder(ben.id)
+  cancelOrder(ana.id)
+
+  expect(await screen.findByText('Stop preparing it.')).toBeInTheDocument()
+  expect(screen.getByText("Ana's order was canceled")).toBeInTheDocument()
+  expect(screen.queryByText("Ben's order was canceled")).not.toBeInTheDocument()
+  expect(screen.getAllByText('Stop preparing it.')).toHaveLength(1)
+})
+
+test('a cancel that arrives before the order’s announcement keeps it off the screen', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Response.json([])))
+  renderBarista()
+  await screen.findByText('No open orders')
+
+  cancelOrder(ben.id)
+  receiveOrder(ben)
+  receiveOrder({ ...ben, id: cleo.id, customer: cleo.customerName })
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ben' })).not.toBeInTheDocument()
+  expect(screen.queryByText('New order · Ben')).not.toBeInTheDocument()
+})
+
+test('suppresses the ready toast when cancellation arrives before the Complete response', async () => {
+  const prepared = deferResponse(() => new Response(null, { status: 201 }))
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const queryClient = new QueryClient()
+  const user = userEvent.setup()
+  renderBarista(queryClient)
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`, expect.objectContaining({ method: 'POST' }),
+  ))
+
+  cancelOrder(ana.id)
+  expect(await screen.findByText("Ana's order was canceled")).toBeInTheDocument()
+  expect(screen.getByText('Stop preparing it.')).toBeInTheDocument()
+
+  prepared.release()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+
+  expect(screen.queryByText("Ana's order is ready")).not.toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 })
 
 test('restores a failed completion and keeps orders that arrived while it was pending', async () => {

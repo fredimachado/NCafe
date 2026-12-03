@@ -19,6 +19,7 @@ export const hubOrderSchema = orderIdentity.extend({
   orderItems: items,
 })
 export type HubOrder = z.infer<typeof hubOrderSchema>
+export const hubCanceledSchema = z.object({ id: z.string() })
 
 export function fromHubOrder(order: HubOrder): BaristaOrder {
   return {
@@ -49,6 +50,8 @@ export type Ledger = {
   started: Record<string, BaristaOrder>
   /** Orders this page completed. Completion is final, so no copy of them is shown again. */
   completed: Record<string, true>
+  /** Orders the hub said were canceled. Cancel is final, so no copy of them is shown again. */
+  canceled: Record<string, true>
   /** Orders whose write was refused as stale, with the clock at the refusal. */
   conflicted: Record<string, number>
 }
@@ -65,7 +68,7 @@ export type OrdersData = {
 
 export const noOrders: OrdersData = {
   fetched: null,
-  ledger: { clock: 0, announced: {}, started: {}, completed: {}, conflicted: {} },
+  ledger: { clock: 0, announced: {}, started: {}, completed: {}, canceled: {}, conflicted: {} },
   listed: {},
 }
 
@@ -78,7 +81,7 @@ function change(data: OrdersData, edit: (ledger: Ledger, clock: number) => Parti
 export function announceOrder(data: OrdersData, order: BaristaOrder): OrdersData {
   const { listed, ledger } = data
   // A placement is announced once, so an id the page already knows makes this a late or repeated copy.
-  const known = [listed, ledger.announced, ledger.started, ledger.completed, ledger.conflicted]
+  const known = [listed, ledger.announced, ledger.started, ledger.completed, ledger.canceled, ledger.conflicted]
     .some((ids) => Object.hasOwn(ids, order.id))
   if (known) return data
   return change(data, (l, clock) => ({ announced: { ...l.announced, [order.id]: { order, at: clock } } }))
@@ -93,6 +96,11 @@ export function recordStart(data: OrdersData, started: BaristaOrder): OrdersData
 
 export function recordCompletion(data: OrdersData, id: string): OrdersData {
   return change(data, (l) => ({ completed: { ...l.completed, [id]: true } }))
+}
+
+export function recordCancellation(data: OrdersData, id: string): OrdersData {
+  if (Object.hasOwn(data.ledger.canceled, id)) return data
+  return change(data, (l) => ({ canceled: { ...l.canceled, [id]: true } }))
 }
 
 export function recordConflict(data: OrdersData, id: string): OrdersData {
@@ -146,7 +154,7 @@ export function openOrders(data: OrdersData | undefined): BaristaOrder[] {
     if (current) shown.set(order.id, newest(current, order))
   }
   return [...shown.values()]
-    .filter(({ id }) => !ledger.completed[id])
+    .filter(({ id }) => !ledger.completed[id] && !Object.hasOwn(ledger.canceled, id))
     .filter(({ id }) => !(Object.hasOwn(ledger.conflicted, id) && isAwaitingReload(data, ledger.conflicted[id])))
     .sort((a, b) => Date.parse(a.orderPlacedAt) - Date.parse(b.orderPlacedAt))
 }

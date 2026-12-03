@@ -104,7 +104,7 @@ public class OrderProjectionTests
         var order = PlacedOrder();
         var completedAt = PlacedAt.AddMinutes(2);
         order.Complete(completedAt);
-        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), completedAt);
+        order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), completedAt).Charge, new PaymentResult.Approved("ref-1"), completedAt);
         order.HandOver(completedAt.AddMinutes(1));
 
         projection.Apply(order.GetPendingEvents());
@@ -119,7 +119,7 @@ public class OrderProjectionTests
     {
         var projection = CreateReplay();
         // A new order event belongs in the projection or in this list of cart events.
-        Type[] cartEvents = [typeof(OrderCreated), typeof(OrderItemAdded), typeof(OrderItemRemoved)];
+        Type[] cartEvents = [typeof(OrderCreated), typeof(OrderItemAdded), typeof(OrderItemRemoved), typeof(OrderAbandoned)];
         var expected = typeof(OrderPlaced).Assembly.GetTypes()
             .Where(type => !type.IsAbstract && type.IsSubclassOf(typeof(Event)))
             .Except(cartEvents)
@@ -131,6 +131,7 @@ public class OrderProjectionTests
     [Theory]
     [InlineData("Preparing")]
     [InlineData("HandedOver")]
+    [InlineData("Canceled")]
     public void Status_IsStoredAndReadByName(string name)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -214,6 +215,8 @@ public class OrderProjectionTests
     [Theory]
     [InlineData("Declined")]
     [InlineData("Paid")]
+    [InlineData("RefundFailed")]
+    [InlineData("Refunded")]
     public void Payment_IsStoredAndReadByName(string name)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -224,6 +227,82 @@ public class OrderProjectionTests
         payment.ValueKind.ShouldBe(JsonValueKind.String);
         payment.GetString().ShouldBe(name);
         JsonSerializer.Deserialize<Order>(json, options).Payment.ToString().ShouldBe(name);
+    }
+
+    [Fact]
+    public void Canceling_MarksTheViewCanceledWithItsTime()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        var canceledAt = PlacedAt.AddMinutes(3);
+        projection.Apply(order.GetPendingEvents());
+        projection.Models.Values.ShouldHaveSingleItem().CanceledAt.ShouldBeNull();
+
+        projection.Apply([new OrderCanceled(order.Id, canceledAt)]);
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Status.ShouldBe(OrderStatus.Canceled);
+        model.CanceledAt.ShouldBe(canceledAt);
+        model.Payment.ShouldBe(PaymentStatus.Unpaid);
+    }
+
+    [Fact]
+    public void Refunding_MarksTheViewRefunded()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        projection.Apply(order.GetPendingEvents());
+        projection.Apply([
+            new OrderPaid(order.Id, 1, order.Total, "payment-1", PlacedAt.AddMinutes(1)),
+            new OrderCanceled(order.Id, PlacedAt.AddMinutes(2)),
+        ]);
+
+        projection.Apply([new OrderRefunded(order.Id, 1, order.Total, "refund-1", PlacedAt.AddMinutes(3))]);
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Payment.ShouldBe(PaymentStatus.Refunded);
+        model.RefundFailureReason.ShouldBeNull();
+        model.Status.ShouldBe(OrderStatus.Canceled);
+    }
+
+    [Fact]
+    public void AFailedRefundThenARefund_EndsRefundedWithoutAReason()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        projection.Apply(order.GetPendingEvents());
+        projection.Apply([
+            new OrderPaid(order.Id, 1, order.Total, "payment-1", PlacedAt.AddMinutes(1)),
+            new OrderCanceled(order.Id, PlacedAt.AddMinutes(2)),
+        ]);
+
+        projection.Apply([new OrderRefundFailed(order.Id, 1, order.Total, "Refund failed.", PlacedAt.AddMinutes(3))]);
+
+        var failed = projection.Models.Values.ShouldHaveSingleItem();
+        failed.Payment.ShouldBe(PaymentStatus.RefundFailed);
+        failed.RefundFailureReason.ShouldBe("Refund failed.");
+
+        projection.Apply([new OrderRefunded(order.Id, 2, order.Total, "refund-2", PlacedAt.AddMinutes(4))]);
+
+        var refunded = projection.Models.Values.ShouldHaveSingleItem();
+        refunded.Payment.ShouldBe(PaymentStatus.Refunded);
+        refunded.RefundFailureReason.ShouldBeNull();
+    }
+
+    // The mapping itself is pinned by EveryOrderEventAfterTheCart_IsProjected: a mapped event is what moves the view's
+    // version in EventStoreProjectionService. This pins that the request changes no field the screen shows.
+    [Fact]
+    public void AChargeRequest_ChangesNoField()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        projection.Apply(order.GetPendingEvents());
+        var placed = JsonSerializer.Serialize(projection.Models.Values.ShouldHaveSingleItem());
+
+        order.RequestCharge(new PaymentToken("tok_approve"), PlacedAt.AddMinutes(1));
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+
+        JsonSerializer.Serialize(projection.Models.Values.ShouldHaveSingleItem()).ShouldBe(placed);
     }
 
     private static ProjectionReplay<Order> CreateReplay()

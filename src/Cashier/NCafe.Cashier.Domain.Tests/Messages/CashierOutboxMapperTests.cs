@@ -39,6 +39,27 @@ public class CashierOutboxMapperTests
     }
 
     [Fact]
+    public void CanceledOrder_RoundTripsThroughJson_MapsToOrderCanceledMessage()
+    {
+        // Arrange
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        var canceledAt = DateTimeOffset.Parse("2026-12-03T10:05:00+00:00");
+        order.Cancel(canceledAt);
+        var canceled = order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>();
+
+        // Act
+        var mapping = _sut.Map(RoundTrip(canceled));
+
+        // Assert
+        var message = mapping.ShouldBeOfType<OutboxMapping.Publish>().Message.ShouldBeOfType<OrderCanceledMessage>();
+        message.Id.ShouldBe(order.Id);
+        message.CanceledAt.ShouldBe(canceledAt);
+        message.CanceledAt.Offset.ShouldBe(canceledAt.Offset);
+    }
+
+    [Fact]
     public void LegacyOrderPlacedJson_IsSkipped()
     {
         // Arrange: an OrderPlaced stored before the event carried its items.
@@ -53,7 +74,7 @@ public class CashierOutboxMapperTests
         mapping.ShouldBeOfType<OutboxMapping.Skip>();
     }
 
-    public static TheoryData<Event> OtherCashierEvents => new()
+    public static TheoryData<Event> CashierOnlyEvents => new()
     {
         new OrderCreated(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow),
         new OrderItemAdded(Guid.NewGuid(), Guid.NewGuid(), 1, "Latte", 4m),
@@ -65,11 +86,16 @@ public class CashierOutboxMapperTests
         new OrderHandedOver(Guid.NewGuid(), DateTimeOffset.UtcNow),
         new OrderPaid(Guid.NewGuid(), 1, 4m, "payment-1", DateTimeOffset.UtcNow),
         new OrderPaymentDeclined(Guid.NewGuid(), 1, 4m, "Card declined.", DateTimeOffset.UtcNow),
+        // An abandoned cart, a charge request and a refund never leave Cashier.
+        new OrderAbandoned(Guid.NewGuid(), DateTimeOffset.UtcNow),
+        new OrderChargeRequested(Guid.NewGuid(), 1, 4m, "tok_approve", DateTimeOffset.UtcNow),
+        new OrderRefunded(Guid.NewGuid(), 1, 4m, "refund-1", DateTimeOffset.UtcNow),
+        new OrderRefundFailed(Guid.NewGuid(), 1, 4m, "Refund failed.", DateTimeOffset.UtcNow),
     };
 
     [Theory]
-    [MemberData(nameof(OtherCashierEvents))]
-    public void OtherCashierEvents_AreIgnored(Event @event)
+    [MemberData(nameof(CashierOnlyEvents))]
+    public void CashierOnlyEvents_AreNeverPublished(Event @event)
     {
         _sut.Map(@event).ShouldBeOfType<OutboxMapping.Ignore>();
     }
@@ -115,6 +141,28 @@ public class CashierOutboxMapperTests
             .ShouldBe((id, 2, 8.50m, "payment-2", paidAt, paidAt.Offset));
         (declined.Id, declined.Attempt, declined.Amount, declined.Reason, declined.DeclinedAt, declined.DeclinedAt.Offset)
             .ShouldBe((id, 1, 8.50m, "Card declined.", declinedAt, declinedAt.Offset));
+    }
+
+    [Fact]
+    public void CancelChargeAndRefundEvents_RoundTripThroughJson()
+    {
+        var id = Guid.NewGuid();
+        var at = DateTimeOffset.Parse("2026-12-03T10:06:00+01:00");
+
+        var abandoned = RoundTrip(new OrderAbandoned(id, at)).ShouldBeOfType<OrderAbandoned>();
+        var canceled = RoundTrip(new OrderCanceled(id, at)).ShouldBeOfType<OrderCanceled>();
+        var requested = RoundTrip(new OrderChargeRequested(id, 2, 8.50m, "tok_approve", at)).ShouldBeOfType<OrderChargeRequested>();
+        var refunded = RoundTrip(new OrderRefunded(id, 2, 8.50m, "refund-2", at)).ShouldBeOfType<OrderRefunded>();
+        var failed = RoundTrip(new OrderRefundFailed(id, 1, 8.50m, "Refund failed.", at)).ShouldBeOfType<OrderRefundFailed>();
+
+        (abandoned.Id, abandoned.AbandonedAt, abandoned.AbandonedAt.Offset).ShouldBe((id, at, at.Offset));
+        (canceled.Id, canceled.CanceledAt, canceled.CanceledAt.Offset).ShouldBe((id, at, at.Offset));
+        (requested.Id, requested.Attempt, requested.Amount, requested.PaymentToken, requested.RequestedAt, requested.RequestedAt.Offset)
+            .ShouldBe((id, 2, 8.50m, "tok_approve", at, at.Offset));
+        (refunded.Id, refunded.Attempt, refunded.Amount, refunded.Reference, refunded.RefundedAt, refunded.RefundedAt.Offset)
+            .ShouldBe((id, 2, 8.50m, "refund-2", at, at.Offset));
+        (failed.Id, failed.Attempt, failed.Amount, failed.Reason, failed.FailedAt, failed.FailedAt.Offset)
+            .ShouldBe((id, 1, 8.50m, "Refund failed.", at, at.Offset));
     }
 
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).

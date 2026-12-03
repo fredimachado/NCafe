@@ -4,11 +4,11 @@ import { apiFetch } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 
 // Contract with NCafe.Cashier.Domain.ReadModels.OrderStatus.
-export const orderStatuses = ['Placed', 'Preparing', 'Completed', 'HandedOver'] as const
+export const orderStatuses = ['Placed', 'Preparing', 'Completed', 'HandedOver', 'Canceled'] as const
 export type OrderStatus = (typeof orderStatuses)[number]
 
 // Contract with NCafe.Cashier.Domain.ReadModels.PaymentStatus.
-export const paymentStatuses = ['Unpaid', 'Declined', 'Paid'] as const
+export const paymentStatuses = ['Unpaid', 'Declined', 'Paid', 'RefundFailed', 'Refunded'] as const
 export type PaymentStatus = (typeof paymentStatuses)[number]
 
 const ordersSchema = z.array(z.object({
@@ -20,12 +20,19 @@ const ordersSchema = z.array(z.object({
   status: z.enum(orderStatuses),
   payment: z.enum(paymentStatuses),
   paymentDeclineReason: z.string().nullable(),
+  refundFailureReason: z.string().nullable(),
 }))
 export type PlacedOrder = z.infer<typeof ordersSchema>[number]
 
-/** What a pay request answered, kept until the list shows the order at this version or later. */
-export type PaymentAnswer = { version: number; payment: 'Paid' | 'Declined'; declineReason: string | null }
-export type OrdersData = { orders: PlacedOrder[]; answers: Readonly<Record<string, PaymentAnswer>> }
+const answerFields = ['status', 'payment', 'paymentDeclineReason', 'refundFailureReason'] as const
+type AnswerField = (typeof answerFields)[number]
+export type AnswerChanges = Partial<Pick<PlacedOrder, AnswerField>>
+
+/** Keep each write's field until the fetched row reaches the version that set it. */
+export type OrderAnswer = {
+  changes: { [Field in AnswerField]?: { value: PlacedOrder[Field]; version: number } }
+}
+export type OrdersData = { orders: PlacedOrder[]; answers: Readonly<Record<string, OrderAnswer>> }
 export const noOrders: OrdersData = { orders: [], answers: {} }
 
 export const ordersKey = ['cashier', 'orders']
@@ -54,25 +61,64 @@ export function mergeOrders(current = noOrders, incoming: OrdersData): OrdersDat
   const answers = new Map(Object.entries(current.answers))
   for (const [id, answer] of Object.entries(incoming.answers)) {
     const previous = answers.get(id)
-    if (!previous || answer.version > previous.version) answers.set(id, answer)
+    answers.set(id, previous ? mergeAnswer(previous, answer) : answer)
   }
   for (const { id, version } of incoming.orders) {
     const answer = answers.get(id)
-    if (answer && version >= answer.version) answers.delete(id)
+    if (!answer) continue
+    const changes = { ...answer.changes }
+    for (const field of answerFields) {
+      const change = changes[field]
+      if (change && change.version <= version) delete changes[field]
+    }
+    if (Object.keys(changes).length === 0) answers.delete(id)
+    else answers.set(id, { changes })
   }
   return { orders: incoming.orders, answers: Object.fromEntries(answers) }
 }
 
-export function recordPaymentAnswer(data: OrdersData, id: string, answer: PaymentAnswer): OrdersData {
-  if (Object.hasOwn(data.answers, id) && data.answers[id].version >= answer.version) return data
-  return { ...data, answers: { ...data.answers, [id]: answer } }
+export function mergeAnswer(held: OrderAnswer, incoming: OrderAnswer): OrderAnswer {
+  const changes = { ...held.changes }
+  function mergeField<Field extends AnswerField>(field: Field) {
+    const before = changes[field]
+    const next = incoming.changes[field]
+    if (next && (!before || next.version >= before.version)) changes[field] = next
+  }
+  for (const field of answerFields) mergeField(field)
+  return { changes }
+}
+
+export function recordAnswer(data: OrdersData, id: string, answer: OrderAnswer): OrdersData {
+  const merged = Object.hasOwn(data.answers, id) ? mergeAnswer(data.answers[id], answer) : answer
+  return { ...data, answers: { ...data.answers, [id]: merged } }
 }
 
 export function shownOrders(data: OrdersData | undefined): PlacedOrder[] {
   const { orders, answers } = data ?? noOrders
   return orders.map((order) => {
-    const answer = answers[order.id]
-    if (!Object.hasOwn(answers, order.id) || answer.version <= order.version) return order
-    return { ...order, version: answer.version, payment: answer.payment, paymentDeclineReason: answer.declineReason }
+    if (!Object.hasOwn(answers, order.id)) return order
+    const { changes } = answers[order.id]
+    const shown = { ...order }
+    function applyField<Field extends AnswerField>(field: Field) {
+      const change = changes[field]
+      if (change && change.version > order.version) {
+        shown[field] = change.value
+        shown.version = Math.max(shown.version, change.version)
+      }
+    }
+    for (const field of answerFields) applyField(field)
+    return shown
   })
+}
+
+export function canTakePayment(order: PlacedOrder): boolean {
+  return order.status !== 'Canceled' && (order.payment === 'Unpaid' || order.payment === 'Declined')
+}
+
+export function canCancel(order: PlacedOrder): boolean {
+  return order.status === 'Placed' || order.status === 'Preparing' || order.status === 'Completed'
+}
+
+export function refundDue(order: PlacedOrder): boolean {
+  return order.status === 'Canceled' && (order.payment === 'Paid' || order.payment === 'RefundFailed')
 }

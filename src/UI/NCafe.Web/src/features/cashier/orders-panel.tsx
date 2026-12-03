@@ -1,12 +1,17 @@
 import { useId, type ComponentProps, type JSX } from 'react'
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { RotateCw, ShoppingBag, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useConfig } from '@/lib/config-context'
+import { pendingOrderId } from '@/lib/order-mutations'
 import { formatCurrency } from '@/lib/format'
-import { shownOrders, useOrders, type OrderStatus, type PaymentStatus } from './orders'
+import { cancelKey, recordCancellationOutcome, refundKey, reloadOnVersionConflict, writeCancellation, type CancelableOrder } from './cancellation'
+import { canCancel, canTakePayment, refundDue, shownOrders, useOrders, type OrderStatus, type PaymentStatus } from './orders'
 import type { PayableOrder } from './payment'
 
 const statusBadges = {
@@ -14,18 +19,44 @@ const statusBadges = {
   Preparing: { variant: 'secondary', label: 'Preparing' },
   Completed: { variant: 'default', label: 'Completed' },
   HandedOver: { variant: 'ghost', label: 'Handed over' },
+  Canceled: { variant: 'outline', label: 'Canceled' },
 } satisfies Record<OrderStatus, { variant: ComponentProps<typeof Badge>['variant']; label: string }>
 
 const paymentBadges = {
   Unpaid: { variant: 'outline', label: 'Unpaid' },
   Declined: { variant: 'destructive', label: 'Payment declined' },
   Paid: { variant: 'secondary', label: 'Paid' },
+  RefundFailed: { variant: 'destructive', label: 'Refund failed' },
+  Refunded: { variant: 'secondary', label: 'Refunded' },
 } satisfies Record<PaymentStatus, { variant: ComponentProps<typeof Badge>['variant']; label: string }>
 
-export function OrdersPanel({ onTakePayment }: { onTakePayment: (order: PayableOrder) => void }): JSX.Element {
+export function OrdersPanel({ onTakePayment, onCancel }: {
+  onTakePayment: (order: PayableOrder) => void
+  onCancel: (order: CancelableOrder) => void
+}): JSX.Element {
   const titleId = useId()
   const { data, dataUpdatedAt, error, errorUpdatedAt, isError, isFetching, refetch } = useOrders()
   const shown = shownOrders(data)
+  const { cashierBaseAddress } = useConfig()
+  const queryClient = useQueryClient()
+  const cancelingIds = useMutationState({ filters: { mutationKey: cancelKey, status: 'pending' }, select: pendingOrderId })
+  const refundingIds = useMutationState({ filters: { mutationKey: refundKey, status: 'pending' }, select: pendingOrderId })
+  const refund = useMutation({
+    mutationKey: refundKey,
+    mutationFn: (order: CancelableOrder) => writeCancellation(cashierBaseAddress, 'refund', order),
+    onSuccess: (outcome, order) => {
+      recordCancellationOutcome(queryClient, order.id, outcome)
+      if (outcome.payment === 'Refunded') {
+        toast.success(`Refunded ${formatCurrency(order.total)} to ${order.customerName}`)
+      } else if (outcome.payment === 'RefundFailed') {
+        toast.error(`The refund to ${order.customerName} failed again`, { description: outcome.refundFailureReason ?? undefined })
+      }
+    },
+    onError: (error, order) => {
+      if (reloadOnVersionConflict(queryClient, error, order.customerName)) return
+      toast.error(`Couldn’t refund ${order.customerName}'s order`, { description: error.message })
+    },
+  })
 
   return (
     <section aria-labelledby={titleId} className="min-w-0">
@@ -61,12 +92,19 @@ export function OrdersPanel({ onTakePayment }: { onTakePayment: (order: PayableO
                       {order.payment === 'Declined' && order.paymentDeclineReason && (
                         <p className="text-sm text-destructive">{order.paymentDeclineReason}</p>
                       )}
+                      {order.payment === 'RefundFailed' && order.refundFailureReason && (
+                        <p className="text-sm text-destructive">{order.refundFailureReason}</p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="font-mono text-sm font-medium tabular-nums">{formatCurrency(order.total)}</span>
-                      <Badge variant={paymentBadges[order.payment].variant}>{paymentBadges[order.payment].label}</Badge>
+                      {order.payment === 'Paid' && refundDue(order) ? (
+                        <Badge variant="destructive">Refund due</Badge>
+                      ) : (
+                        <Badge variant={paymentBadges[order.payment].variant}>{paymentBadges[order.payment].label}</Badge>
+                      )}
                       <Badge variant={statusBadges[order.status].variant}>{statusBadges[order.status].label}</Badge>
-                      {order.payment !== 'Paid' && (
+                      {canTakePayment(order) && (
                         <Button
                           type="button"
                           variant="outline"
@@ -75,6 +113,28 @@ export function OrdersPanel({ onTakePayment }: { onTakePayment: (order: PayableO
                           onClick={() => onTakePayment(order)}
                         >
                           Take payment
+                        </Button>
+                      )}
+                      {canCancel(order) && !cancelingIds.includes(order.id) && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Cancel ${order.customerName}'s order`}
+                          onClick={() => onCancel(order)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                      {refundDue(order) && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={refundingIds.includes(order.id)}
+                          onClick={() => refund.mutate(order)}
+                        >
+                          Retry refund
                         </Button>
                       )}
                     </div>

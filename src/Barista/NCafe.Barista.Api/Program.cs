@@ -24,7 +24,7 @@ builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configurat
 builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore");
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
-builder.Services.AddScoped<OrderPlacedSubscriber>();
+builder.Services.AddScoped<CashierMessagesSubscriber>();
 
 builder.Services.AddMediatR<PlaceOrder>();
 builder.Services.AddExceptionProblemDetails();
@@ -44,7 +44,8 @@ var app = builder.Build();
 app.UseExceptionHandler();
 
 app.UseMessageSubscriber()
-   .Subscribe<OrderPlacedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<OrderPlacedSubscriber>().Handle(message));
+   .Subscribe<OrderPlacedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message))
+   .Subscribe<OrderCanceledMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message));
 
 app.MapDefaultEndpoints();
 

@@ -31,6 +31,7 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
     internal const string OrderPlaced = "an order placed message";
+    internal const string OrderCanceled = "an order canceled message";
 
     [Fact]
     public async Task ExpectedMessages_AreHandled_AndMatchTheCommittedContract()
@@ -44,11 +45,16 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
             var example = new OrderPlacedMessage(Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff"),
                 [new OrderItem(Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301"), "Latte", 2, 3.5m)], "Ada");
             var exampleBody = JsonSerializer.Deserialize<JsonElement>(RabbitMqWireFormat.Serialize(example));
+            var canceledExample = new OrderCanceledMessage(
+                Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff"),
+                DateTimeOffset.Parse("2026-12-03T10:05:00+00:00"));
+            var canceledBody = JsonSerializer.Deserialize<JsonElement>(RabbitMqWireFormat.Serialize(canceledExample));
             var mediator = A.Fake<IMediator>();
             A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Placed(0));
+            A.CallTo(() => mediator.Send(A<CancelOrder>._, CancellationToken.None)).Returns(CancelOrderResult.Canceled);
             var hub = A.Fake<IHubContext<OrderHub>>();
             A.CallTo(() => hub.Clients.All).Returns(A.Fake<IClientProxy>());
-            var subscriber = new OrderPlacedSubscriber(mediator, hub);
+            var subscriber = new CashierMessagesSubscriber(mediator, hub);
 
             await pact.ExpectsToReceive(OrderPlaced)
                 .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderPlacedMessage), configuredExchange: null))
@@ -61,10 +67,23 @@ public sealed class CashierContractTests(BaristaWebApplicationFactory<Program> f
                     await subscriber.Handle(message);
                 });
 
+            await pact.ExpectsToReceive(OrderCanceled)
+                .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderCanceledMessage), configuredExchange: null))
+                .WithMetadata("routingKey", RabbitMqWireFormat.RoutingKey(typeof(OrderCanceledMessage)))
+                .WithJsonContent(PactFiles.BodyExpectation(canceledBody))
+                .VerifyAsync<JsonElement>(async body =>
+                {
+                    var message = (OrderCanceledMessage)RabbitMqWireFormat.Deserialize(
+                        Encoding.UTF8.GetBytes(body.GetRawText()), typeof(OrderCanceledMessage));
+                    await subscriber.Handle(message);
+                });
+
             var expectedItem = new Domain.Commands.OrderItem(example.OrderItems[0].ProductId, "Latte", 2, 3.5m);
             A.CallTo(() => mediator.Send(A<PlaceOrder>.That.Matches(command =>
                     command.Id == example.Id && command.Customer == "Ada" &&
                     command.OrderItems.SequenceEqual(new[] { expectedItem })), CancellationToken.None))
+                .MustHaveHappenedOnceExactly();
+            A.CallTo(() => mediator.Send(new CancelOrder(canceledExample.Id, canceledExample.CanceledAt), CancellationToken.None))
                 .MustHaveHappenedOnceExactly();
 
             var committed = PactFiles.Committed("Barista", "Cashier");
