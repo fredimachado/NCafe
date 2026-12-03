@@ -506,6 +506,12 @@ too. Cashier has no order read: it gets the order's version from the `POST /orde
 A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
 on the order's latest revision (`IRepository.GetLatest`), and the append still fails if another write landed first.
 
+The Barista screen shows `GET /orders` corrected by its ledger, because a GET can read the projection before it applied a
+write the screen already saw. An order the screen completed is never shown again, and a start it saw confirmed is never
+undone. An order a GET lacks is shown only if the hub announced it after that GET was sent. Starting or completing a
+ticket never cancels a reload. The ledger lasts as long as the screen's cached list: until the tab reloads, or 5 minutes
+after leaving the page.
+
 Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
 stored events, so placing an order succeeds even while the broker is down.
 
@@ -587,6 +593,9 @@ Glossary:
 - **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products and Barista orders
   show it, Cashier's write responses return it, and commands send it back. Admin's product messages carry it, and
   Cashier's catalog keeps the highest per product.
+- **Ledger (Barista page)**: what one Barista screen learned itself (announced orders, its confirmed starts and
+  completions, and writes refused with a version conflict), kept beside the last fetched list so a GET that read a lagging
+  projection cannot undo it.
 - **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made (an
   integration message). `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 

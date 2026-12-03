@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest'
-import { fromHubOrder, keepNewerVersions, upsertOrder, type BaristaOrder, type HubOrder } from './orders'
+import {
+  announceOrder, fromHubOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, recordCompletion, recordConflict,
+  recordFailedCompletion, recordStart, type BaristaOrder, type HubOrder, type OrdersData,
+} from './orders'
 
 const ana: BaristaOrder = {
   id: 'ana-order',
@@ -18,23 +21,15 @@ const hubAna: HubOrder = {
   version: 2,
 }
 
-test('replaces the GET order when the same id arrives through the hub', () => {
-  const fromHub = fromHubOrder(hubAna)
+const anaStarted = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
+const benOrder = { ...ana, id: 'ben-order', customerName: 'Ben', orderPlacedAt: '2026-12-02T00:01:00Z' }
+const cleoOrder = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z' }
+const deeOrder = { ...ana, id: 'dee-order', customerName: 'Dee', orderPlacedAt: '2026-12-02T00:03:00Z' }
 
-  expect(upsertOrder([ana], fromHub)).toEqual([fromHub])
-})
-
-test('keeps the ticket with the higher version when an older copy of the same order arrives', () => {
-  const started = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
-
-  expect(upsertOrder([started], ana)).toEqual([started])
-})
-
-test('sorts oldest first when the newer order was inserted first', () => {
-  const ben = { ...ana, id: 'ben-order', orderPlacedAt: '2026-12-02T00:01:00Z' }
-
-  expect(upsertOrder(upsertOrder([], ben), ana)).toEqual([ana, ben])
-})
+/** Stores a GET result the way the page's query does: the result carries no ledger and no listed ids of its own. */
+function store(data: OrdersData | undefined, orders: BaristaOrder[], since: number, sent: number) {
+  return keepNewest(data, { fetched: { orders, since, sent }, ledger: noOrders.ledger, listed: {} })
+}
 
 test('maps the hub customer and items to the barista order', () => {
   expect(fromHubOrder(hubAna)).toEqual({
@@ -47,24 +42,190 @@ test('maps the hub customer and items to the barista order', () => {
   })
 })
 
-test('keeps the local copy of an order when its version is higher than the fetched one', () => {
-  const started = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
-
-  expect(keepNewerVersions([ana], [started])).toEqual([started])
+test('shows fetched orders oldest first', () => {
+  expect(openOrders(store(undefined, [benOrder, ana], 0, 1))).toEqual([ana, benOrder])
+  expect(openOrders(undefined)).toEqual([])
 })
 
-test('takes the fetched copy of an order when its version is equal or higher', () => {
+test('shows the started copy when a fetch is older than a start this page made', () => {
+  const data = recordStart(store(undefined, [ana], 0, 1), anaStarted)
+
+  expect(openOrders(data)).toEqual([anaStarted])
+})
+
+test('shows the fetched copy when its version is equal or higher than the started one', () => {
   const local = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00.000Z' }
   const fetchedEqual = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:04:59.123Z' }
   const fetchedHigher = { ...ana, version: 2, preparationStartedAt: '2026-12-02T00:04:59.123Z' }
 
-  expect(keepNewerVersions([fetchedEqual], [local])).toEqual([fetchedEqual])
-  expect(keepNewerVersions([fetchedHigher], [local])).toEqual([fetchedHigher])
+  expect(openOrders(recordStart(store(undefined, [fetchedEqual], 0, 1), local))).toEqual([fetchedEqual])
+  expect(openOrders(recordStart(store(undefined, [fetchedHigher], 0, 1), local))).toEqual([fetchedHigher])
 })
 
-test('keeps orders only the fetch has and does not add orders only the local list has', () => {
-  const ben = { ...ana, id: 'ben-order', orderPlacedAt: '2026-12-02T00:01:00Z' }
-  const cleo = { ...ana, id: 'cleo-order', version: 3 }
+test('shows an announced order a fetch lacks only when it arrived after that fetch was sent', () => {
+  const announced = announceOrder(noOrders, ana)
+  expect(announced.ledger.clock).toBe(1)
 
-  expect(keepNewerVersions([ben], [cleo])).toEqual([ben])
+  expect(openOrders(store(announced, [benOrder], 1, 1))).toEqual([benOrder])
+  expect(openOrders(store(announced, [benOrder], 0, 1))).toEqual([ana, benOrder])
 })
+
+test('a start never adds a ticket the fetch no longer lists', () => {
+  const started = recordStart(store(undefined, [ana], 0, 1), anaStarted)
+
+  expect(openOrders(store(started, [], 0, 2))).toEqual([])
+})
+
+test('never shows an order this page completed, whatever arrives later', () => {
+  const completed = recordCompletion(store(undefined, [ana], 0, 1), ana.id)
+  const refetched = store(completed, [ana], completed.ledger.clock, 2)
+
+  expect(openOrders(refetched)).toEqual([])
+  expect(openOrders(announceOrder(refetched, ana))).toEqual([])
+  expect(openOrders(recordStart(refetched, { ...ana, version: 9 }))).toEqual([])
+})
+
+test('ignores an announcement of an order the page already knows', () => {
+  const known: Record<string, OrdersData> = {
+    listed: store(undefined, [ana], 0, 1),
+    started: recordStart(noOrders, anaStarted),
+    completed: recordCompletion(noOrders, ana.id),
+    conflicted: recordConflict(noOrders, ana.id),
+    announced: announceOrder(noOrders, ana),
+  }
+  for (const [how, data] of Object.entries(known)) {
+    expect(announceOrder(data, ana), how).toBe(data)
+  }
+
+  // A GET listed Ana, then a later GET left her out: she was completed elsewhere, so her late placement is stale.
+  const omitted = store(store(undefined, [anaStarted], 0, 1), [], 0, 2)
+  expect(announceOrder(omitted, ana)).toBe(omitted)
+  expect(openOrders(omitted)).toEqual([])
+})
+
+test('hides an order after a version conflict until a fetch sent after it is stored', () => {
+  const conflicted = recordConflict(store(undefined, [ana], 0, 1), ana.id)
+  const clock = conflicted.ledger.clock
+
+  expect(openOrders(store(conflicted, [ana], clock - 1, 2))).toEqual([])
+  expect(openOrders(store(conflicted, [anaStarted], clock, 2))).toEqual([anaStarted])
+})
+
+test('keeps a ledger change made after the fetch was sent', () => {
+  const current = recordStart(recordStart(store(undefined, [ana], 0, 1), anaStarted), { ...ana, version: 2 })
+  expect(current.ledger.clock).toBe(2)
+  const incoming: OrdersData = { fetched: { orders: [benOrder], since: 0, sent: 2 }, ledger: noOrders.ledger, listed: {} }
+
+  const stored = keepNewest(current, incoming)
+  expect(stored.fetched).toBe(incoming.fetched)
+  expect(stored.ledger).toBe(current.ledger)
+
+  const newer: OrdersData = { ...incoming, ledger: { ...current.ledger, clock: 2 } }
+  expect(keepNewest(current, newer).ledger).toBe(newer.ledger)
+})
+
+test('holds its invariants in every order of announce, start, complete and two GETs', () => {
+  const events = ['announce', 'start', 'complete', 'send1', 'store1', 'send2', 'store2']
+  const orderings = permutations(events).filter((steps) =>
+    steps.indexOf('send1') < steps.indexOf('store1')
+    && steps.indexOf('send2') < steps.indexOf('store2')
+    && steps.indexOf('send1') < steps.indexOf('send2'))
+  expect(orderings).toHaveLength(630)
+
+  for (const steps of orderings) {
+    let data = noOrders
+    const since = { 1: 0, 2: 0 }
+    let completed = false
+    let highest = -1
+    steps.forEach((step, index) => {
+      if (step === 'announce') data = announceOrder(data, ana)
+      if (step === 'start') data = recordStart(data, anaStarted)
+      if (step === 'complete') {
+        data = recordCompletion(data, ana.id)
+        completed = true
+      }
+      if (step === 'send1') since[1] = data.ledger.clock
+      if (step === 'send2') since[2] = data.ledger.clock
+      // Another screen started Ana before GET 1 read the projection, and completed her before GET 2 read it.
+      if (step === 'store1') data = store(data, [anaStarted], since[1], 1)
+      if (step === 'store2') data = store(data, [], since[2], 2)
+
+      const shown = openOrders(data).find(({ id }) => id === ana.id)
+      const story = steps.slice(0, index + 1).join(' → ')
+      if (completed) expect(shown, `${story}: a completed order is shown`).toBeUndefined()
+      if (shown) {
+        expect(shown.version, `${story}: the shown version dropped`).toBeGreaterThanOrEqual(highest)
+        highest = shown.version
+      }
+    })
+  }
+})
+
+test('shows exactly the fetched list, less what this page completed, once a fetch is sent after every change', () => {
+  let data = store(undefined, [ana, cleoOrder, deeOrder], 0, 1)
+  data = announceOrder(data, benOrder)
+  data = recordStart(data, anaStarted)
+  data = recordCompletion(data, cleoOrder.id)
+  data = recordConflict(data, deeOrder.id)
+  const anaNewer = { ...anaStarted, version: 2 }
+  const cleoFetched = { ...cleoOrder, version: 1 }
+  const deeFetched = { ...deeOrder, version: 3 }
+
+  data = store(data, [anaNewer, cleoFetched, deeFetched], data.ledger.clock, 2)
+
+  expect(openOrders(data)).toEqual([anaNewer, deeFetched])
+})
+
+test('keeps the later-sent list when an older GET is stored last', () => {
+  const stored = store(store(undefined, [cleoOrder], 0, 3), [benOrder], 0, 2)
+
+  expect(stored.fetched?.sent).toBe(3)
+  expect(stored.listed).toEqual({ [cleoOrder.id]: cleoOrder, [benOrder.id]: benOrder })
+  expect(openOrders(stored)).toEqual([cleoOrder])
+
+  const conflicted = recordConflict(store(undefined, [deeOrder], 0, 1), deeOrder.id)
+  const clock = conflicted.ledger.clock
+  const afterBoth = store(store(conflicted, [deeOrder], clock, 3), [deeOrder], clock - 1, 2)
+  expect(openOrders(afterBoth)).toEqual([deeOrder])
+})
+
+test('never shows an older copy than a stored GET showed, while the later-sent GET decides the list', () => {
+  // The earlier-sent GET read Ana after another screen started her; the later-sent one read a projection behind it.
+  const earlierStoredFirst = store(store(undefined, [anaStarted], 0, 1), [ana], 0, 2)
+  const laterStoredFirst = store(store(undefined, [ana], 0, 2), [anaStarted], 0, 1)
+
+  expect(openOrders(earlierStoredFirst)).toEqual([anaStarted])
+  expect(openOrders(laterStoredFirst)).toEqual([anaStarted])
+  expect(openOrders(store(earlierStoredFirst, [], 0, 3))).toEqual([])
+})
+
+test('a failed completion keeps an announced ticket that a reload sent meanwhile omits', () => {
+  const announced = announceOrder(noOrders, benOrder)
+  const since = announced.ledger.clock
+  const failed = recordFailedCompletion(announced, benOrder.id)
+
+  expect(openOrders(store(failed, [], since, 1))).toEqual([benOrder])
+  expect(openOrders(store(announced, [], since, 1))).toEqual([])
+  expect(openOrders(store(failed, [], failed.ledger.clock, 1))).toEqual([])
+})
+
+test('reports the newest unresolved conflict until a GET sent after it is stored', () => {
+  expect(latestUnresolvedConflict(noOrders)).toBeUndefined()
+  expect(latestUnresolvedConflict(undefined)).toBeUndefined()
+  const conflicted = recordConflict(store(undefined, [ana, benOrder], 0, 1), ana.id)
+  const clock = conflicted.ledger.clock
+
+  expect(latestUnresolvedConflict(conflicted)).toBe(clock)
+  expect(latestUnresolvedConflict(store(conflicted, [], clock - 1, 2))).toBe(clock)
+  expect(latestUnresolvedConflict(store(conflicted, [], clock, 2))).toBeUndefined()
+
+  const both = recordConflict(conflicted, benOrder.id)
+  expect(latestUnresolvedConflict(both)).toBe(both.ledger.clock)
+  expect(latestUnresolvedConflict(store(both, [], clock, 2))).toBe(both.ledger.clock)
+})
+
+function permutations<T>(items: T[]): T[][] {
+  if (items.length <= 1) return [items]
+  return items.flatMap((item, index) =>
+    permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]))
+}
