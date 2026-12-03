@@ -58,6 +58,9 @@ public class CashierOutboxMapperTests
         new OrderCreated(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow),
         new OrderItemAdded(Guid.NewGuid(), Guid.NewGuid(), 1, "Latte", 4m),
         new OrderItemRemoved(Guid.NewGuid(), Guid.NewGuid(), 1),
+        // Barista's progress, recorded on Cashier's order: never published back.
+        new OrderPreparationStarted(Guid.NewGuid(), DateTimeOffset.UtcNow),
+        new OrderCompleted(Guid.NewGuid(), DateTimeOffset.UtcNow),
     };
 
     [Theory]
@@ -65,6 +68,27 @@ public class CashierOutboxMapperTests
     public void OtherCashierEvents_AreIgnored(Event @event)
     {
         _sut.Map(@event).ShouldBeOfType<OutboxMapping.Ignore>();
+    }
+
+    [Fact]
+    public void ProgressEvents_RoundTripThroughJson()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        var startedAt = DateTimeOffset.Parse("2026-12-03T10:00:00+01:00");
+        var completedAt = DateTimeOffset.Parse("2026-12-03T10:05:00+01:00");
+
+        // Act
+        var started = RoundTrip(new OrderPreparationStarted(id, startedAt)).ShouldBeOfType<OrderPreparationStarted>();
+        var completed = RoundTrip(new OrderCompleted(id, completedAt)).ShouldBeOfType<OrderCompleted>();
+
+        // Assert
+        started.Id.ShouldBe(id);
+        started.StartedAt.ShouldBe(startedAt);
+        started.StartedAt.Offset.ShouldBe(startedAt.Offset);
+        completed.Id.ShouldBe(id);
+        completed.CompletedAt.ShouldBe(completedAt);
+        completed.CompletedAt.Offset.ShouldBe(completedAt.Offset);
     }
 
     // Serializes and deserializes as EventExtensions.AsEventData and AsAggregateEvent do (default JsonSerializerOptions).

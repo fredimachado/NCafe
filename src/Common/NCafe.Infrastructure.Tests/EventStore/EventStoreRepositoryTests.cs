@@ -88,6 +88,46 @@ public sealed class EventStoreRepositoryTests(KurrentDbFixture eventStore) : ICl
         conflict.AggregateId.ShouldBe(id);
     });
 
+    [Fact]
+    public Task GetLatest_MissingStream_ReturnsNull() => WithRepository(async repository =>
+    {
+        var aggregate = await repository.GetLatest<TestAggregate>(Guid.NewGuid());
+
+        aggregate.ShouldBeNull();
+    });
+
+    [Fact]
+    public Task GetLatest_LoadsTheCurrentRevision() => WithRepository(async repository =>
+    {
+        var id = Guid.NewGuid();
+        await repository.Save(new TestAggregate(id));
+        var touched = (await repository.GetById<TestAggregate>(id, 0)).ShouldNotBeNull();
+        touched.Touch();
+        await repository.Save(touched);
+
+        var aggregate = (await repository.GetLatest<TestAggregate>(id)).ShouldNotBeNull();
+
+        aggregate.Id.ShouldBe(id);
+        aggregate.Touch();
+        (await repository.Save(aggregate)).ShouldBe(2);
+    });
+
+    [Fact]
+    public Task SaveAfterGetLatest_WhenAnotherWriterAppended_ThrowsAggregateConflict() => WithRepository(async repository =>
+    {
+        var id = Guid.NewGuid();
+        await repository.Save(new TestAggregate(id));
+        var first = (await repository.GetLatest<TestAggregate>(id)).ShouldNotBeNull();
+        var second = (await repository.GetLatest<TestAggregate>(id)).ShouldNotBeNull();
+        first.Touch();
+        second.Touch();
+
+        await repository.Save(first);
+
+        var conflict = await Should.ThrowAsync<AggregateConflictException>(() => repository.Save(second));
+        conflict.AggregateId.ShouldBe(id);
+    });
+
     private async Task WithRepository(Func<IRepository, Task> test)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());

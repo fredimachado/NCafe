@@ -26,6 +26,11 @@ public sealed class MessageFailureClassifierTests
     [Fact]
     public void InvalidOperationException_IsTransient()
         => MessageFailureClassifier.Classify(new InvalidOperationException()).ShouldBe(MessageFailure.Transient);
+
+    [Fact]
+    public void AggregateConflictException_IsTransient()
+        => MessageFailureClassifier.Classify(new AggregateConflictException(typeof(object), Guid.NewGuid()))
+            .ShouldBe(MessageFailure.Transient);
 }
 
 internal sealed class TestDomainException() : ConflictException("Test domain failure.");

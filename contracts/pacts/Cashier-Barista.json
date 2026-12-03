@@ -1,0 +1,95 @@
+{
+  "consumer": {
+    "name": "Cashier"
+  },
+  "interactions": [
+    {
+      "contents": {
+        "content": {
+          "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+          "StartedAt": "2026-12-03T09:55:00+00:00"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an order preparation started message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "barista",
+        "routingKey": "order_preparation_started_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
+          "PreparedAt": "2026-12-03T10:00:00+00:00"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an order prepared message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "barista",
+        "routingKey": "order_prepared_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "ffi": "0.4.27",
+      "models": "1.2.8"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "Barista"
+  }
+}

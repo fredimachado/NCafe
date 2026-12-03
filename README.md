@@ -149,6 +149,16 @@ and a delete writes a tombstone that a later create cannot replace. Each write i
 acknowledged until a redelivery succeeds. Each product message waits for about one fsync (up to 1 s with
 `appendfsync everysec`), so each queue handles about one product message per second.
 
+Cashier also learns how Barista is getting on with each order from Barista's order progress messages
+(`BaristaMessagesSubscriber`): `OrderPreparationStartedMessage` moves the order to Preparing and
+`OrderPreparedMessage` to Completed. Cashier records each step as an event on its own `order-{id}` stream
+(`OrderPreparationStarted` and `OrderCompleted`, with Barista's times). The two messages travel on two queues, so the
+completion can arrive first; the order then has no `OrderPreparationStarted`. A message carries no version a screen
+saw, so the handler loads the order's latest revision (`IRepository.GetLatest`); if another write lands first, it reloads
+and tries again, up to three times, before the consumer's own retries take over. The order only moves forward: a
+step it already reached or passed changes nothing and the message is acknowledged. A message for an unknown order, or
+for an order that was never placed, is dead-lettered on its first attempt.
+
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
 before they use it, so either side can start first on a fresh broker. Publishes are mandatory and confirmed: a publish
 returns only after RabbitMQ confirms it, and throws when the message is unroutable (no bound queue), nacked, or not
@@ -170,7 +180,8 @@ take its broker-side delivery count above the default limit of 20. Changing the 
 queues requires a new queue name or manual deletion of the old queue.
 
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
-Barista acknowledges a redelivered order it already stored without storing or announcing it again.
+Barista acknowledges a redelivered order it already stored without storing or announcing it again, and Cashier
+acknowledges a progress message its order already reached without storing anything.
 Compensation is still pending (backlog 6.3).
 
 **Dead-lettered catalog messages.** Redis errors, an fsync timeout and a Redis without the append-only file are
@@ -201,6 +212,7 @@ message on RabbitMQ. The event store is the outbox, with one relay per publishin
 |---|---|---|---|---|
 | Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage` | Barista |
 | Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductDeletedMessage` | Cashier |
+| Barista | `$ce-baristaOrder` | `barista-outbox-relay` | `OrderPreparationStartedMessage`, `OrderPreparedMessage` | Cashier |
 
 Cashier used to build its product list by subscribing to Admin's `$ce-product` stream. The broker is kept instead
 because:
@@ -223,17 +235,20 @@ service's category stream through a KurrentDB persistent subscription, asks the 
 what each event means, and publishes the result with the confirmed publisher described above. Each publishing API
 registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
 (`OrderPlaced` becomes `OrderPlacedMessage`), Admin with `builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore")`
-(`ProductCreated` and `ProductDeleted` become `ProductCreatedMessage` and `ProductDeletedMessage`).
+(`ProductCreated` and `ProductDeleted` become `ProductCreatedMessage` and `ProductDeletedMessage`), Barista with
+`builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore")` (`OrderPreparationStarted` and `OrderPrepared`
+become `OrderPreparationStartedMessage` and `OrderPreparedMessage`; its `OrderPlaced` is Cashier's fact and is never
+published back).
 
 Settings (each service's `appsettings.json`):
 
-- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier and
-  Admin API tests run without a broker or event store this way).
+- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier,
+  Admin and Barista API tests run without a broker or event store this way).
 - `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay` for Cashier, `$ce-product`
-  and `admin-outbox-relay` for Admin. The relay creates the group if it is missing, from the start of the stream, with
+  and `admin-outbox-relay` for Admin, `$ce-baristaOrder` and `barista-outbox-relay` for Barista. The relay creates the group if it is missing, from the start of the stream, with
   the `DispatchToSingle` strategy, `resolveLinkTos`, a message timeout of 60 s and `maxRetryCount` from
   `EventStore:OutboxRelay:MaxRetryCount` (default 60, between 1 and 100).
-- `RabbitMq:ExchangeName`: the exchange the service publishes to (`cashier` or `admin`).
+- `RabbitMq:ExchangeName`: the exchange the service publishes to (`cashier`, `admin` or `barista`).
 - `EventStore:OutboxRelay:InitialRetryDelay` and `MaxRetryDelay`: the backoff after a failed publish (defaults 1 s and
   30 s; the maximum may not exceed 30 s). Invalid settings stop the service at startup.
 
@@ -256,15 +271,16 @@ and logs an Error with the event type, event id and aggregate id that points to 
 Per delivery the relay holds the event for at most the 10 s publish timeout plus 30 s of backoff, which stays
 below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
 
-**Retry window.** A product message is unroutable until Cashier has declared and bound its queues. If Cashier is not up
-within the group's retry window (`maxRetryCount + 1` deliveries: 61, about 28 minutes, with the defaults), Admin's relay
-parks those events. Once Cashier runs, replay the parked events (see "Parked events" below). Under Aspire, Admin waits
-for Cashier's `/alive`; Docker Compose and standalone runs have no start order.
+**Retry window.** A product message or an order progress message is unroutable until Cashier has declared and bound
+its queues. If Cashier is not up within the group's retry window (`maxRetryCount + 1` deliveries: 61, about 28
+minutes, with the defaults), Admin's or Barista's relay parks those events. Once Cashier runs, replay the parked events
+(see "Parked events" below). Under Aspire, Admin and Barista wait for Cashier's `/alive`; Docker Compose and standalone
+runs have no start order.
 
 Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
 replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
-can publish an event again with the same `MessageId`. Barista ignores a duplicate order, and Cashier's catalog is
-unchanged by a duplicate product message. Each event is in flight on one relay at a time (buffer size 1), so with two
+can publish an event again with the same `MessageId`. Barista ignores a duplicate order, Cashier's catalog is
+unchanged by a duplicate product message, and Cashier ignores a progress message the order already reached. Each event is in flight on one relay at a time (buffer size 1), so with two
 instances of a service the events alternate between them rather than one standing by.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
@@ -276,11 +292,12 @@ In either case the relay logs an Error and does not consume the group, retrying 
 The relay also stays off a group whose settings it cannot read.
 
 To change a setting, update the existing group in place: in the KurrentDB UI (Persistent Subscriptions, edit the
-`cashier-outbox-relay` group on `$ce-order` or the `admin-outbox-relay` group on `$ce-product`, and set its message
+`cashier-outbox-relay` group on `$ce-order`, the `admin-outbox-relay` group on `$ce-product` or the
+`barista-outbox-relay` group on `$ce-baristaOrder`, and set its message
 timeout or max retry count) or with `KurrentDBPersistentSubscriptionsClient.UpdateToStreamAsync`. The relay picks the new values up the next time it
 subscribes. Avoid deleting the group: the relay recreates it from `StartFrom` (the start of the stream), so it
-republishes every order or product event (Barista ignores the orders as duplicates, and Cashier's catalog ends in the
-same state), and the group's parked events are lost.
+republishes every order or product event (Barista ignores the orders as duplicates, Cashier's catalog ends in the
+same state, and Cashier ignores progress its orders already reached), and the group's parked events are lost.
 
 `OrderPlaced` events stored before the event carried its items have no `Items`. The relay acknowledges them without
 publishing ("OrderPlaced was stored before it carried its items; skipped."). The old in-request publish usually sent
@@ -294,17 +311,21 @@ Each relay group has its own parked stream:
 |---|---|
 | Cashier | `$persistentsubscription-$ce-order::cashier-outbox-relay-parked` |
 | Admin | `$persistentsubscription-$ce-product::admin-outbox-relay-parked` |
+| Barista | `$persistentsubscription-$ce-baristaOrder::barista-outbox-relay-parked` |
 
 Inspect a parked event there first (KurrentDB UI, Stream Browser). To replay the parked events, open Persistent
-Subscriptions in the KurrentDB UI, then the stream and group (`$ce-order` / `cashier-outbox-relay` or `$ce-product` /
-`admin-outbox-relay`), then "Replay parked messages", or run the line for that group:
+Subscriptions in the KurrentDB UI, then the stream and group (`$ce-order` / `cashier-outbox-relay`, `$ce-product` /
+`admin-outbox-relay` or `$ce-baristaOrder` / `barista-outbox-relay`), then "Replay parked messages", or run the line
+for that group:
 
 ```sh
 curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-order/cashier-outbox-relay/replayParked
 curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-product/admin-outbox-relay/replayParked
+curl -X POST -H "Content-Length: 0" http://localhost:2113/subscriptions/%24ce-baristaOrder/barista-outbox-relay/replayParked
 ```
 
-A replay can publish an event twice: Barista ignores a duplicate order, and Cashier's catalog ends in the same state.
+A replay can publish an event twice: Barista ignores a duplicate order, Cashier's catalog ends in the same state, and
+Cashier ignores progress its order already reached.
 
 ##### Glossary
 
@@ -325,12 +346,22 @@ A replay can publish an event twice: Barista ignores a duplicate order, and Cash
 - **Applied**: a catalog write that is visible in Cashier.
 - **Acknowledged delivery**: a product message whose write is applied, fsynced on the same Redis connection, and then
   acknowledged to RabbitMQ.
+- **Order progress message**: Barista's message to Cashier that an order moved on (`OrderPreparationStartedMessage`,
+  `OrderPreparedMessage`). Cashier records it as an event on its own order stream.
+- **Preparing**: a Cashier order Barista started (`OrderPreparationStarted`). In Barista, the barista clicked Start;
+  completing does not require it.
+- **Completed**: a Cashier order Barista reported as prepared (`OrderCompleted`). An order can reach it from Placed
+  directly. It is the last step; later progress messages change nothing.
 
 #### Message contracts
 
-Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`, and Cashier's
+Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`, Cashier's
 contract for Admin's `ProductCreatedMessage` and `ProductDeletedMessage` in `contracts/pacts/Cashier-Admin.json`
-(consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`).
+(consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`),
+and Cashier's contract for Barista's `OrderPreparationStartedMessage` and `OrderPreparedMessage` in
+`contracts/pacts/Cashier-Barista.json` (consumer test
+in `NCafe.Cashier.Api.Tests/Contracts/BaristaContractTests.cs`, provider verification in
+`NCafe.Barista.Api.Tests/Contracts/CashierContractTests.cs`).
 Each pair uses `contracts/pacts/{Consumer}-{Provider}.json` with PactNet 5 message pacts (Pact V4). The tests are in each
 service's `*.Api.Tests/Contracts` directory and run without a RabbitMQ or Pact broker.
 
@@ -347,9 +378,10 @@ the pact and run the provider tests from the repository root.
 # Barista-Cashier
 dotnet test src/Barista/NCafe.Barista.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
 dotnet test src/Cashier/NCafe.Cashier.Api.Tests
-# Cashier-Admin
+# Cashier-Admin and Cashier-Barista
 dotnet test src/Cashier/NCafe.Cashier.Api.Tests --environment NCAFE_UPDATE_CONTRACTS=true
 dotnet test src/Admin/NCafe.Admin.Api.Tests
+dotnet test src/Barista/NCafe.Barista.Api.Tests
 ```
 
 The update flag applies only to that consumer run. Commit the record and pact together. If the provider fails on
@@ -361,7 +393,6 @@ keep sending the old field while adding the new one, or change the consumer firs
 For another message between the same services, add an `ExpectsToReceive` block to the pair's consumer test and a
 provider scenario with the same description. For a new pair, add a consumer test and a provider test in the
 respective API test projects, and add `contracts/**` to the provider's workflow paths (as in `admin-api.yml`).
-Phase 6.5's order-prepared message will use `Cashier-Barista.json`.
 
 PactNet 5.0.1 needs `WithHttpEndpoint` before `WithMessages` to verify message interactions.
 The contract test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
@@ -440,7 +471,7 @@ Depending on the command, the handler will instantiate the domain model (entity/
 Then the entity will be saved using `IRepository`.
 
 For other commands, the handler will first fetch the entity by id from the repository,
-then tell it to do something (ex.: `CompletePreparation`) and then save it using the repository.
+then tell it to do something (ex.: `StartPreparation` or `CompletePreparation`) and then save it using the repository.
 
 When fetching an entity, the repository will actually get all events for the specific aggregate and apply them in order. This will
 re-build the current state of the entity based on the events.
@@ -455,7 +486,10 @@ order again) and never re-sends the write by itself. Domain conflicts, such as p
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
 version are Admin's `GET /products` and Barista's `GET /orders`, and Barista's live `ReceiveOrder` message carries it
 too. Cashier has no order read: it gets the order's version from the `POST /orders`, `/orders/add-item` and
-`/orders/remove-item` responses. `GET /cashier/products` carries no version.
+`/orders/remove-item` responses. `GET /cashier/products` carries no version. Barista's `POST /orders/started` returns
+`202` with the order's next version, which the screen sends with Complete.
+A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
+on the order's latest revision (`IRepository.GetLatest`), and the append still fails if another write landed first.
 
 Command handlers never publish to RabbitMQ. The [outbox relay](#outbox-relay) publishes integration messages from the
 stored events, so placing an order succeeds even while the broker is down.
@@ -517,8 +551,9 @@ them for good; the recovery is to reset KurrentDB, RabbitMQ and Redis together (
 streams: if you delete KurrentDB's data but keep Redis, the projections skip new events up to their old positions. The stores
 are linked in more ways: each outbox relay's checkpoint in KurrentDB moves past an event once RabbitMQ has confirmed its
 message, so it is past messages that only RabbitMQ or Cashier's catalog in Redis now holds. Losing Redis does not rewind
-Admin's relay, and the relay does not replay products it already acknowledged. Barista's queue holds messages for orders
-that live in KurrentDB, and Cashier's product queues hold messages for products that live in KurrentDB. So never reset one
+Admin's relay, and the relay does not replay products it already acknowledged. Barista's queue and Cashier's order
+progress queues hold messages for orders that live in KurrentDB, and Cashier's product queues hold messages for products
+that live in KurrentDB. So never reset one
 or two of them. With Docker Compose, use the
 [full reset](#full-reset). Under Aspire, stop the AppHost and delete this AppHost's three volumes together:
 `ncafe.apphost-<hash>-eventstore-data`, `ncafe.apphost-<hash>-rabbitmq-data` and `ncafe.apphost-<hash>-redis-data`.
@@ -536,6 +571,8 @@ Glossary:
   the known checkpoint.
 - **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products and Barista orders
   show it, Cashier's write responses return it, and commands send it back.
+- **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made (an
+  integration message). `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 
 ## Run with .NET Aspire
 
@@ -630,7 +667,7 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
-4. Complete the order in the Barista page
+4. Start the order in the Barista page (optional), then complete it
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -642,8 +679,9 @@ Or, you can use Swagger for example:
 4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**, sending the `version` the last Cashier
    response returned; each response returns the next one
 5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`
-6. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the `version` from Barista's
-   GET `/orders`
+6. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
+   Barista's GET `/orders`; it returns the next `version`
+7. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
 
 ### EventStore
 

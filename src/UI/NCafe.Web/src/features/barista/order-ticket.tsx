@@ -1,16 +1,19 @@
 import { useId } from 'react'
-import { Check, LoaderCircle } from 'lucide-react'
+import { Check, LoaderCircle, Play } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { formatRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { BaristaOrder } from './orders'
 
-export function OrderTicket({ order, now, pending, onComplete }: {
+export function OrderTicket({ order, now, pending, onStart, onComplete }: {
   order: BaristaOrder
   now: Date
+  // A start or a complete for this ticket is in flight.
   pending: boolean
+  onStart(): void
   onComplete(): void
 }) {
   const heading = useId()
@@ -18,6 +21,7 @@ export function OrderTicket({ order, now, pending, onComplete }: {
   const age = (now.getTime() - Date.parse(order.orderPlacedAt)) / 60_000
   const ageTint = age > 10 ? 'text-red-700 dark:text-red-300'
     : age > 5 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
+  const started = order.preparationStartedAt !== null
 
   return (
     <Card role="article" aria-labelledby={heading} className="shadow-sm [--card-spacing:--spacing(5)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
@@ -25,12 +29,13 @@ export function OrderTicket({ order, now, pending, onComplete }: {
         <Avatar size="lg" aria-hidden className="size-10">
           <AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials}</AvatarFallback>
         </Avatar>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 id={heading} className="text-base leading-tight font-semibold wrap-break-word">{order.customerName}</h2>
           <time dateTime={order.orderPlacedAt} className={cn('mt-1 block font-mono text-xs tabular-nums', ageTint)}>
             {formatRelativeTime(order.orderPlacedAt, now)}
           </time>
         </div>
+        {started && <Badge variant="secondary" className="shrink-0">Preparing</Badge>}
       </CardHeader>
       <CardContent className="flex-1">
         <ul className="divide-y divide-border border-t">
@@ -42,8 +47,14 @@ export function OrderTicket({ order, now, pending, onComplete }: {
           ))}
         </ul>
       </CardContent>
-      <CardFooter>
-        <Button type="button" className="h-10 w-full" disabled={pending} aria-busy={pending} onClick={onComplete}>
+      <CardFooter className="gap-2">
+        {!started && (
+          <Button type="button" variant="outline" className="h-10 flex-1" disabled={pending} aria-busy={pending} onClick={onStart}>
+            <Play aria-hidden />
+            Start
+          </Button>
+        )}
+        <Button type="button" className="h-10 flex-1" disabled={pending} aria-busy={pending} onClick={onComplete}>
           {pending ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Check aria-hidden />}
           Complete
         </Button>

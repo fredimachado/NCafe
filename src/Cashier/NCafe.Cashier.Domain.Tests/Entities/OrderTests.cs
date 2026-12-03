@@ -1,5 +1,6 @@
 ﻿using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
+using NCafe.Cashier.Domain.Exceptions;
 using NCafe.Cashier.Domain.ValueObjects;
 
 namespace NCafe.Cashier.Domain.Tests.Entities;
@@ -47,5 +48,129 @@ public class OrderTests
             new OrderPlacedItem(latte, "Latte", 2, 4m),
             new OrderPlacedItem(mocha, "Mocha", 2, 5m),
         ]);
+    }
+
+    [Fact]
+    public void StartPreparation_OnPlacedOrder_RaisesOrderPreparationStarted()
+    {
+        // Arrange
+        var order = PlacedOrder();
+        var startedAt = DateTimeOffset.UtcNow;
+
+        // Act
+        order.StartPreparation(startedAt);
+
+        // Assert
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>();
+        @event.Id.ShouldBe(order.Id);
+        @event.StartedAt.ShouldBe(startedAt);
+        order.Status.ShouldBe(OrderStatus.Preparing);
+    }
+
+    [Fact]
+    public void Complete_OnPlacedOrder_RaisesOrderCompleted()
+    {
+        // Arrange
+        var order = PlacedOrder();
+        var completedAt = DateTimeOffset.UtcNow;
+
+        // Act
+        order.Complete(completedAt);
+
+        // Assert
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderCompleted>();
+        @event.Id.ShouldBe(order.Id);
+        @event.CompletedAt.ShouldBe(completedAt);
+        order.Status.ShouldBe(OrderStatus.Completed);
+    }
+
+    [Fact]
+    public void Complete_OnPreparingOrder_RaisesOrderCompleted()
+    {
+        // Arrange
+        var order = PlacedOrder();
+        order.StartPreparation(DateTimeOffset.UtcNow);
+
+        // Act
+        order.Complete(DateTimeOffset.UtcNow);
+
+        // Assert
+        order.GetPendingEvents().Last().ShouldBeOfType<OrderCompleted>();
+        order.Status.ShouldBe(OrderStatus.Completed);
+    }
+
+    // S = Barista's start message, C = its completion message, in the order and repetition they arrive.
+    [Theory]
+    [InlineData("S", false)]
+    [InlineData("SS", false)]
+    [InlineData("C", true)]
+    [InlineData("SC", true)]
+    [InlineData("CS", true)]
+    [InlineData("SSC", true)]
+    [InlineData("CCSS", true)]
+    public void BaristaProgress_InAnyOrderAndRepetition_EndsAtTheFurthestStep(string steps, bool completed)
+    {
+        // Arrange
+        var order = PlacedOrder();
+        var before = order.GetPendingEvents().Count;
+
+        // Act
+        foreach (var step in steps)
+        {
+            if (step == 'S')
+            {
+                order.StartPreparation(DateTimeOffset.UtcNow);
+            }
+            else
+            {
+                order.Complete(DateTimeOffset.UtcNow);
+            }
+        }
+
+        // Assert
+        order.Status.ShouldBe(completed ? OrderStatus.Completed : OrderStatus.Preparing);
+        var appended = order.GetPendingEvents().Skip(before).ToArray();
+        appended.OfType<OrderPreparationStarted>().Count().ShouldBeLessThanOrEqualTo(1);
+        appended.OfType<OrderCompleted>().Count().ShouldBeLessThanOrEqualTo(1);
+        appended.SkipWhile(e => e is not OrderCompleted).Skip(1).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void BaristaProgress_OnNewOrder_Throws()
+    {
+        // Arrange
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        var before = order.GetPendingEvents().Count;
+
+        // Act & Assert
+        Should.Throw<CannotPrepareOrderException>(() => order.StartPreparation(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+        Should.Throw<CannotPrepareOrderException>(() => order.Complete(DateTimeOffset.UtcNow)).OrderId.ShouldBe(order.Id);
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.New);
+    }
+
+    [Fact]
+    public void StartPreparation_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+
+        Should.Throw<ArgumentException>(() => order.StartPreparation(default));
+    }
+
+    [Fact]
+    public void Complete_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+
+        Should.Throw<ArgumentException>(() => order.Complete(default));
+    }
+
+    private static Order PlacedOrder()
+    {
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        return order;
     }
 }

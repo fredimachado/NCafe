@@ -21,6 +21,8 @@ builder.AddRedisReadModels("redis");
 builder.Services.AddEventStoreProjectionService<BaristaOrder>(builder.Configuration)
                 .AddHostedService<BaristaOrderProjectionService>();
 
+builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore");
+
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 builder.Services.AddScoped<OrderPlacedSubscriber>();
 
@@ -60,6 +62,10 @@ app.MapGet("/orders", async (IMediator mediator) =>
     return Results.Ok(result);
 })
 .WithName("GetOrders");
+
+app.MapPost("/orders/started", async (IMediator mediator, StartOrder command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("StartPreparation");
 
 app.MapPost("/orders/prepared", async (IMediator mediator, CompleteOrder command) =>
 {
