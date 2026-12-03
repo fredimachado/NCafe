@@ -24,6 +24,12 @@ test('replaces the GET order when the same id arrives through the hub', () => {
   expect(upsertOrder([ana], fromHub)).toEqual([fromHub])
 })
 
+test('keeps the ticket with the higher version when an older copy of the same order arrives', () => {
+  const started = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
+
+  expect(upsertOrder([started], ana)).toEqual([started])
+})
+
 test('sorts oldest first when the newer order was inserted first', () => {
   const ben = { ...ana, id: 'ben-order', orderPlacedAt: '2026-12-02T00:01:00Z' }
 

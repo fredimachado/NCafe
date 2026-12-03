@@ -45,8 +45,12 @@ export function keepNewerVersions(fetched: BaristaOrder[], current: BaristaOrder
   })
 }
 
+// A hub announcement or an in-flight change can be older than the copy we hold, so the
+// higher version wins: a late placement must not turn a started ticket back into a new one.
 export function upsertOrder(list: BaristaOrder[], order: BaristaOrder): BaristaOrder[] {
-return [...removeOrder(list, order.id), order].sort(
+  const current = list.find((o) => o.id === order.id)
+  if (current && current.version > order.version) return list
+  return [...removeOrder(list, order.id), order].sort(
     (a, b) => Date.parse(a.orderPlacedAt) - Date.parse(b.orderPlacedAt),
   )
 }

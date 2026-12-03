@@ -365,3 +365,30 @@ test('keeps a started ticket when an older reconnect response arrives', async ()
     expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":5}' }),
   ))
 })
+
+test('keeps a started ticket when the placement announcement arrives late', async () => {
+  const placed = { ...ana, version: 0 }
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([placed])
+    if (url === `${baristaBaseAddress}/orders/started`) return Response.json({ version: 1 }, { status: 202 })
+    if (url === `${baristaBaseAddress}/orders/prepared`) return new Response(null, { status: 201 })
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const user = userEvent.setup()
+  renderBarista()
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Start' }))
+  await within(ticket).findByText('Preparing')
+  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0 })
+
+  const shown = screen.getByRole('article', { name: 'Ana' })
+  expect(within(shown).getByText('Preparing')).toBeInTheDocument()
+  expect(within(shown).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument()
+  await user.click(within(shown).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`,
+    expect.objectContaining({ method: 'POST', body: '{"orderId":"ana-order","version":1}' }),
+  ))
+})
