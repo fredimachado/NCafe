@@ -797,7 +797,7 @@ test('a failed completion brings back an announced ticket that a reload sent mea
   expect(screen.getByRole('article', { name: 'Ben' })).toBeInTheDocument()
 })
 
-test('keeps a way to reload while a conflict is unresolved after a hub write clears the load error', async () => {
+test("keeps the load alert and its Retry through a hub write while a conflict's reload has failed", async () => {
   let retried = false
   const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
   const fetch = vi.fn((url: string) => {
@@ -824,8 +824,9 @@ test('keeps a way to reload while a conflict is unresolved after a hub write cle
   const urlsAfterPost = urls.slice(urls.indexOf(`${baristaBaseAddress}/orders/prepared`) + 1)
   expect(urlsAfterPost).toEqual([`${baristaBaseAddress}/orders`])
 
+  // The hub write is applied (Ben is shown) but says nothing about the server: the last GET failed.
   const alert = screen.getByRole('alert')
-  expect(within(alert).getByText('Orders may be out of date')).toBeInTheDocument()
+  expect(within(alert).getByText('Could not load orders')).toBeInTheDocument()
   retried = true
   await user.click(within(alert).getByRole('button', { name: 'Retry' }))
 
@@ -1078,9 +1079,12 @@ test('a failed reload after a version conflict is sent once for that conflict, e
   await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
   await screen.findByText("Ana's order was changed elsewhere")
   await waitFor(() => expect(getsAfterPost()).toHaveLength(1))
-  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  // The earlier failure stays on screen while the reload is in flight, with Retry disabled.
+  const retry = () => within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })
+  await waitFor(() => expect(retry()).toBeDisabled())
   followUp.release()
-  await screen.findByText('Could not load orders')
+  await waitFor(() => expect(retry()).toBeEnabled())
+  expect(screen.getByText('Could not load orders')).toBeInTheDocument()
   receiveOrder(ben)
   await screen.findByRole('article', { name: 'Ben' })
   expect(getsAfterPost()).toHaveLength(1)
@@ -1286,10 +1290,39 @@ test('a failing periodic reload shows the load alert once, no toast, and the nex
   expect(await shownToasts()).toEqual([])
   expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
 
+  // A hub message is applied, but only a GET that succeeds clears the alert.
+  startElsewhere({ ...anaHub, version: 5, preparationStartedAt: anaStartedElsewhere.preparationStartedAt })
+  expect(await within(screen.getByRole('article', { name: 'Ana' })).findByText('Preparing')).toBeInTheDocument()
+  expect(within(screen.getByRole('alert')).getByText('Could not load orders')).toBeInTheDocument()
+
   answer = () => Response.json([ana])
   await advance(ordersReconcileInterval)
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   expect(getOrders).toHaveBeenCalledTimes(getsBefore + 2)
+})
+
+test('a reconnect while the first GET is pending sends a GET after the connection came back, even while hidden', async () => {
+  // The first GET was sent before the connection dropped: it lacks Cleo, placed meanwhile. Only a GET sent after the
+  // reconnect has her, and a hidden tab gets no tick or focus reload to repair it.
+  const first = deferResponse(() => Response.json([ana]))
+  let reconnected = false
+  const getOrders = vi.fn(() => reconnected ? Response.json([ana, cleo]) : first.respond())
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  renderBarista()
+  await screen.findByText('Live')
+  const getsBefore = getOrders.mock.calls.length
+  act(() => focusManager.setFocused(false))
+
+  reconnected = true
+  reconnect()
+  first.release()
+
+  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  expect(screen.getByRole('article', { name: 'Ana' })).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
 })
 
 test('restarts a closed hub connection and reloads the orders', async () => {

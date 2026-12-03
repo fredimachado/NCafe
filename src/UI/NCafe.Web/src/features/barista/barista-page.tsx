@@ -51,6 +51,10 @@ export function BaristaPage() {
     return () => clearInterval(timer)
   }, [])
 
+  // The newest-sent GET that failed. Hub messages and this page's own writes store data through setQueryData, which marks
+  // the query successful, so the load alert follows the GETs themselves: it stays until a later-sent GET is stored.
+  const [failedGet, setFailedGet] = useState<{ sent: number; error: Error }>()
+
   const orders = useQuery({
     queryKey: ordersKey,
     queryFn: async ({ client, signal }): Promise<OrdersData> => {
@@ -59,7 +63,16 @@ export function BaristaPage() {
       const since = cached?.ledger.clock ?? 0
       getsSent = Math.max(getsSent, cached?.fetched?.sent ?? 0) + 1
       const sent = getsSent
-      const list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
+      let list: BaristaOrder[]
+      try {
+        list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
+      } catch (error) {
+        // A cancelled GET was replaced by another, which decides.
+        if (!signal.aborted) {
+          setFailedGet((failed) => failed && failed.sent > sent ? failed : { sent, error: error as Error })
+        }
+        throw error
+      }
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
       return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
     },
@@ -115,6 +128,9 @@ export function BaristaPage() {
       if (order) toast.warning(`${order.customerName}'s order was canceled`, { description: 'Stop preparing it.' })
     },
     onReconnected() {
+      // Whatever GET is in flight was sent before the connection came back. A refetch would cancel it only if the query
+      // had data, and reuse the first GET otherwise, so cancel it here: the reload is always sent after the reconnect.
+      void queryClient.cancelQueries({ queryKey: ordersKey }, { silent: true })
       void queryClient.invalidateQueries({ queryKey: ordersKey })
     },
   })
@@ -158,6 +174,7 @@ export function BaristaPage() {
   const completingIds = useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId })
   const startingIds = useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId })
   const tickets = shown.filter(({ id }) => !completingIds.includes(id))
+  const loadError = failedGet && failedGet.sent > (orders.data?.fetched?.sent ?? 0) ? failedGet.error : undefined
   const unresolvedConflict = latestUnresolvedConflict(orders.data)
   const outOfDate = unresolvedConflict !== undefined && orders.fetchStatus !== 'fetching'
 
@@ -203,12 +220,12 @@ export function BaristaPage() {
           <Badge variant="secondary" className="h-7 rounded-full px-3 tabular-nums">{tickets.length} open</Badge>
         </div>
       } />
-      {(orders.isError || outOfDate) && (
+      {(loadError || outOfDate) && (
         <Empty role="alert" className="min-h-48 border bg-card">
           <EmptyHeader>
             <EmptyMedia variant="icon"><CircleAlert /></EmptyMedia>
-            <EmptyTitle>{orders.isError ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
-            <EmptyDescription>{orders.error?.message ?? 'An order was changed elsewhere.'}</EmptyDescription>
+            <EmptyTitle>{loadError ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
+            <EmptyDescription>{loadError?.message ?? 'An order was changed elsewhere.'}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => void orders.refetch()} disabled={orders.isFetching}>
