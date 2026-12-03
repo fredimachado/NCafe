@@ -8,7 +8,7 @@ namespace NCafe.Cashier.Api.Tests.Contracts;
 public sealed class PactMessageVerifierTests
 {
     [Fact]
-    public async Task ConcurrentMessageVerifications_CanBothStartTheirListeners()
+    public async Task MessageVerification_HoldsMutexWhenSelectingPort()
     {
         PactFiles.RequireUsageTrackingDisabled();
         var pact = PactFiles.Committed("Barista", "Cashier");
@@ -19,67 +19,55 @@ public sealed class PactMessageVerifierTests
         var description = interaction.GetProperty("description").GetString();
 
         var portSelected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var allowFirstBind = new ManualResetEventSlim();
-        var first = Task.Run(() => Verify(new OnOutput("Starting messaging provider at ", () =>
+        using var allowBind = new ManualResetEventSlim();
+        var output = new OnPortSelected(() =>
         {
             portSelected.TrySetResult();
-            allowFirstBind.Wait();
-        })));
+            allowBind.Wait();
+        });
+        var verification = Task.Run(() => PactFiles.VerifyExclusively(() =>
+        {
+            using var verifier = new PactVerifier("Cashier", new PactVerifierConfig { Outputters = [output] });
+            verifier.WithHttpEndpoint(new Uri("http://localhost"))
+                .WithMessages(scenarios => scenarios.Add(description, builder => builder
+                    .WithMetadata(metadata)
+                    .WithContent(() => content)))
+                .WithFileSource(pact)
+                .Verify();
+        }));
 
         try
         {
-            if (await Task.WhenAny(portSelected.Task, first) == first)
+            if (await Task.WhenAny(portSelected.Task, verification) == verification)
             {
-                await first;
+                await verification;
                 Assert.Fail("PactNet did not log its port selection before binding.");
             }
 
             await Task.Run(() =>
             {
-                // Without the mutex, let the second verifier bind before the first tries the same port.
-                using var mutex = new Mutex(false, @"Global\NCafe.PactMessageVerifier");
-                if (!mutex.WaitOne(0))
+                using var mutex = new Mutex(false, PactFiles.MessageVerifierMutexName);
+                var acquired = mutex.WaitOne(0);
+                if (acquired)
                 {
-                    allowFirstBind.Set();
-                    Verify();
-                    return;
+                    mutex.ReleaseMutex();
                 }
 
-                mutex.ReleaseMutex();
-                Verify(new OnOutput("Starting verification", () =>
-                {
-                    allowFirstBind.Set();
-                    first.GetAwaiter().GetResult();
-                }));
-                Assert.Fail("PactNet selected its message port without holding the cross-process mutex.");
+                Assert.False(acquired, "PactNet selected its message port without holding the cross-process mutex.");
             });
         }
         finally
         {
-            allowFirstBind.Set();
-            await first;
-        }
-
-        void Verify(IOutput? output = null)
-        {
-            PactFiles.VerifyExclusively(() =>
-            {
-                using var verifier = new PactVerifier("Cashier", new PactVerifierConfig { Outputters = output is null ? [] : [output] });
-                verifier.WithHttpEndpoint(new Uri("http://localhost"))
-                    .WithMessages(scenarios => scenarios.Add(description, builder => builder
-                        .WithMetadata(metadata)
-                        .WithContent(() => content)))
-                    .WithFileSource(pact)
-                    .Verify();
-            });
+            allowBind.Set();
+            await verification;
         }
     }
 
-    private sealed class OnOutput(string prefix, Action action) : IOutput
+    private sealed class OnPortSelected(Action action) : IOutput
     {
         public void WriteLine(string line)
         {
-            if (line.StartsWith(prefix, StringComparison.Ordinal))
+            if (line.StartsWith("Starting messaging provider at ", StringComparison.Ordinal))
             {
                 action();
             }

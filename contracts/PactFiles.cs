@@ -18,6 +18,7 @@ internal static class PactFiles
 {
     public const string UpdateVariable = "NCAFE_UPDATE_CONTRACTS";
     public const string GuidPattern = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+    internal const string MessageVerifierMutexName = @"Global\NCafe.PactMessageVerifier";
 
     public static FileInfo Committed(string consumer, string provider)
     {
@@ -39,7 +40,7 @@ internal static class PactFiles
     // PactNet chooses a port before binding in WithMessages and closes the listener on disposal.
     public static void VerifyExclusively(Action verify)
     {
-        using var mutex = new Mutex(false, @"Global\NCafe.PactMessageVerifier");
+        using var mutex = new Mutex(false, MessageVerifierMutexName);
         var timeout = TimeSpan.FromMinutes(2);
         try
         {
