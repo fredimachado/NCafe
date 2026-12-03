@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from '@tanstack/react-query'
+import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
+import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
@@ -214,8 +215,4 @@ export function BaristaPage() {
       )}
     </>
   )
-}
-
-function pendingOrderId({ state: { variables } }: Mutation<unknown, Error, unknown, unknown>) {
-  return variables && typeof variables === 'object' && 'id' in variables ? variables.id : undefined
 }

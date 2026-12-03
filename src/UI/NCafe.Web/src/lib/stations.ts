@@ -1,4 +1,4 @@
-import { Coffee, Settings, ShoppingBag } from 'lucide-react'
+import { Coffee, HandPlatter, Settings, ShoppingBag } from 'lucide-react'
 
 export const stations = {
   admin: {
@@ -18,5 +18,11 @@ export const stations = {
     title: 'Barista',
     description: 'See what’s in the queue and mark orders ready.',
     icon: Coffee,
+  },
+  pickup: {
+    path: '/pickup',
+    title: 'Pickup',
+    description: 'Call out ready orders by name and hand them over.',
+    icon: HandPlatter,
   },
 }

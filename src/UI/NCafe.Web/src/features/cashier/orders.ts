@@ -4,7 +4,7 @@ import { apiFetch } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 
 // Contract with NCafe.Cashier.Domain.ReadModels.OrderStatus.
-export const orderStatuses = ['Placed', 'Preparing', 'Completed'] as const
+export const orderStatuses = ['Placed', 'Preparing', 'Completed', 'HandedOver'] as const
 export type OrderStatus = (typeof orderStatuses)[number]
 
 const ordersSchema = z.array(z.object({

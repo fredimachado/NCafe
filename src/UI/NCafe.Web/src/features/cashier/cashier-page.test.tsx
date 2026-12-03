@@ -188,6 +188,14 @@ test('lists placed orders as the view returns them, with items, total and status
   expect(within(rows[1]).getByText('Placed')).toBeInTheDocument()
 })
 
+test('shows a handed-over order as Handed over', async () => {
+  stubApi({ 'GET /orders': () => Response.json([{ ...ana, status: 'HandedOver' }]) })
+  renderPage()
+
+  expect(await orders().findByText('Handed over')).toBeInTheDocument()
+  expect(orders().getByText('Ana')).toBeInTheDocument()
+})
+
 test('says so when no order has been placed', async () => {
   stubApi()
   renderPage()
