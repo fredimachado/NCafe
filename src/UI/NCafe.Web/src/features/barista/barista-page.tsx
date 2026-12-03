@@ -19,7 +19,7 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval,
+  announceOrder, fetchResult, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval,
   ordersSchema, recordAnnouncedCompletion, recordCancellation, recordCompletion, recordConflict, recordFailedCompletion,
   recordStart, startedSchema, type BaristaOrder, type OrdersData,
 } from './orders'
@@ -73,8 +73,8 @@ export function BaristaPage() {
         }
         throw error
       }
-      // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
-      return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
+      // A fetch carries no ledger and no listed ids of its own; keepNewest merges it, and its send, into the cached value.
+      return fetchResult(list, { sent, since })
     },
     // The next reconcile tick is the retry, as on Cashier and Pickup: a failing server gets one GET per interval, never a toast.
     retry: false,

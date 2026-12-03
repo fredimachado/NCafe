@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import {
-  announceOrder, fromHubOrder, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, recordAnnouncedCompletion,
-  recordCancellation, recordCompletion, recordConflict, recordFailedCompletion, recordStart, type BaristaOrder, type HubOrder,
+  announceOrder, conflictAwaitingReload, failedLoad, fetchResult, fromHubOrder, isNewTicket, keepNewest,
+  latestUnresolvedConflict, nextGet, noOrders, openOrders, recordAnnouncedCompletion, recordCancellation, recordCompletion,
+  recordConflict, recordFailedCompletion, recordFailedGet, recordSentGet, recordStart, type BaristaOrder, type HubOrder,
   type OrdersData,
 } from './orders'
 
@@ -30,9 +31,9 @@ const benOrder = { ...ana, id: 'ben-order', customerName: 'Ben', orderPlacedAt: 
 const cleoOrder = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z' }
 const deeOrder = { ...ana, id: 'dee-order', customerName: 'Dee', orderPlacedAt: '2026-12-02T00:03:00Z' }
 
-/** Stores a GET result the way the page's query does: the result carries no ledger and no listed ids of its own. */
+/** Stores a GET result the way the page's query does. */
 function store(data: OrdersData | undefined, orders: BaristaOrder[], since: number, sent: number) {
-  return keepNewest(data, { fetched: { orders, since, sent }, ledger: noOrders.ledger, listed: {} })
+  return keepNewest(data, fetchResult(orders, { since, sent }))
 }
 
 test('maps the hub customer and items to the barista order', () => {
@@ -231,7 +232,7 @@ test("a stale write's conflict never hides a newer copy the page already holds",
 test('keeps a ledger change made after the fetch was sent', () => {
   const current = recordStart(recordStart(store(undefined, [ana], 0, 1), anaStarted), { ...ana, version: 2 })
   expect(current.ledger.clock).toBe(2)
-  const incoming: OrdersData = { fetched: { orders: [benOrder], since: 0, sent: 2 }, ledger: noOrders.ledger, listed: {} }
+  const incoming = fetchResult([benOrder], { since: 0, sent: 2 })
 
   const stored = keepNewest(current, incoming)
   expect(stored.fetched).toBe(incoming.fetched)
@@ -521,6 +522,81 @@ test('reports the newest unresolved conflict until a GET sent after it is stored
   const both = recordConflict(conflicted, benOrder)
   expect(latestUnresolvedConflict(both)).toBe(both.ledger.clock)
   expect(latestUnresolvedConflict(store(both, [], clock, 2))).toBe(both.ledger.clock)
+})
+
+test('gives each GET an ordinal above every GET sent before it, stored or not', () => {
+  expect(nextGet(undefined)).toEqual({ sent: 1, since: 0 })
+  let data = announceOrder(noOrders, ana)
+  data = recordSentGet(data, nextGet(data))
+  data = recordSentGet(data, nextGet(data))
+
+  expect(nextGet(data)).toEqual({ sent: 3, since: data.ledger.clock })
+  // The first GET is stored after the second was sent.
+  expect(nextGet(keepNewest(data, fetchResult([], { sent: 1, since: 0 }))).sent).toBe(3)
+})
+
+test('keeps the GET log through writes stored in any order', () => {
+  const events = ['send1', 'fail1', 'send2', 'store2', 'announce']
+  const orderings = permutations(events).filter((steps) =>
+    steps.indexOf('send1') < steps.indexOf('fail1')
+    && steps.indexOf('send2') < steps.indexOf('store2')
+    && steps.indexOf('send1') < steps.indexOf('send2'))
+  expect(orderings).toHaveLength(15)
+
+  for (const steps of orderings) {
+    let data = noOrders
+    const gets = { 1: nextGet(data), 2: nextGet(data) }
+    let highest = { sent: 0, since: 0, failed: 0 }
+    // Every write reaches the cache through the query's structuralSharing, as on the page.
+    const write = (next: OrdersData) => { data = keepNewest(data, next) }
+    steps.forEach((step, index) => {
+      if (step === 'send1') {
+        gets[1] = nextGet(data)
+        write(recordSentGet(data, gets[1]))
+      }
+      if (step === 'fail1') write(recordFailedGet(data, gets[1], 'down'))
+      if (step === 'send2') {
+        gets[2] = nextGet(data)
+        write(recordSentGet(data, gets[2]))
+      }
+      if (step === 'store2') write(fetchResult([ana], gets[2]))
+      if (step === 'announce') write(announceOrder(data, benOrder))
+
+      const story = steps.slice(0, index + 1).join(' → ')
+      const now = { sent: data.gets.sent, since: data.gets.since, failed: data.gets.failed?.sent ?? 0 }
+      expect(now.sent, `${story}: the newest send dropped`).toBeGreaterThanOrEqual(highest.sent)
+      expect(now.since, `${story}: the clock sent dropped`).toBeGreaterThanOrEqual(highest.since)
+      expect(now.failed, `${story}: the newest failure dropped`).toBeGreaterThanOrEqual(highest.failed)
+      highest = now
+    })
+    expect(data.gets, steps.join(' → ')).toEqual({ sent: 2, since: gets[2].since, failed: { sent: 1, message: 'down' } })
+  }
+})
+
+test('reports a failed load until a list sent after it is stored', () => {
+  const data = store(undefined, [ana], 0, 1)
+  const failed = recordFailedGet(data, { sent: 2, since: 0 }, 'down')
+
+  expect(failedLoad(data)).toBeUndefined()
+  expect(failedLoad(failed)).toBe('down')
+  expect(failedLoad(store(failed, [ana], 0, 3))).toBeUndefined()
+  expect(failedLoad(undefined)).toBeUndefined()
+})
+
+test('a conflict waits for its reload until a GET is sent after it, even one that fails', () => {
+  expect(conflictAwaitingReload(undefined)).toBeUndefined()
+  const conflicted = recordConflict(store(undefined, [ana, benOrder], 0, 1), ana)
+  const clock = conflicted.ledger.clock
+
+  expect(conflictAwaitingReload(conflicted)).toBe(clock)
+  expect(conflictAwaitingReload(store(conflicted, [], clock - 1, 2))).toBe(clock)
+  const reload = nextGet(conflicted)
+  const sent = recordSentGet(conflicted, reload)
+  expect(conflictAwaitingReload(sent)).toBeUndefined()
+  expect(conflictAwaitingReload(recordFailedGet(sent, reload, 'down'))).toBeUndefined()
+
+  const second = recordConflict(recordFailedGet(sent, reload, 'down'), benOrder)
+  expect(conflictAwaitingReload(second)).toBe(second.ledger.clock)
 })
 
 function permutations<T>(items: T[]): T[][] {

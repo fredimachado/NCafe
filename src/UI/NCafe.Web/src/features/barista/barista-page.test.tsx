@@ -12,7 +12,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { ConfigProvider } from '@/lib/config-context'
 import { routes } from '@/router'
-import { noOrders, ordersReconcileInterval, type HubOrder } from './orders'
+import { noOrders, ordersReconcileInterval, type HubOrder, type OrdersData } from './orders'
 
 const hub = vi.hoisted(() => ({
   withUrl: vi.fn<(url: string, options: IHttpConnectionOptions) => void>(),
@@ -1137,8 +1137,9 @@ test('a version conflict that lands with the store of a reload resolving an earl
 test('a reload after a hot reload of the page module still replaces the cached list', async () => {
   // A hot reload re-evaluates barista-page.tsx while the cache keeps the GET it stored before, with a higher ordinal.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData(ordersKey, {
+  queryClient.setQueryData<OrdersData>(ordersKey, {
     fetched: { orders: [ana], since: 0, sent: 1_000_000 }, ledger: noOrders.ledger, listed: { [ana.id]: ana },
+    gets: { sent: 1_000_000, since: 0, failed: null },
   })
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === `${baristaBaseAddress}/orders`) return Response.json([cleo])
