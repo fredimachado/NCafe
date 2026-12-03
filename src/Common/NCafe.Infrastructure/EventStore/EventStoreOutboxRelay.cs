@@ -89,7 +89,7 @@ internal sealed class EventStoreOutboxRelay(
     }
 
     // Returns the group's stored maxRetryCount: KurrentDB enforces that value, whatever this relay is configured with.
-    // Returns null when the stored settings are missing or the stored messageTimeout is too short for the relay's timing budget.
+    // Returns null when the stored settings are missing, ResolveLinkTos is off, or the stored messageTimeout is too short.
     private async Task<int?> EnsureGroupAsync(CancellationToken cancellationToken)
     {
         try
@@ -114,6 +114,16 @@ internal sealed class EventStoreOutboxRelay(
             _logger.LogError("Group {GroupName} on {Stream} reported no settings, so the relay cannot check its message timeout "
                 + "or retry limit; it does not consume the group and asks again after a backoff.",
                 _settings.GroupName, _settings.Stream);
+            return null;
+        }
+
+        // Without ResolveLinkTos the group delivers raw $> link events; the system-event ack would drop them silently.
+        if (!settings.ResolveLinkTos)
+        {
+            _logger.LogError("Group {GroupName} on {Stream} has ResolveLinkTos {Stored}, but the relay needs it enabled so "
+                + "category links resolve to their events. The relay does not consume the group until ResolveLinkTos is "
+                + "enabled; update the existing group in place rather than deleting it. See README, \"Outbox relay\".",
+                _settings.GroupName, _settings.Stream, settings.ResolveLinkTos);
             return null;
         }
 
@@ -159,6 +169,15 @@ internal sealed class EventStoreOutboxRelay(
         var eventType = resolved.Event.EventType;
         // The resolved event's id, not the link's, so the message id stays stable whatever links to the event.
         var eventId = resolved.Event.EventId.ToGuid();
+
+        // KurrentDB's own events ($metadata when a stream is deleted) are linked into the category too.
+        // They are never integration events.
+        if (eventType.StartsWith('$'))
+        {
+            _logger.LogDebug("Acknowledged {EventType} {EventId}: a system event.", eventType, eventId);
+            await subscription.Ack(resolved);
+            return;
+        }
 
         Event @event;
         OutboxMapping mapping;

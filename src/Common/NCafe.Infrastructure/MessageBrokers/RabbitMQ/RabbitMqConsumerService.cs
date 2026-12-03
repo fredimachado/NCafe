@@ -157,18 +157,11 @@ internal class RabbitMqConsumerService(
 
     public void Dispose()
     {
+        // The connection belongs to the container and is shared (the outbox relay publishes on it); only our channels are ours.
         foreach (var (key, channel) in _channels)
         {
             channel?.Dispose();
             _channels.TryRemove(key, out _);
-        }
-
-        try
-        {
-            _connection?.Dispose();
-        }
-        catch
-        {
         }
     }
 

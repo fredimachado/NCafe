@@ -328,23 +328,51 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
     }
 
     [Fact]
-    public async Task UnresolvedLink_IsParked_AndLaterEventsFlow()
+    public async Task ExistingGroupWithResolveLinkTosFalse_IsNotConsumed()
+    {
+        await eventStore.Subscriptions.CreateToStreamAsync(Stream, _group, new PersistentSubscriptionSettings(
+            resolveLinkTos: false, startFrom: StreamPosition.Start, messageTimeout: TimeSpan.FromSeconds(60),
+            maxRetryCount: 60, consumerStrategyName: SystemConsumerStrategies.DispatchToSingle));
+        var queue = await BindQueueAsync();
+        var log = new RelayLog();
+        var appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+
+        await StartRelayAsync(log);
+
+        var error = await log.WaitForAsync(e => e.Level == LogLevel.Error);
+        error.Get("Stored").ShouldBe(false);
+        await log.WaitForAsync(e => e.Level == LogLevel.Error && !ReferenceEquals(e, error));
+        (await eventStore.Subscriptions.GetInfoToStreamAsync(Stream, _group)).Connections.ShouldBeEmpty();
+        await queue.DrainAsync();
+        queue.Received.ShouldBeEmpty();
+
+        await eventStore.Subscriptions.UpdateToStreamAsync(Stream, _group, new PersistentSubscriptionSettings(
+            resolveLinkTos: true, startFrom: StreamPosition.Start, messageTimeout: TimeSpan.FromSeconds(60),
+            maxRetryCount: 60, consumerStrategyName: SystemConsumerStrategies.DispatchToSingle));
+
+        await queue.WaitForAsync(appended.EventId.ToGuid());
+    }
+
+    [Fact]
+    public async Task SoftDeletedStream_ParksUnresolvedLink_AcksMetadata_AndLaterEventsFlow()
     {
         var queue = await BindQueueAsync();
         var log = new RelayLog();
         var deletedId = Guid.NewGuid();
         await AppendAsync(new ToPublish { Id = deletedId });
-        // The category stream keeps its link to the event; resolving it now finds nothing.
+        // The category stream keeps its link to the event; resolving it now finds nothing. Soft-delete also links
+        // a $metadata event into the category.
         await eventStore.Client.DeleteAsync($"{_category}-{deletedId:N}", StreamState.Any);
 
         await StartRelayAsync(log);
         var appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
 
         await queue.WaitForAsync(appended.EventId.ToGuid());
-        // The delete also links a $metadata event into the category, which the relay parks as unmappable.
-        await WaitForParkedAsync(2);
+        await WaitForParkedAsync(1);
         log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Get("Target"))
             .ShouldContain($"0@{_category}-{deletedId:N}");
+        log.Entries.ShouldNotContain(e => e.Level == LogLevel.Error && Equals(e.Get("EventType"), "$metadata"));
+        await log.WaitForAsync(e => e.Level == LogLevel.Debug && Equals(e.Get("EventType"), "$metadata"));
         // No Warning: the relay never dropped its subscription over the link.
         log.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
         await queue.DrainAsync();
