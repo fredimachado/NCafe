@@ -33,12 +33,18 @@ public class FakePaymentGatewayTests
     [InlineData(FakePaymentGateway.DecliningToken)]
     public async Task SameRequest_SameAnswer(string token)
     {
-        // Two instances stand for two cashier-api processes, or one before and after a restart.
-        var first = await new FakePaymentGateway().Charge(Request(token), CancellationToken.None);
-        var again = await new FakePaymentGateway().Charge(Request(token), CancellationToken.None);
+        // A key no other test charges, so state kept anywhere would show. The second instance stands for another
+        // cashier-api process, or this one after a restart.
+        var request = Request(token, $"{Guid.NewGuid():N}-1");
+        var gateway = new FakePaymentGateway();
+
+        var first = await gateway.Charge(request, CancellationToken.None);
+        var again = await gateway.Charge(request, CancellationToken.None);
+        var elsewhere = await new FakePaymentGateway().Charge(request, CancellationToken.None);
 
         again.ShouldBe(first);
+        elsewhere.ShouldBe(first);
     }
 
-    private static PaymentRequest Request(string token) => new(Key, 9m, new PaymentToken(token));
+    private static PaymentRequest Request(string token, string key = Key) => new(key, 9m, new PaymentToken(token));
 }
