@@ -7,8 +7,10 @@ namespace NCafe.Infrastructure.ReadModels;
 internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connection, IOptions<ReadModelSettings> settings)
     : IReadModelWriter<T> where T : AggregateReadModel
 {
-    // Bounded wait for the fsync. Below the multiplexer's default 5 s asyncTimeout even with two WAITAOFs queued on
-    // the connection (one per consumer channel).
+    // Bounded wait for the fsync. With one consumer channel per product queue (three), attempts queued on this
+    // connection each return at the next everysec fsync, well inside the multiplexer's 5 s asyncTimeout. When Redis is
+    // not fsyncing, a third queued WAITAOF can reach that timeout first; RedisTimeoutException is a TimeoutException,
+    // transient like this one, so the message is retried either way.
     internal static readonly TimeSpan FsyncTimeout = TimeSpan.FromSeconds(2);
 
     // KEYS[1] the hash; ARGV[1] model id, ARGV[2] model JSON. Returns 1 when added, 0 when an entry was stored.

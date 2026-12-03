@@ -23,18 +23,24 @@ public sealed class CashierContractTests(AdminWebApplicationFactory<Program> fac
     public async Task PublishedMessages_SatisfyCashiersContract()
     {
         PactFiles.RequireUsageTrackingDisabled();
-        var product = new Product(Guid.NewGuid(), "Mocha", "", 4m);
+        var product = new Product(Guid.NewGuid(), "Mocha", "Chocolate and espresso", 4m);
         var created = product.GetPendingEvents().Single().ShouldBeOfType<ProductCreated>();
+        product.Change("Mocha", "Dark chocolate and espresso", 4.5m);
+        var changed = product.GetPendingEvents().Last().ShouldBeOfType<ProductChanged>();
         product.Delete();
         var deleted = product.GetPendingEvents().Last().ShouldBeOfType<ProductDeleted>();
         // The relay uses the stored event ID and aggregate ID.
         var createdIdentity = new MessageIdentity(Guid.NewGuid(), product.Id);
+        var changedIdentity = new MessageIdentity(Guid.NewGuid(), product.Id);
         var deletedIdentity = new MessageIdentity(Guid.NewGuid(), product.Id);
         var publishedCreated = await PublishCapture.PublishAsync(Configuration, PublishedFor(created), createdIdentity);
+        var publishedChanged = await PublishCapture.PublishAsync(Configuration, PublishedFor(changed), changedIdentity);
         var publishedDeleted = await PublishCapture.PublishAsync(Configuration, PublishedFor(deleted), deletedIdentity);
 
         publishedCreated.MessageId.ShouldBe(createdIdentity.MessageId.ToString());
         publishedCreated.CorrelationId.ShouldBe(createdIdentity.CorrelationId.ToString());
+        publishedChanged.MessageId.ShouldBe(changedIdentity.MessageId.ToString());
+        publishedChanged.CorrelationId.ShouldBe(changedIdentity.CorrelationId.ToString());
         publishedDeleted.MessageId.ShouldBe(deletedIdentity.MessageId.ToString());
         publishedDeleted.CorrelationId.ShouldBe(deletedIdentity.CorrelationId.ToString());
 
@@ -44,6 +50,7 @@ public sealed class CashierContractTests(AdminWebApplicationFactory<Program> fac
             .WithHttpEndpoint(new Uri("http://localhost"))
             .WithMessages(scenarios => scenarios
                 .Add("a product created message", builder => Scenario(builder, publishedCreated))
+                .Add("a product changed message", builder => Scenario(builder, publishedChanged))
                 .Add("a product deleted message", builder => Scenario(builder, publishedDeleted)))
             .WithFileSource(PactFiles.Committed("Cashier", "Admin"))
             .Verify();

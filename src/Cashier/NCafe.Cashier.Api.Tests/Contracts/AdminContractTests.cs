@@ -13,6 +13,7 @@ public sealed class AdminContractTests(ITestOutputHelper output)
 {
     // One test writes every interaction for the pair. The provider uses the same descriptions.
     internal const string ProductCreated = "a product created message";
+    internal const string ProductChanged = "a product changed message";
     internal const string ProductDeleted = "a product deleted message";
 
     private static readonly Guid ProductId = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
@@ -29,12 +30,17 @@ public sealed class AdminContractTests(ITestOutputHelper output)
             var mediator = A.Fake<IMediator>();
             var subscriber = new ProductMessagesSubscriber(mediator);
 
-            await MessageExpectations.Expect<ProductCreatedMessage>(pact, ProductCreated, new ProductCreatedMessage(ProductId, "Latte", 3.5m), subscriber.Handle);
-            await MessageExpectations.Expect<ProductDeletedMessage>(pact, ProductDeleted, new ProductDeletedMessage(ProductId), subscriber.Handle);
+            // Declared in description order. Declared as created, changed, deleted, PactNet 5.0.1 wrote "a product changed
+            // message" into the pact twice.
+            await MessageExpectations.Expect<ProductChangedMessage>(pact, ProductChanged, new ProductChangedMessage(ProductId, "Latte", "Double shot", 4m, 1), subscriber.Handle);
+            await MessageExpectations.Expect<ProductCreatedMessage>(pact, ProductCreated, new ProductCreatedMessage(ProductId, "Latte", "Espresso and steamed milk", 3.5m, 0), subscriber.Handle);
+            await MessageExpectations.Expect<ProductDeletedMessage>(pact, ProductDeleted, new ProductDeletedMessage(ProductId, 2), subscriber.Handle);
 
-            A.CallTo(() => mediator.Send(new AddProductToCatalog(ProductId, "Latte", 3.5m), A<CancellationToken>._))
+            A.CallTo(() => mediator.Send(new RecordProductInCatalog(ProductId, "Latte", "Espresso and steamed milk", 3.5m, 0), A<CancellationToken>._))
                 .MustHaveHappenedOnceExactly();
-            A.CallTo(() => mediator.Send(new RemoveProductFromCatalog(ProductId), A<CancellationToken>._))
+            A.CallTo(() => mediator.Send(new RecordProductInCatalog(ProductId, "Latte", "Double shot", 4m, 1), A<CancellationToken>._))
+                .MustHaveHappenedOnceExactly();
+            A.CallTo(() => mediator.Send(new RemoveProductFromCatalog(ProductId, 2), A<CancellationToken>._))
                 .MustHaveHappenedOnceExactly();
 
             var committed = PactFiles.Committed("Cashier", "Admin");

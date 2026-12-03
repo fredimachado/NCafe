@@ -1,7 +1,8 @@
 using NCafe.Core.MessageBus;
+using System.Text.Json.Serialization;
 
 namespace NCafe.Cashier.Domain.Messages;
 
-// Cashier's own copy of Admin's contract (contracts/pacts/Cashier-Admin.json).
+// Cashier's own copy of Admin's contract (contracts/pacts/Cashier-Admin.json). JsonRequired: as ProductCreatedMessage.
 [Message("admin")]
-public sealed record ProductDeletedMessage(Guid Id) : IBusMessage;
+public sealed record ProductDeletedMessage(Guid Id, [property: JsonRequired] long Version) : IBusMessage;

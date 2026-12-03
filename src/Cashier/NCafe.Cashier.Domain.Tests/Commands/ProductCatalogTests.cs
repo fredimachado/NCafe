@@ -1,6 +1,7 @@
 using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Exceptions;
+using NCafe.Cashier.Domain.Queries;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.ReadModels;
@@ -15,30 +16,46 @@ namespace NCafe.Cashier.Domain.Tests.Commands;
 public class ProductCatalogTests
 {
     private readonly InMemoryCatalog _catalog = new();
-    private readonly AddProductToCatalogHandler _add;
+    private readonly RecordProductInCatalogHandler _record;
     private readonly RemoveProductFromCatalogHandler _remove;
     private readonly Guid _productId = Guid.NewGuid();
 
     public ProductCatalogTests()
     {
-        _add = new AddProductToCatalogHandler(_catalog);
+        _record = new RecordProductInCatalogHandler(_catalog);
         _remove = new RemoveProductFromCatalogHandler(_catalog);
     }
 
     [Fact]
     public async Task Created_ListsProduct()
     {
-        await Create();
+        await Deliver('C');
 
         var product = (await _catalog.GetById(_productId)).ShouldNotBeNull();
-        product.Name.ShouldBe("Latte");
-        product.Price.ShouldBe(3.5m);
-        product.IsDeleted.ShouldBeFalse();
+        (product.Name, product.Description, product.Price, product.Version, product.IsDeleted)
+            .ShouldBe(("Latte", "Espresso and milk", 3.5m, 0L, false));
     }
 
-    // Every distinct order of these deliveries (C = create, D = delete).
+    // Every distinct order of these deliveries: C = create v0, 1 = change v1, 2 = change v2, D = delete v3.
+    public static TheoryData<string> OrdersWithoutADelete => new(
+        new[] { "C12", "C112", "C122", "CC12", "12", "21", "2C1" }.SelectMany(Permutations).Distinct());
+
+    [Theory]
+    [MemberData(nameof(OrdersWithoutADelete))]
+    public async Task AnyOrder_EndsAtTheHighestRevisionDelivered(string deliveries)
+    {
+        foreach (var delivery in deliveries)
+        {
+            await Deliver(delivery);
+        }
+
+        var product = (await _catalog.GetById(_productId)).ShouldNotBeNull();
+        (product.Name, product.Description, product.Price, product.Version, product.IsDeleted)
+            .ShouldBe(("Flat white", "Velvet milk", 4.2m, 2L, false));
+    }
+
     public static TheoryData<string> OrdersWithADelete => new(
-        new[] { "CD", "CCD", "CDD", "CDCD" }.SelectMany(Permutations).Distinct());
+        new[] { "C12D", "C12DD", "CC1D", "2D1C", "D" }.SelectMany(Permutations).Distinct());
 
     [Theory]
     [MemberData(nameof(OrdersWithADelete))]
@@ -46,19 +63,13 @@ public class ProductCatalogTests
     {
         foreach (var delivery in deliveries)
         {
-            await (delivery == 'C' ? Create() : Delete());
+            await Deliver(delivery);
         }
 
-        (await _catalog.GetById(_productId)).ShouldNotBeNull().IsDeleted.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task CreatedTwice_KeepsOneListedProduct()
-    {
-        await Create();
-        await Create();
-
-        (await _catalog.GetAll()).ShouldHaveSingleItem().IsDeleted.ShouldBeFalse();
+        var product = (await _catalog.GetById(_productId)).ShouldNotBeNull();
+        product.IsDeleted.ShouldBeTrue();
+        product.Version.ShouldBe(3);
+        (await new GetProductsHandler(_catalog).Handle(new GetProducts(), CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -69,9 +80,9 @@ public class ProductCatalogTests
         A.CallTo(() => repository.GetById<Order>(order.Id, A<long>._)).Returns(order);
         var addItem = new AddItemToOrderHandler(repository, _catalog);
 
-        await Create();
+        await Deliver('C');
         await addItem.Handle(new AddItemToOrder(order.Id, _productId, 2, 0), CancellationToken.None);
-        await Delete();
+        await Deliver('D');
 
         await Should.ThrowAsync<ProductNotFoundException>(
             () => addItem.Handle(new AddItemToOrder(order.Id, _productId, 1, 1), CancellationToken.None));
@@ -82,37 +93,52 @@ public class ProductCatalogTests
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
     }
 
-    public static TheoryData<Guid, string, decimal> InvalidCreates => new()
+    public static TheoryData<Guid, string, string, decimal, long> InvalidRecords => new()
     {
-        { Guid.Empty, "Latte", 3.5m },
-        { Guid.NewGuid(), null, 3.5m },
-        { Guid.NewGuid(), " ", 3.5m },
-        { Guid.NewGuid(), "Latte", 0m },
-        { Guid.NewGuid(), "Latte", -1m },
+        { Guid.Empty, "Latte", "", 3.5m, 0 },
+        { Guid.NewGuid(), null, "", 3.5m, 0 },
+        { Guid.NewGuid(), " ", "", 3.5m, 0 },
+        { Guid.NewGuid(), "", "", 3.5m, 0 },
+        { Guid.NewGuid(), "Latte", null, 3.5m, 0 },
+        { Guid.NewGuid(), "Latte", "", 0m, 0 },
+        { Guid.NewGuid(), "Latte", "", -1m, 0 },
+        { Guid.NewGuid(), "Latte", "", 3.5m, -1 },
     };
 
     [Theory]
-    [MemberData(nameof(InvalidCreates))]
-    public async Task InvalidCreate_Throws_AndStoresNothing(Guid id, string name, decimal price)
+    [MemberData(nameof(InvalidRecords))]
+    public async Task InvalidRecord_Throws_AndStoresNothing(Guid id, string name, string description, decimal price, long version)
     {
         await Should.ThrowAsync<ArgumentException>(
-            () => _add.Handle(new AddProductToCatalog(id, name, price), CancellationToken.None));
+            () => _record.Handle(new RecordProductInCatalog(id, name, description, price, version), CancellationToken.None));
 
         (await _catalog.GetAll()).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task DeleteWithEmptyId_Throws()
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, -1)]
+    public async Task DeleteWithEmptyIdOrNegativeVersion_Throws(bool emptyId, long version)
     {
+        var id = emptyId ? Guid.Empty : _productId;
+
         await Should.ThrowAsync<ArgumentException>(
-            () => _remove.Handle(new RemoveProductFromCatalog(Guid.Empty), CancellationToken.None));
+            () => _remove.Handle(new RemoveProductFromCatalog(id, version), CancellationToken.None));
 
         (await _catalog.GetAll()).ShouldBeEmpty();
     }
 
-    private Task Create() => _add.Handle(new AddProductToCatalog(_productId, "Latte", 3.5m), CancellationToken.None);
+    private Task Deliver(char delivery) => delivery switch
+    {
+        'C' => Record("Latte", "Espresso and milk", 3.5m, 0),
+        '1' => Record("Latte", "Double shot", 4.0m, 1),
+        '2' => Record("Flat white", "Velvet milk", 4.2m, 2),
+        'D' => _remove.Handle(new RemoveProductFromCatalog(_productId, 3), CancellationToken.None),
+        _ => throw new ArgumentOutOfRangeException(nameof(delivery)),
+    };
 
-    private Task Delete() => _remove.Handle(new RemoveProductFromCatalog(_productId), CancellationToken.None);
+    private Task Record(string name, string description, decimal price, long version) =>
+        _record.Handle(new RecordProductInCatalog(_productId, name, description, price, version), CancellationToken.None);
 
     private static IEnumerable<string> Permutations(string items) => items.Length <= 1
         ? [items]

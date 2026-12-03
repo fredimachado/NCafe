@@ -6,9 +6,52 @@
     {
       "contents": {
         "content": {
+          "Description": "Double shot",
           "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
           "Name": "Latte",
-          "Price": 3.5
+          "Price": 4,
+          "Version": 1
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a product changed message",
+      "matchingRules": {
+        "body": {
+          "$": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.Id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "exchange": "admin",
+        "routingKey": "product_changed_message"
+      },
+      "pending": false,
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "Description": "Espresso and steamed milk",
+          "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+          "Name": "Latte",
+          "Price": 3.5,
+          "Version": 0
         },
         "contentType": "application/json",
         "encoded": false
@@ -45,7 +88,8 @@
     {
       "contents": {
         "content": {
-          "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+          "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+          "Version": 2
         },
         "contentType": "application/json",
         "encoded": false

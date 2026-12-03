@@ -27,8 +27,8 @@ internal sealed class AddItemToOrderHandler(
     {
         var order = await _repository.GetById<Order>(command.OrderId, command.Version) ?? throw new OrderNotFoundException(command.OrderId);
         var product = await _productReadRepository.GetById(command.ProductId);
-        // Deleted takes effect for new adds once the tombstone is visible in the catalog; lines already on an order keep
-        // their own name and price.
+        // Edits and deletes take effect for new lines once applied to the catalog; lines already on an order keep their
+        // own name and price.
         if (product is null or { IsDeleted: true })
         {
             throw new ProductNotFoundException(command.ProductId);
