@@ -558,11 +558,11 @@ digits and `-`) names each service's part of Redis, so services can share one Re
 **When Redis goes back in time.** Redis writes an append-only file every second (`appendonly yes`, `appendfsync everysec`),
 so a crash or kill loses about one second of commits. A lost commit, a deleted key or a Redis restored from an older backup
 moves a projection's read models and its checkpoint back together, so the read side stays consistent, only older. A projection
-notices at its next event: it finds a checkpoint other than the one it expects, logs an Error saying the read side changed,
+notices at its next mapped event: it finds a checkpoint other than the one it expects, logs an Error saying the read side changed,
 subscribes again from the stored checkpoint (from the start if the key is gone) and rebuilds what was lost. Until that next
 event, an idle projection does not notice and the API serves the older read side. To rebuild a projected read side on
-purpose, delete its key (ex.: `DEL admin:product`) and create or change something of that type. This does not apply to
-`cashier:product`.
+purpose, delete its key and trigger a mapped event or restart the API. For example, run `DEL cashier:order`, then place
+an order or restart the Cashier API. This does not apply to `cashier:product`.
 
 Cashier's catalog has no checkpoint and cannot rebuild itself. Its acknowledged writes survive a crash, because each is
 fsynced before the message is acknowledged. A deleted key, a lost volume or a Redis restored from an older backup loses
