@@ -204,6 +204,35 @@ test('a cancel that arrives before the order’s announcement keeps it off the s
   expect(screen.queryByText('New order · Ben')).not.toBeInTheDocument()
 })
 
+test('suppresses the ready toast when cancellation arrives before the Complete response', async () => {
+  const prepared = deferResponse(() => new Response(null, { status: 201 }))
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return Response.json([ana])
+    if (url === `${baristaBaseAddress}/orders/prepared`) return prepared.respond()
+    throw new Error(`Unexpected URL ${url}`)
+  })
+  vi.stubGlobal('fetch', fetch)
+  const queryClient = new QueryClient()
+  const user = userEvent.setup()
+  renderBarista(queryClient)
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+    `${baristaBaseAddress}/orders/prepared`, expect.objectContaining({ method: 'POST' }),
+  ))
+
+  cancelOrder(ana.id)
+  expect(await screen.findByText("Ana's order was canceled")).toBeInTheDocument()
+  expect(screen.getByText('Stop preparing it.')).toBeInTheDocument()
+
+  prepared.release()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+
+  expect(screen.queryByText("Ana's order is ready")).not.toBeInTheDocument()
+  expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
+})
+
 test('restores a failed completion and keeps orders that arrived while it was pending', async () => {
   const prepared = deferResponse(() => new Response(null, { status: 500 }))
   vi.stubGlobal('fetch', vi.fn((url: string) => {
