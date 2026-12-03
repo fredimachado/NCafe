@@ -92,6 +92,41 @@ internal sealed class Order : AggregateRoot
         RaiseEvent(new OrderPlaced(Id, customer, placedAt, items));
     }
 
+    // Barista's progress only moves an order forward: Placed -> Preparing -> Completed, or Placed -> Completed.
+    // Its messages arrive at least once and in any order across queues, so a step already reached or passed changes nothing.
+    public void StartPreparation(DateTimeOffset startedAt)
+    {
+        Guard.Against.Default(startedAt);
+
+        switch (Status)
+        {
+            case OrderStatus.Placed:
+                RaiseEvent(new OrderPreparationStarted(Id, startedAt));
+                return;
+            case OrderStatus.Preparing or OrderStatus.Completed:
+                return;
+            default:
+                // New, and Canceled until 6.3 decides what progress means for a canceled order.
+                throw new CannotPrepareOrderException(Id);
+        }
+    }
+
+    public void Complete(DateTimeOffset completedAt)
+    {
+        Guard.Against.Default(completedAt);
+
+        switch (Status)
+        {
+            case OrderStatus.Placed or OrderStatus.Preparing:
+                RaiseEvent(new OrderCompleted(Id, completedAt));
+                return;
+            case OrderStatus.Completed:
+                return;
+            default:
+                throw new CannotPrepareOrderException(Id);
+        }
+    }
+
     private void Apply(OrderCreated @event)
     {
         Id = @event.Id;
@@ -133,4 +168,8 @@ internal sealed class Order : AggregateRoot
         Customer = @event.Customer;
         PlacedAt = @event.PlacedAt;
     }
+
+    private void Apply(OrderPreparationStarted @event) => Status = OrderStatus.Preparing;
+
+    private void Apply(OrderCompleted @event) => Status = OrderStatus.Completed;
 }
