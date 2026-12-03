@@ -138,16 +138,8 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         var secondReceived = new TaskCompletionSource<TestMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sentinelReceived = new TaskCompletionSource<TestMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var finishSentinel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var sentinelFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var draining = Signal();
         var scopes = new List<AttemptScopeMarker>();
-        var finishedDeliveries = 0;
-        using var deliveries = ObserveFinishedDeliveries(() =>
-        {
-            if (++finishedDeliveries == 3)
-            {
-                sentinelFinished.TrySetResult();
-            }
-        });
 
         using (var host = CreateConsumerHost(async (services, message) =>
         {
@@ -170,7 +162,7 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
                 sentinelReceived.TrySetResult(message);
                 await finishSentinel.Task.WaitAsync(TimeSpan.FromSeconds(30));
             }
-        }))
+        }, consumerLog: Draining(draining)))
         {
             await host.StartAsync();
 
@@ -185,9 +177,10 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
             // At prefetch 1 the broker delivers the sentinel only after the second message is settled.
             await PublishAsync(host, sentinel);
             (await sentinelReceived.Task.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(sentinel);
-            await host.StopAsync();
+            var stop = host.StopAsync();
+            await draining.Task.WaitAsync(TimeSpan.FromSeconds(30));
             finishSentinel.SetResult();
-            await sentinelFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await stop;
         }
 
         await using var connection = await broker.ConnectAsync();
@@ -307,22 +300,21 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var deliveryFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var draining = Signal();
         var message = new TestMessage(Guid.NewGuid());
-        using (var deliveries = ObserveFinishedDeliveries(() => deliveryFinished.TrySetResult()))
         using (var host = CreateConsumerHost((_, _) =>
         {
             started.TrySetResult();
             return failAttempt.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        }, maxAttempts: 1))
+        }, maxAttempts: 1, consumerLog: Draining(draining)))
         {
             await host.StartAsync();
             await PublishAsync(host, message);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await host.StopAsync();
+            var stop = host.StopAsync();
+            await draining.Task.WaitAsync(TimeSpan.FromSeconds(30));
             failAttempt.SetException(new TimeoutException());
-            // Wait for the callback to settle or leave the delivery before closing its channel.
-            await deliveryFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await stop;
         }
 
         var body = await ReceiveBodyAsync(Queue);
@@ -388,6 +380,69 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         handled.Select(h => h.Host).Distinct().Count().ShouldBe(2);
         (await PassiveDeclare(Queue)).MessageCount.ShouldBe(0u);
         (await PassiveDeclare(DeadLetterQueue)).MessageCount.ShouldBe(0u);
+    }
+
+    [Fact]
+    public async Task StopWhileHandling_CancelsTheConsumerWaitsForTheHandlerAndAcks()
+    {
+        var m1 = new TestMessage(Guid.NewGuid());
+        var m2 = new TestMessage(Guid.NewGuid());
+        var handledByA = new ConcurrentQueue<Guid>();
+        var handledByB = new ConcurrentQueue<Guid>();
+        var aHolding = Signal();
+        var release = Signal();
+        var draining = Signal();
+        var bFinished = Signal();
+
+        using (var a = CreateConsumerHost(async (_, message) =>
+        {
+            handledByA.Enqueue(message.Id);
+            aHolding.TrySetResult();
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }, consumerLog: Draining(draining)))
+        {
+            await a.StartAsync();
+            await PublishAsync(a, m1);
+            await aHolding.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            // At prefetch 1 the held m1 keeps m2 ready on the queue.
+            await PublishAsync(a, m2);
+
+            var stop = a.StopAsync();
+            // Logged after the broker confirmed the consumer's cancel. A quorum queue keeps counting a cancelled consumer
+            // in its declare-ok while it holds an unacked delivery (m1), so the cancel is read from the consumer listing.
+            await draining.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            (await broker.ListConsumerTagsAsync(Queue)).ShouldBeEmpty();
+            (await PassiveDeclare(Queue)).MessageCount.ShouldBe(1u);
+            stop.IsCompleted.ShouldBeFalse();
+
+            release.SetResult();
+            await stop;
+        }
+
+        // An unacknowledged m1 would be back on the queue next to m2.
+        (await PassiveDeclare(Queue)).MessageCount.ShouldBe(1u);
+
+        using (var b = CreateConsumerHost((_, message) =>
+        {
+            handledByB.Enqueue(message.Id);
+            return Task.CompletedTask;
+        }, consumerLog: new ConsumerLog((_, _) => { }, onMessage: text =>
+        {
+            if (text == "Finished processing message.")
+            {
+                bFinished.TrySetResult();
+            }
+        })))
+        {
+            await b.StartAsync();
+            await bFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await b.StopAsync();
+        }
+
+        (await PassiveDeclare(Queue)).MessageCount.ShouldBe(0u);
+        (await PassiveDeclare(DeadLetterQueue)).MessageCount.ShouldBe(0u);
+        handledByA.ShouldBe([m1.Id]);
+        handledByB.ShouldBe([m2.Id]);
     }
 
     [Fact]
@@ -470,24 +525,6 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
         => host.Services.GetRequiredService<RabbitMqPublisher>()
             .Publish(message, new MessageIdentity(Guid.NewGuid(), message.Id), TimeSpan.FromSeconds(30), CancellationToken.None);
 
-    private ActivityListener ObserveFinishedDeliveries(Action onFinished)
-    {
-        var listener = new ActivityListener
-        {
-            ShouldListenTo = source => source.Name == RabbitMQActivitySource.SubscriberSourceName,
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStopped = activity =>
-            {
-                if (Equals(activity.GetTagItem("messaging.destination.name"), _exchange))
-                {
-                    onFinished();
-                }
-            },
-        };
-        ActivitySource.AddActivityListener(listener);
-        return listener;
-    }
-
     private async Task<QueueDeclareOk> PassiveDeclare(string queue)
     {
         await using var connection = await broker.ConnectAsync();
@@ -496,6 +533,15 @@ public sealed class RabbitMqConsumerTests(RabbitMqBrokerFixture broker) : IClass
     }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Completes when StopAsync starts waiting for one delivery in flight.
+    private static ConsumerLog Draining(TaskCompletionSource draining) => new((_, _) => { }, onMessage: text =>
+    {
+        if (text.StartsWith("Stopping: waiting for 1 ", StringComparison.Ordinal))
+        {
+            draining.TrySetResult();
+        }
+    });
 
     private async Task<byte[]> ReceiveBodyAsync(string queue)
     {
@@ -589,6 +635,17 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
     public string ConnectionString => _container.GetConnectionString();
 
     public Task<IConnection> ConnectAsync() => new ConnectionFactory { Uri = new Uri(ConnectionString) }.CreateConnectionAsync();
+
+    // The broker's own consumer listing; unlike a queue's declare-ok count it leaves out cancelled consumers.
+    public async Task<string[]> ListConsumerTagsAsync(string queue)
+    {
+        var result = await _container.ExecAsync(["rabbitmqctl", "list_consumers", "--quiet", "--no-table-headers", "queue_name", "consumer_tag"]);
+        result.ExitCode.ShouldBe(0, result.Stderr);
+        return [.. result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split('\t'))
+            .Where(columns => columns[0] == queue)
+            .Select(columns => columns[1])];
+    }
 
     public Task PauseAsync() => _container.PauseAsync();
 
