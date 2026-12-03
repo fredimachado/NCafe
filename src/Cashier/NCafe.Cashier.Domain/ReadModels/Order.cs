@@ -11,6 +11,7 @@ public sealed class Order : AggregateReadModel
     public decimal Total { get; set; }
     public OrderStatus Status { get; set; }
     public DateTimeOffset PlacedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
 }
 
 public sealed class OrderLine
@@ -28,4 +29,5 @@ public enum OrderStatus
     Placed,
     Preparing,
     Completed,
+    HandedOver,
 }

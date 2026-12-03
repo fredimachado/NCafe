@@ -118,6 +118,64 @@ public class OrderTests
         order.Status.ShouldBe(OrderStatus.Completed);
     }
 
+    [Fact]
+    public void HandOver_OnCompletedOrder_RaisesOrderHandedOver()
+    {
+        var order = PlacedOrder();
+        var handedOverAt = DateTimeOffset.UtcNow;
+        order.Complete(handedOverAt.AddMinutes(-1));
+
+        order.HandOver(handedOverAt);
+
+        var @event = order.GetPendingEvents().Last().ShouldBeOfType<OrderHandedOver>();
+        @event.Id.ShouldBe(order.Id);
+        @event.HandedOverAt.ShouldBe(handedOverAt);
+        order.Status.ShouldBe(OrderStatus.HandedOver);
+    }
+
+    [Theory]
+    [InlineData(nameof(OrderStatus.New))]
+    [InlineData(nameof(OrderStatus.Placed))]
+    [InlineData(nameof(OrderStatus.Preparing))]
+    public void HandOver_BeforeItIsReady_Throws(string status)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var initialStatus = Enum.Parse<OrderStatus>(status);
+        var order = initialStatus == OrderStatus.New ? new Order(Guid.NewGuid(), "cashier-1", now) : PlacedOrder();
+        if (initialStatus == OrderStatus.Preparing)
+        {
+            order.StartPreparation(now);
+        }
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotHandOverOrderException>(() => order.HandOver(now)).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(initialStatus);
+    }
+
+    [Fact]
+    public void HandOver_Twice_RaisesOneEvent()
+    {
+        var order = PlacedOrder();
+        var now = DateTimeOffset.UtcNow;
+        order.Complete(now);
+
+        order.HandOver(now.AddMinutes(1));
+        order.HandOver(now.AddMinutes(2));
+
+        order.GetPendingEvents().OfType<OrderHandedOver>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void HandOver_WithDefaultTime_ThrowsArgumentException()
+    {
+        var order = PlacedOrder();
+        order.Complete(DateTimeOffset.UtcNow);
+
+        Should.Throw<ArgumentException>(() => order.HandOver(default));
+    }
+
     // S = Barista's start message, C = its completion message, in the order and repetition they arrive.
     [Theory]
     [InlineData("S", false)]
@@ -152,6 +210,34 @@ public class OrderTests
         appended.OfType<OrderPreparationStarted>().Count().ShouldBeLessThanOrEqualTo(1);
         appended.OfType<OrderCompleted>().Count().ShouldBeLessThanOrEqualTo(1);
         appended.SkipWhile(e => e is not OrderCompleted).Skip(1).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("S")]
+    [InlineData("C")]
+    [InlineData("CS")]
+    public void BaristaProgress_AfterHandOver_ChangesNothing(string steps)
+    {
+        var order = PlacedOrder();
+        var now = DateTimeOffset.UtcNow;
+        order.Complete(now);
+        order.HandOver(now.AddMinutes(1));
+        var before = order.GetPendingEvents().Count;
+
+        foreach (var step in steps)
+        {
+            if (step == 'S')
+            {
+                order.StartPreparation(now);
+            }
+            else
+            {
+                order.Complete(now);
+            }
+        }
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.HandedOver);
     }
 
     [Fact]

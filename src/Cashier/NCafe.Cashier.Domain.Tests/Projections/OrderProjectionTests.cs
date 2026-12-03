@@ -78,6 +78,41 @@ public class OrderProjectionTests
     }
 
     [Fact]
+    public void Completing_RecordsWhenTheOrderBecameReady()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        projection.Apply(order.GetPendingEvents());
+        projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBeNull();
+
+        order.StartPreparation(PlacedAt.AddMinutes(1));
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+        projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBeNull();
+
+        var completedAt = PlacedAt.AddMinutes(2);
+        order.Complete(completedAt);
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+
+        projection.Models.Values.ShouldHaveSingleItem().CompletedAt.ShouldBe(completedAt);
+    }
+
+    [Fact]
+    public void HandingOver_MovesTheOrderToHandedOver()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        var completedAt = PlacedAt.AddMinutes(2);
+        order.Complete(completedAt);
+        order.HandOver(completedAt.AddMinutes(1));
+
+        projection.Apply(order.GetPendingEvents());
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Status.ShouldBe(OrderStatus.HandedOver);
+        model.CompletedAt.ShouldBe(completedAt);
+    }
+
+    [Fact]
     public void EveryOrderEventAfterTheCart_IsProjected()
     {
         var projection = CreateReplay();
@@ -91,18 +126,21 @@ public class OrderProjectionTests
         projection.MappedEvents.OrderBy(type => type.Name).ShouldBe(expected);
     }
 
-    [Fact]
-    public void Status_IsStoredAndReadByName()
+    [Theory]
+    [InlineData("Preparing")]
+    [InlineData("HandedOver")]
+    public void Status_IsStoredAndReadByName(string name)
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
-        var json = JsonSerializer.Serialize(new Order { Status = OrderStatus.Preparing }, options);
+        var order = JsonSerializer.Deserialize<Order>($$"""{"status":"{{name}}"}""", options);
+        order.Status.ToString().ShouldBe(name);
+        var json = JsonSerializer.Serialize(order, options);
 
         using var document = JsonDocument.Parse(json);
         var status = document.RootElement.GetProperty("status");
         status.ValueKind.ShouldBe(JsonValueKind.String);
-        status.GetString().ShouldBe("Preparing");
-        JsonSerializer.Deserialize<Order>(json, options).Status.ShouldBe(OrderStatus.Preparing);
+        status.GetString().ShouldBe(name);
     }
 
     [Fact]

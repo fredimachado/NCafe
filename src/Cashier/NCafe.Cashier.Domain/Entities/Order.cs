@@ -12,7 +12,8 @@ internal enum OrderStatus
     Canceled,
     Placed,
     Preparing,
-    Completed
+    Completed,
+    HandedOver
 }
 
 internal sealed class Order : AggregateRoot
@@ -95,8 +96,8 @@ internal sealed class Order : AggregateRoot
         RaiseEvent(new OrderPlaced(Id, customer, placedAt, items, Total));
     }
 
-    // Barista's progress only moves an order forward: Placed -> Preparing -> Completed, or Placed -> Completed.
-    // Its messages arrive at least once and in any order across queues, so a step already reached or passed changes nothing.
+    // An order moves forward from Placed to Preparing, Completed and HandedOver. Barista's messages can arrive out
+    // of order or be redelivered, so a step already reached or passed changes nothing, including after hand-over.
     public void StartPreparation(DateTimeOffset startedAt)
     {
         Guard.Against.Default(startedAt);
@@ -106,7 +107,7 @@ internal sealed class Order : AggregateRoot
             case OrderStatus.Placed:
                 RaiseEvent(new OrderPreparationStarted(Id, startedAt));
                 return;
-            case OrderStatus.Preparing or OrderStatus.Completed:
+            case OrderStatus.Preparing or OrderStatus.Completed or OrderStatus.HandedOver:
                 return;
             default:
                 // New, and Canceled until 6.3 decides what progress means for a canceled order.
@@ -123,10 +124,26 @@ internal sealed class Order : AggregateRoot
             case OrderStatus.Placed or OrderStatus.Preparing:
                 RaiseEvent(new OrderCompleted(Id, completedAt));
                 return;
-            case OrderStatus.Completed:
+            case OrderStatus.Completed or OrderStatus.HandedOver:
                 return;
             default:
                 throw new CannotPrepareOrderException(Id);
+        }
+    }
+
+    public void HandOver(DateTimeOffset handedOverAt)
+    {
+        Guard.Against.Default(handedOverAt);
+
+        switch (Status)
+        {
+            case OrderStatus.Completed:
+                RaiseEvent(new OrderHandedOver(Id, handedOverAt));
+                return;
+            case OrderStatus.HandedOver:
+                return;
+            default:
+                throw new CannotHandOverOrderException(Id);
         }
     }
 
@@ -175,4 +192,6 @@ internal sealed class Order : AggregateRoot
     private void Apply(OrderPreparationStarted @event) => Status = OrderStatus.Preparing;
 
     private void Apply(OrderCompleted @event) => Status = OrderStatus.Completed;
+
+    private void Apply(OrderHandedOver @event) => Status = OrderStatus.HandedOver;
 }
