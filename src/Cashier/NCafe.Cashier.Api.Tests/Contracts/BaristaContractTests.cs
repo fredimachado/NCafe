@@ -72,16 +72,21 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
         PactFiles.RequireUsageTrackingDisabled();
         var placed = PlacedOrderEvent();
         var canceled = CanceledOrderEvent();
+        var remade = RemakeRequestedEvent();
         // The relay uses the stored event ID and aggregate ID.
         var placedIdentity = new MessageIdentity(Guid.NewGuid(), placed.Id);
         var canceledIdentity = new MessageIdentity(Guid.NewGuid(), canceled.Id);
+        var remadeIdentity = new MessageIdentity(Guid.NewGuid(), remade.Id);
         var publishedPlaced = await PublishCapture.PublishAsync(Configuration, PublishedFor(placed), placedIdentity);
         var publishedCanceled = await PublishCapture.PublishAsync(Configuration, PublishedFor(canceled), canceledIdentity);
+        var publishedRemade = await PublishCapture.PublishAsync(Configuration, PublishedFor(remade), remadeIdentity);
 
         publishedPlaced.MessageId.ShouldBe(placedIdentity.MessageId.ToString());
         publishedPlaced.CorrelationId.ShouldBe(placedIdentity.CorrelationId.ToString());
         publishedCanceled.MessageId.ShouldBe(canceledIdentity.MessageId.ToString());
         publishedCanceled.CorrelationId.ShouldBe(canceledIdentity.CorrelationId.ToString());
+        publishedRemade.MessageId.ShouldBe(remadeIdentity.MessageId.ToString());
+        publishedRemade.CorrelationId.ShouldBe(remadeIdentity.CorrelationId.ToString());
 
         PactFiles.VerifyExclusively(() =>
         {
@@ -91,7 +96,8 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
                 .WithHttpEndpoint(new Uri("http://localhost"))
                 .WithMessages(scenarios => scenarios
                     .Add("an order placed message", builder => Scenario(builder, publishedPlaced))
-                    .Add("an order canceled message", builder => Scenario(builder, publishedCanceled)))
+                    .Add("an order canceled message", builder => Scenario(builder, publishedCanceled))
+                    .Add("an order remake requested message", builder => Scenario(builder, publishedRemade)))
                 .WithFileSource(PactFiles.Committed("Barista", "Cashier"))
                 .Verify();
         });
@@ -125,5 +131,15 @@ public sealed class BaristaContractTests(CashierWebApplicationFactory<Program> f
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
         order.Cancel(DateTimeOffset.Parse("2026-12-03T10:05:00+00:00"));
         return order.GetPendingEvents().Last().ShouldBeOfType<OrderCanceled>();
+    }
+
+    private static Event RemakeRequestedEvent()
+    {
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Mocha", 1, 4m));
+        order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
+        order.Complete(DateTimeOffset.UtcNow, remake: 0);
+        order.RequestRemake(DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
+        return order.GetPendingEvents().Last().ShouldBeOfType<OrderRemakeRequested>();
     }
 }

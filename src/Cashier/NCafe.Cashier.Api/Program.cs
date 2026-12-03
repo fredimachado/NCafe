@@ -100,6 +100,10 @@ app.MapPost("/orders/cancel", async (IMediator mediator, CancelOrder command) =>
     Results.Accepted(value: await mediator.Send(command)))
 .WithName("CancelOrder");
 
+app.MapPost("/orders/remake", async (IMediator mediator, RequestRemake command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("RequestRemake");
+
 app.MapPost("/orders/refund", async (IMediator mediator, RefundOrder command) =>
     Results.Accepted(value: await mediator.Send(command)))
 .WithName("RefundOrder");

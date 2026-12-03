@@ -104,6 +104,19 @@ public class BaristaSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     }
 
     [Fact]
+    public async Task OrderPrepared_FromAnEarlierPreparation_IsAcknowledgedWithoutSaving()
+    {
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        A.CallTo(() => factory.FakeRepository.GetLatest<Order>(id))
+            .ReturnsLazily(() => PlacedOrder(id, o => o.Complete(now, remake: 0), o => o.RequestRemake(now)));
+
+        await Deliver(new OrderPreparedMessage(id, now, Remake: 0)).WaitAsync(Timeout);
+
+        A.CallTo(() => factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == id))).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task OrderPrepared_ForAnUnrequestedRemake_Throws()
     {
         var id = Guid.NewGuid();

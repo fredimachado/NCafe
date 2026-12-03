@@ -89,6 +89,29 @@ public class GetReadyOrdersTests
         (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ARemadeOrder_LeavesTheReadyListUntilItIsCompletedAgain()
+    {
+        var projection = new ProjectionReplay<Order>();
+        OrderProjection.Register(projection);
+        var order = new OrderEntity(Guid.NewGuid(), "cashier-1", PlacedAt.AddMinutes(-1));
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.PlaceOrder(new Customer("Ana"), PlacedAt);
+        order.Complete(PlacedAt.AddMinutes(1), remake: 0);
+        var requested = order.RequestCharge(new PaymentToken("tok_approve"), PlacedAt.AddMinutes(2));
+        order.RecordPayment(requested.Charge, new PaymentResult.Approved("ref-1"), PlacedAt.AddMinutes(2));
+        projection.Apply(order.GetPendingEvents());
+        (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldHaveSingleItem().Id.ShouldBe(order.Id);
+
+        order.RequestRemake(PlacedAt.AddMinutes(3));
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+        (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldBeEmpty();
+
+        order.Complete(PlacedAt.AddMinutes(5), remake: 1);
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+        (await GetReadyOrdersFrom([.. projection.Models.Values])).ShouldHaveSingleItem().Id.ShouldBe(order.Id);
+    }
+
     private static Order ReadyOrder(DateTimeOffset placedAt, DateTimeOffset completedAt) =>
         new()
         {

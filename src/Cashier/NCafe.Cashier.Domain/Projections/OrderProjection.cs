@@ -36,6 +36,13 @@ public static class OrderProjection
             order.Status = OrderStatus.Canceled;
             order.CanceledAt = @event.CanceledAt;
         });
+        projection.OnUpdate<OrderRemakeRequested>(@event => @event.Id, (@event, order) =>
+        {
+            order.Status = OrderStatus.Placed;
+            order.Remake = @event.Remake;
+            // GetReadyOrders reads it; the remake's OrderCompleted sets it again.
+            order.CompletedAt = null;
+        });
         projection.OnUpdate<OrderRefunded>(@event => @event.Id, (_, order) =>
         {
             order.Payment = PaymentStatus.Refunded;

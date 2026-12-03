@@ -305,6 +305,41 @@ public class OrderProjectionTests
         JsonSerializer.Serialize(projection.Models.Values.ShouldHaveSingleItem()).ShouldBe(placed);
     }
 
+    [Fact]
+    public void Remaking_PutsTheViewBackToPlacedWithItsRemakeAndNoCompletionTime()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        order.Complete(PlacedAt.AddMinutes(2), remake: 0);
+        projection.Apply(order.GetPendingEvents());
+
+        order.RequestRemake(PlacedAt.AddMinutes(3));
+        projection.Apply(order.GetPendingEvents().TakeLast(1));
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Status.ShouldBe(OrderStatus.Placed);
+        model.Remake.ShouldBe(1);
+        model.CompletedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void CompletingARemake_RecordsTheNewCompletionTime()
+    {
+        var projection = CreateReplay();
+        var order = PlacedOrder();
+        order.Complete(PlacedAt.AddMinutes(2), remake: 0);
+        order.RequestRemake(PlacedAt.AddMinutes(3));
+        var completedAgainAt = PlacedAt.AddMinutes(6);
+        order.Complete(completedAgainAt, remake: 1);
+
+        projection.Apply(order.GetPendingEvents());
+
+        var model = projection.Models.Values.ShouldHaveSingleItem();
+        model.Status.ShouldBe(OrderStatus.Completed);
+        model.Remake.ShouldBe(1);
+        model.CompletedAt.ShouldBe(completedAgainAt);
+    }
+
     private static ProjectionReplay<Order> CreateReplay()
     {
         var projection = new ProjectionReplay<Order>();

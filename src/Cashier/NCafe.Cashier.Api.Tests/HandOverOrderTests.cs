@@ -73,6 +73,26 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
     }
 
     [Fact]
+    public async Task HandOver_AfterARemake_ReturnsConflictProblem()
+    {
+        var order = PlacedOrder();
+        var now = DateTimeOffset.UtcNow;
+        order.Complete(now, remake: 0);
+        order.RecordPayment(order.RequestCharge(new PaymentToken("tok_approve"), now).Charge, new PaymentResult.Approved("ref-1"), now);
+        order.RequestRemake(now);
+        A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 3 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await ReadProblem(response);
+        problem.Type.ShouldBe("https://tools.ietf.org/html/rfc9110#section-15.5.10");
+        problem.Detail.ShouldBe($"Cannot hand over order '{order.Id}' before it is ready.");
+        A.CallTo(() => factory.FakeRepository.Save(order)).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task HandOver_UnpaidReadyOrder_ReturnsConflictProblem()
     {
         var order = PlacedOrder();

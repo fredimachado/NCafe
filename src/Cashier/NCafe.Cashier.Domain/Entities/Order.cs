@@ -241,14 +241,32 @@ internal sealed class Order : AggregateRoot
     // The attempt advances only when an answer is stored, so a lost save repeats the same key.
     private RefundCharge NextRefund => new(Id, RefundAttempts + 1, PaidAmount, PaymentReference);
 
-    // Barista's progress messages carry the remake they belong to. Within one remake an order moves forward from
-    // Placed to Preparing, Completed and HandedOver; the messages can arrive out of order or be redelivered, so a step
-    // already reached or passed changes nothing, including after hand-over. Barista may also start or finish a drink
-    // before it hears of a cancel; that drink is written off, so progress on a canceled order changes nothing either.
+    // Completed: the drink came out wrong before pickup. HandedOver: the customer brought it back. The order goes back to
+    // Placed under the next remake number, so Barista makes it again; payment is untouched, so there is no second charge.
+    public void RequestRemake(DateTimeOffset requestedAt)
+    {
+        Guard.Against.Default(requestedAt);
+
+        if (Status is not (OrderStatus.Completed or OrderStatus.HandedOver))
+        {
+            throw new CannotRemakeOrderException(Id);
+        }
+
+        RaiseEvent(new OrderRemakeRequested(Id, Remake + 1, requestedAt));
+    }
+
+    // Barista's progress messages carry the remake they belong to; one from an earlier preparation changes nothing.
+    // Within one remake an order moves forward from Placed to Preparing, Completed and HandedOver; the messages can arrive
+    // out of order or be redelivered, so a step already reached or passed changes nothing, including after hand-over.
+    // Barista may also start or finish a drink before it hears of a cancel; that drink is written off, so progress on a
+    // canceled order changes nothing either.
     public void StartPreparation(DateTimeOffset startedAt, int remake)
     {
         Guard.Against.Default(startedAt);
-        EnsureRemakeWasRequested(remake);
+        if (!IsCurrentRemake(remake))
+        {
+            return;
+        }
 
         switch (Status)
         {
@@ -266,7 +284,10 @@ internal sealed class Order : AggregateRoot
     public void Complete(DateTimeOffset completedAt, int remake)
     {
         Guard.Against.Default(completedAt);
-        EnsureRemakeWasRequested(remake);
+        if (!IsCurrentRemake(remake))
+        {
+            return;
+        }
 
         switch (Status)
         {
@@ -280,7 +301,7 @@ internal sealed class Order : AggregateRoot
         }
     }
 
-    private void EnsureRemakeWasRequested(int remake)
+    private bool IsCurrentRemake(int remake)
     {
         Guard.Against.Negative(remake);
 
@@ -290,6 +311,9 @@ internal sealed class Order : AggregateRoot
         {
             throw new ArgumentOutOfRangeException(nameof(remake), remake, $"Order '{Id}' has no remake {remake}; its latest is {Remake}.");
         }
+
+        // Lower: an earlier preparation's late or repeated message. That drink was replaced by the remake.
+        return remake == Remake;
     }
 
     public void HandOver(DateTimeOffset handedOverAt)
@@ -357,6 +381,12 @@ internal sealed class Order : AggregateRoot
     private void Apply(OrderCompleted @event) => Status = OrderStatus.Completed;
 
     private void Apply(OrderHandedOver @event) => Status = OrderStatus.HandedOver;
+
+    private void Apply(OrderRemakeRequested @event)
+    {
+        Status = OrderStatus.Placed;
+        Remake = @event.Remake;
+    }
 
     private void Apply(OrderAbandoned @event) => Status = OrderStatus.Abandoned;
 
