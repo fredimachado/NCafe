@@ -2,6 +2,7 @@ using FakeItEasy;
 using Microsoft.AspNetCore.Mvc;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.Exceptions;
 using Shouldly;
@@ -18,19 +19,21 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
     public async Task HandOver_ReadyOrder_SavesItHandedOverAndReturnsAccepted()
     {
         var order = PlacedOrder();
-        order.Complete(DateTimeOffset.UtcNow);
-        A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);
+        var now = DateTimeOffset.UtcNow;
+        order.Complete(now);
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), now);
         A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 4)).Returns(order);
+        A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 5)).Returns(order);
         // The factory's strict broker fake fails the request if it tries to publish.
         using var client = factory.CreateClient();
 
-        using var response = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 3 });
+        using var response = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 4 });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await response.Content.ReadAsStringAsync()).ShouldBeEmpty();
         order.Status.ShouldBe(OrderStatus.HandedOver);
 
-        using var repeat = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 4 });
+        using var repeat = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 5 });
 
         repeat.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await repeat.Content.ReadAsStringAsync()).ShouldBeEmpty();
@@ -66,6 +69,23 @@ public class HandOverOrderTests(CashierWebApplicationFactory<Program> factory) :
         var problem = await ReadProblem(response);
         problem.Type.ShouldBe("https://tools.ietf.org/html/rfc9110#section-15.5.10");
         problem.Detail.ShouldBe($"Cannot hand over order '{order.Id}' before it is ready.");
+        A.CallTo(() => factory.FakeRepository.Save(order)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task HandOver_UnpaidReadyOrder_ReturnsConflictProblem()
+    {
+        var order = PlacedOrder();
+        order.Complete(DateTimeOffset.UtcNow);
+        A.CallTo(() => factory.FakeRepository.GetById<Order>(order.Id, 3)).Returns(order);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync(Route, new { OrderId = order.Id, Version = 3 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await ReadProblem(response);
+        problem.Type.ShouldBe("https://tools.ietf.org/html/rfc9110#section-15.5.10");
+        problem.Detail.ShouldBe($"Cannot hand over order '{order.Id}' before it is paid.");
         A.CallTo(() => factory.FakeRepository.Save(order)).MustNotHaveHappened();
     }
 

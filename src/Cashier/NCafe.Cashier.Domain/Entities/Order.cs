@@ -186,6 +186,8 @@ internal sealed class Order : AggregateRoot
 
         switch (Status)
         {
+            case OrderStatus.Completed when Payment != PaymentStatus.Paid:
+                throw new CannotHandOverUnpaidOrderException(Id);
             case OrderStatus.Completed:
                 RaiseEvent(new OrderHandedOver(Id, handedOverAt));
                 return;

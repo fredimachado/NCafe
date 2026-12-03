@@ -3,6 +3,7 @@ using NCafe.Cashier.Domain.Commands;
 using NCafe.Cashier.Domain.Entities;
 using NCafe.Cashier.Domain.Events;
 using NCafe.Cashier.Domain.Exceptions;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.Domain;
 using NCafe.Core.Exceptions;
@@ -118,7 +119,7 @@ public class RecordOrderProgressTests
     {
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
-        Loads(id, PlacedOrder(id, order => order.Complete(now), order => order.HandOver(now.AddMinutes(1))));
+        Loads(id, HandedOverOrder(id, now));
 
         await _completed.Handle(new RecordOrderCompleted(id, now), CancellationToken.None);
 
@@ -130,7 +131,7 @@ public class RecordOrderProgressTests
     {
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
-        Loads(id, PlacedOrder(id, order => order.Complete(now), order => order.HandOver(now.AddMinutes(1))));
+        Loads(id, HandedOverOrder(id, now));
 
         await _preparing.Handle(new RecordOrderPreparing(id, now), CancellationToken.None);
 
@@ -196,6 +197,14 @@ public class RecordOrderProgressTests
 
     private void Loads(Guid orderId, Order order) =>
         A.CallTo(() => _repository.GetLatest<Order>(orderId)).Returns(order);
+
+    private Order HandedOverOrder(Guid id, DateTimeOffset completedAt) =>
+        PlacedOrder(id, order =>
+        {
+            order.Complete(completedAt);
+            order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), completedAt);
+            order.HandOver(completedAt.AddMinutes(1));
+        });
 
     private void CaptureSave(AggregateRoot saved)
     {

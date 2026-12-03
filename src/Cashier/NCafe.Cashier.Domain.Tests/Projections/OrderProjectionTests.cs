@@ -1,4 +1,5 @@
 using NCafe.Cashier.Domain.Events;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.Projections;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Cashier.Domain.ValueObjects;
@@ -78,7 +79,7 @@ public class OrderProjectionTests
     }
 
     [Fact]
-    public void Completing_RecordsWhenTheOrderBecameReady()
+    public void Completing_RecordsWhenTheOrderWasCompleted()
     {
         var projection = CreateReplay();
         var order = PlacedOrder();
@@ -103,6 +104,7 @@ public class OrderProjectionTests
         var order = PlacedOrder();
         var completedAt = PlacedAt.AddMinutes(2);
         order.Complete(completedAt);
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), completedAt);
         order.HandOver(completedAt.AddMinutes(1));
 
         projection.Apply(order.GetPendingEvents());

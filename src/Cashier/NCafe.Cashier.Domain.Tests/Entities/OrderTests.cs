@@ -125,6 +125,7 @@ public class OrderTests
         var order = PlacedOrder();
         var handedOverAt = DateTimeOffset.UtcNow;
         order.Complete(handedOverAt.AddMinutes(-1));
+        Pay(order, handedOverAt);
 
         order.HandOver(handedOverAt);
 
@@ -161,11 +162,32 @@ public class OrderTests
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
         order.Complete(now);
+        Pay(order, now);
 
         order.HandOver(now.AddMinutes(1));
         order.HandOver(now.AddMinutes(2));
 
         order.GetPendingEvents().OfType<OrderHandedOver>().ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HandOver_CompletedButNotPaid_ThrowsCannotHandOverUnpaid(bool declined)
+    {
+        var order = PlacedOrder();
+        var now = DateTimeOffset.UtcNow;
+        order.Complete(now);
+        if (declined)
+        {
+            order.RecordPayment(order.ChargeFor(), new PaymentResult.Declined("Card declined."), now);
+        }
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<CannotHandOverUnpaidOrderException>(() => order.HandOver(now)).OrderId.ShouldBe(order.Id);
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        order.Status.ShouldBe(OrderStatus.Completed);
     }
 
     [Fact]
@@ -222,6 +244,7 @@ public class OrderTests
         var order = PlacedOrder();
         var now = DateTimeOffset.UtcNow;
         order.Complete(now);
+        Pay(order, now);
         order.HandOver(now.AddMinutes(1));
         var before = order.GetPendingEvents().Count;
 
@@ -409,6 +432,9 @@ public class OrderTests
 
         order.GetPendingEvents().Count.ShouldBe(before);
     }
+
+    private static void Pay(Order order, DateTimeOffset at) =>
+        order.RecordPayment(order.ChargeFor(), new PaymentResult.Approved("ref-1"), at);
 
     private static Order PlacedOrderAt(OrderStatus status)
     {
