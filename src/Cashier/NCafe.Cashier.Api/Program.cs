@@ -96,6 +96,14 @@ app.MapPost("/orders/hand-over", async (IMediator mediator, HandOverOrder comman
 })
 .WithName("HandOverOrder");
 
+app.MapPost("/orders/cancel", async (IMediator mediator, CancelOrder command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("CancelOrder");
+
+app.MapPost("/orders/refund", async (IMediator mediator, RefundOrder command) =>
+    Results.Accepted(value: await mediator.Send(command)))
+.WithName("RefundOrder");
+
 app.MapGet("/healthz", () => "OK");
 
 app.Run();
