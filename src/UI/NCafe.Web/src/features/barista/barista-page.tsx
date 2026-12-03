@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   focusManager, replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient,
 } from '@tanstack/react-query'
@@ -19,9 +19,10 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, fetchResult, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval,
-  ordersSchema, recordAnnouncedCompletion, recordCancellation, recordCompletion, recordConflict, recordFailedCompletion,
-  recordStart, startedSchema, type BaristaOrder, type OrdersData,
+  announceOrder, conflictAwaitingReload, failedLoad, fetchResult, isNewTicket, keepNewest, latestUnresolvedConflict, nextGet,
+  noOrders, openOrders, ordersReconcileInterval, ordersSchema, recordAnnouncedCompletion, recordCancellation, recordCompletion,
+  recordConflict, recordFailedCompletion, recordFailedGet, recordSentGet, recordStart, startedSchema, type BaristaOrder,
+  type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
 
@@ -30,9 +31,6 @@ const ordersKey = ['barista', 'orders']
 const preparedKey = ['barista', 'prepared']
 const startedKey = ['barista', 'started']
 const ticketGrid = 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
-// Orders GETs by when they were sent. Module scope, so a remount does not reset it; a hot reload does, so each GET also
-// goes above the cached list's ordinal.
-let getsSent = 0
 
 const liveStatus = {
   connecting: { label: 'Connecting…', dot: 'bg-amber-500' },
@@ -51,30 +49,29 @@ export function BaristaPage() {
     return () => clearInterval(timer)
   }, [])
 
-  // The newest-sent GET that failed. Hub messages and this page's own writes store data through setQueryData, which marks
-  // the query successful, so the load alert follows the GETs themselves: it stays until a later-sent GET is stored.
-  const [failedGet, setFailedGet] = useState<{ sent: number; error: Error }>()
-
   const orders = useQuery({
     queryKey: ordersKey,
     queryFn: async ({ client, signal }): Promise<OrdersData> => {
       // Read before the request is sent: a ledger change after this point may be newer than the response.
       const cached = client.getQueryData<OrdersData>(ordersKey)
-      const since = cached?.ledger.clock ?? 0
-      getsSent = Math.max(getsSent, cached?.fetched?.sent ?? 0) + 1
-      const sent = getsSent
+      const get = nextGet(cached)
+      // Kept with the cache entry, so a remount, a hot reload and the conflict reload see this GET while it is in flight
+      // and after it fails. With nothing cached the write would end the query's pending state; a GET sent while this one
+      // is in flight cancels it (TanStack's query.fetch), so its unrecorded ordinal is never stored twice.
+      if (cached) client.setQueryData<OrdersData>(ordersKey, (data = noOrders) => recordSentGet(data, get))
       let list: BaristaOrder[]
       try {
         list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
       } catch (error) {
         // A cancelled GET was replaced by another, which decides.
         if (!signal.aborted) {
-          setFailedGet((failed) => failed && failed.sent > sent ? failed : { sent, error: error as Error })
+          const message = error instanceof Error ? error.message : String(error)
+          client.setQueryData<OrdersData>(ordersKey, (data = noOrders) => recordFailedGet(data, get, message))
         }
         throw error
       }
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it, and its send, into the cached value.
-      return fetchResult(list, { sent, since })
+      return fetchResult(list, get)
     },
     // The next reconcile tick is the retry, as on Cashier and Pickup: a failing server gets one GET per interval, never a toast.
     retry: false,
@@ -174,13 +171,10 @@ export function BaristaPage() {
   const completingIds = useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId })
   const startingIds = useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId })
   const tickets = shown.filter(({ id }) => !completingIds.includes(id))
-  const loadError = failedGet && failedGet.sent > (orders.data?.fetched?.sent ?? 0) ? failedGet.error : undefined
+  const loadError = failedLoad(orders.data)
   const unresolvedConflict = latestUnresolvedConflict(orders.data)
   const outOfDate = unresolvedConflict !== undefined && orders.fetchStatus !== 'fetching'
-
-  // Each conflict gets one reload, sent once nothing is fetching; if it fails, the next reconcile tick or the alert's
-  // Retry follows. A paused GET resumes by itself when the network returns.
-  const reloadedForConflict = useRef(0)
+  const awaitingReload = conflictAwaitingReload(orders.data)
   const { refetch, fetchStatus } = orders
 
   // Its own clock: TanStack restarts refetchInterval on every cache write, so hub messages and this page's own writes
@@ -193,12 +187,15 @@ export function BaristaPage() {
     return () => clearInterval(timer)
   }, [refetch])
 
+  // A conflict gets one automatic reload, sent once nothing is fetching: the queryFn records the clock each GET covers
+  // with the cache entry, so neither a remount nor a failed GET sends another. If it fails, the next reconcile tick or
+  // the alert's Retry follows. A paused GET runs its queryFn, and records itself, when the network returns.
+  // Depends on the conflict's clock, not on whether one is waiting: a reload's store and a newer conflict can land in
+  // one render, and only the clock changes between them.
   useEffect(() => {
-    if (unresolvedConflict === undefined || fetchStatus !== 'idle') return
-    if (unresolvedConflict <= reloadedForConflict.current) return
-    reloadedForConflict.current = unresolvedConflict
+    if (awaitingReload === undefined || fetchStatus !== 'idle') return
     void refetch({ cancelRefetch: false })
-  }, [unresolvedConflict, fetchStatus, refetch])
+  }, [awaitingReload, fetchStatus, refetch])
 
   const { label, dot } = liveStatus[connection]
 
@@ -220,12 +217,12 @@ export function BaristaPage() {
           <Badge variant="secondary" className="h-7 rounded-full px-3 tabular-nums">{tickets.length} open</Badge>
         </div>
       } />
-      {(loadError || outOfDate) && (
+      {(loadError !== undefined || outOfDate) && (
         <Empty role="alert" className="min-h-48 border bg-card">
           <EmptyHeader>
             <EmptyMedia variant="icon"><CircleAlert /></EmptyMedia>
-            <EmptyTitle>{loadError ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
-            <EmptyDescription>{loadError?.message ?? 'An order was changed elsewhere.'}</EmptyDescription>
+            <EmptyTitle>{loadError !== undefined ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
+            <EmptyDescription>{loadError ?? 'An order was changed elsewhere.'}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => void orders.refetch()} disabled={orders.isFetching}>
@@ -254,7 +251,8 @@ export function BaristaPage() {
           ))}
         </div>
       )}
-      {orders.isSuccess && tickets.length === 0 && (
+      {/* Not isSuccess: the queryFn's send write marks the query successful while a GET is in flight, even one that fails. */}
+      {!orders.isPending && loadError === undefined && tickets.length === 0 && (
         <Empty className="min-h-64 border bg-card">
           <EmptyHeader>
             <EmptyMedia variant="icon"><Coffee /></EmptyMedia>

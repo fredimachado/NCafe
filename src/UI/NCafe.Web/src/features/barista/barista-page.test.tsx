@@ -12,7 +12,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { ConfigProvider } from '@/lib/config-context'
 import { routes } from '@/router'
-import { noOrders, ordersReconcileInterval, type HubOrder, type OrdersData } from './orders'
+import { fetchResult, keepNewest, ordersReconcileInterval, type HubOrder, type OrdersData } from './orders'
 
 const hub = vi.hoisted(() => ({
   withUrl: vi.fn<(url: string, options: IHttpConnectionOptions) => void>(),
@@ -392,6 +392,7 @@ test('keeps an order that arrives while the initial GET is pending', async () =>
   renderBarista()
 
   await screen.findByText('Live')
+  expect(screen.getByRole('status', { name: 'Loading orders' })).toBeInTheDocument()
   receiveOrder(ben)
   orders.release()
 
@@ -1134,20 +1135,64 @@ test('a version conflict that lands with the store of a reload resolving an earl
   expect(gets).toHaveBeenCalledTimes(getsBefore + 2)
 })
 
-test('a reload after a hot reload of the page module still replaces the cached list', async () => {
-  // A hot reload re-evaluates barista-page.tsx while the cache keeps the GET it stored before, with a higher ordinal.
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData<OrdersData>(ordersKey, {
-    fetched: { orders: [ana], since: 0, sent: 1_000_000 }, ledger: noOrders.ledger, listed: { [ana.id]: ana },
-    gets: { sent: 1_000_000, since: 0, failed: null },
+test('a page opened again with an unresolved conflict sends no reload after its own GET fails', async () => {
+  // The conflict's reload failed before the page was left, so the conflict is still unresolved when it is opened again.
+  // The GETs after that are held, so the page renders its mount GET in flight before it fails, as over a real network.
+  const reopenedGets = deferResponse(() => new Response(null, { status: 503 }))
+  let reopened = false
+  const posted = () => fetch.mock.calls.some(([url]) => url === `${baristaBaseAddress}/orders/prepared`)
+  const fetch = vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) {
+      if (reopened) return reopenedGets.respond()
+      return posted() ? new Response(null, { status: 503 }) : Response.json([ana])
+    }
+    if (url === `${baristaBaseAddress}/orders/prepared`) return versionConflict()
+    throw new Error(`Unexpected URL ${url}`)
   })
+  vi.stubGlobal('fetch', fetch)
+  const gets = () => fetch.mock.calls.filter(([url]) => url === `${baristaBaseAddress}/orders`).length
+  const user = userEvent.setup()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { unmount } = renderBarista(queryClient)
+
+  const ticket = await screen.findByRole('article', { name: 'Ana' })
+  await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
+  await screen.findByText("Ana's order was changed elsewhere")
+  await screen.findByText('Could not load orders')
+  unmount()
+  reopened = true
+  const getsBefore = gets()
+  renderBarista(queryClient)
+  await waitFor(() => expect(gets()).toBeGreaterThan(getsBefore))
+  const mountGets = gets()
+  reopenedGets.release()
+  await waitFor(() => expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })).toBeEnabled())
+  receiveOrder(ben)
+  await screen.findByRole('article', { name: 'Ben' })
+
+  expect(gets()).toBe(mountGets)
+  expect(within(screen.getByRole('alert')).getByText('Could not load orders')).toBeInTheDocument()
+})
+
+test('a GET sent after a hot reload outranks GETs still in flight from before it', async () => {
+  // A hot reload re-evaluates barista-page.tsx while the cache keeps its GET log: two GETs sent after the stored list
+  // are still in flight. Built through keepNewest, as the page's structuralSharing would store it.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const seeded = keepNewest(undefined, fetchResult([ana], { sent: 999_999, since: 0 }))
+  queryClient.setQueryData<OrdersData>(ordersKey, { ...seeded, gets: { sent: 1_000_001, since: 0, failed: null } })
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === `${baristaBaseAddress}/orders`) return Response.json([cleo])
     throw new Error(`Unexpected URL ${url}`)
   }))
   renderBarista(queryClient)
+  await screen.findByRole('article', { name: 'Cleo' })
 
-  expect(await screen.findByRole('article', { name: 'Cleo' })).toBeInTheDocument()
+  // The newest of the earlier GETs is stored last; a hub message then proves the page rendered after it.
+  act(() => void queryClient.setQueryData(ordersKey, fetchResult([ana], { sent: 1_000_001, since: 0 })))
+  receiveOrder(ben)
+  await screen.findByRole('article', { name: 'Ben' })
+
+  expect(screen.getByRole('article', { name: 'Cleo' })).toBeInTheDocument()
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 })
 
@@ -1303,6 +1348,60 @@ test('a failing periodic reload shows the load alert once, no toast, and the nex
   await advance(ordersReconcileInterval)
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   expect(getOrders).toHaveBeenCalledTimes(getsBefore + 2)
+})
+
+test('keeps the load alert when the page is opened again while the network is down', async () => {
+  let failing = false
+  const getOrders = vi.fn(() => failing ? new Response(null, { status: 503 }) : Response.json([ana]))
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return getOrders()
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { unmount } = renderBarista(queryClient)
+  await screen.findByRole('article', { name: 'Ana' })
+
+  failing = true
+  reconnect()
+  await screen.findByText('Could not load orders')
+  unmount()
+  act(() => onlineManager.setOnline(false))
+  const getsBefore = getOrders.mock.calls.length
+  renderBarista(queryClient)
+
+  await screen.findByRole('article', { name: 'Ana' })
+  const alert = screen.getByRole('alert')
+  expect(within(alert).getByText('Could not load orders')).toBeInTheDocument()
+  expect(within(alert).getByText('GET /orders failed (503)')).toBeInTheDocument()
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore)
+
+  failing = false
+  act(() => onlineManager.setOnline(true))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(getOrders).toHaveBeenCalledTimes(getsBefore + 1)
+})
+
+test('a failed first load shows no empty board while Retry reloads', async () => {
+  const reload = deferResponse(() => Response.json([]))
+  let retried = false
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url === `${baristaBaseAddress}/orders`) return retried ? reload.respond() : new Response(null, { status: 503 })
+    throw new Error(`Unexpected URL ${url}`)
+  }))
+  const user = userEvent.setup()
+  renderBarista()
+
+  const alert = await screen.findByRole('alert')
+  expect(within(alert).getByText('Could not load orders')).toBeInTheDocument()
+  expect(screen.queryByText('No open orders')).not.toBeInTheDocument()
+  retried = true
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' })).toBeDisabled())
+  expect(screen.queryByText('No open orders')).not.toBeInTheDocument()
+  reload.release()
+
+  expect(await screen.findByText('No open orders')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('a reconnect while the first GET is pending sends a GET after the connection came back, even while hidden', async () => {
