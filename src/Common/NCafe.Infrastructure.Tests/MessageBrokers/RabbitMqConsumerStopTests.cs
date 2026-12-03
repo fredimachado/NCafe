@@ -249,23 +249,95 @@ public sealed class RabbitMqConsumerStopTests : IDisposable
         A.CallTo(() => _channel.Dispose()).MustHaveHappenedOnceExactly();
     }
 
+    [Fact]
+    public async Task ChannelDisposeThrows_StopLogsWarningAndStillStopsTheOtherChannel()
+    {
+        IChannel[] channels = [A.Fake<IChannel>(), A.Fake<IChannel>()];
+        FirstDisposeThrows(channels);
+        var log = new StopLog();
+        var consumer = await StartTwoConsumers(channels, log);
+
+        await consumer.StopAsync(CancellationToken.None);
+
+        ShouldBeTheDisposeWarning(log.Warnings.ShouldHaveSingleItem());
+        foreach (var channel in channels)
+        {
+            A.CallTo(() => channel.CloseAsync(A<ushort>._, A<string>._, false, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+            A.CallTo(() => channel.CloseAsync(A<ushort>._, A<string>._, true, A<CancellationToken>._)).MustNotHaveHappened();
+            A.CallTo(() => channel.Dispose()).MustHaveHappenedOnceExactly();
+        }
+
+        consumer.Dispose();
+        foreach (var channel in channels)
+        {
+            A.CallTo(() => channel.Dispose()).MustHaveHappenedOnceExactly();
+        }
+    }
+
+    [Fact]
+    public async Task ChannelDisposeThrowsAfterTheDeadlineAbort_IsLoggedAsAWarning()
+    {
+        FirstDisposeThrows(_channel);
+        var log = new StopLog();
+        var consumer = await StartConsumer(Held, log);
+        _ = Deliver();
+        await _handlerStarted.Task.WaitAsync(Hung);
+
+        // The fake abort completes at once, so the abandoned abort task disposes before StopAsync returns.
+        await consumer.StopAsync(new CancellationToken(true));
+
+        log.Warnings.Length.ShouldBe(2);
+        log.Warnings[0].Message.ShouldContain("1 message(s) in flight");
+        ShouldBeTheDisposeWarning(log.Warnings[1]);
+        ShouldBeAbortedOnce();
+        A.CallTo(() => _channel.Dispose()).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task ChannelDisposeThrowsWithoutAStop_DisposeStillDisposesTheOtherChannel()
+    {
+        IChannel[] channels = [A.Fake<IChannel>(), A.Fake<IChannel>()];
+        FirstDisposeThrows(channels);
+        var log = new StopLog();
+        var consumer = await StartTwoConsumers(channels, log);
+
+        consumer.Dispose();
+
+        ShouldBeTheDisposeWarning(log.Warnings.ShouldHaveSingleItem());
+        foreach (var channel in channels)
+        {
+            A.CallTo(() => channel.Dispose()).MustHaveHappenedOnceExactly();
+        }
+    }
+
     public void Dispose() => _releaseHandler.TrySetResult();
 
-    private async Task<RabbitMqConsumerService> StartConsumer(
+    private Task<RabbitMqConsumerService> StartConsumer(
         Func<IServiceProvider, StopTestMessage, Task> handler, StopLog log, int maxAttempts = 1)
+    {
+        var subscriber = new RabbitMqMessageSubscriber();
+        subscriber.Subscribe(handler);
+        return StartConsumer(subscriber, log, maxAttempts, (_channel, "tag"));
+    }
+
+    // One subscription per channel, in the order the consumer creates them.
+    private async Task<RabbitMqConsumerService> StartConsumer(
+        RabbitMqMessageSubscriber subscriber, StopLog log, int maxAttempts, params (IChannel Channel, string Tag)[] channels)
     {
         var connection = A.Fake<IConnection>();
         A.CallTo(() => connection.CreateChannelAsync(A<CreateChannelOptions?>._, A<CancellationToken>._))
-            .Returns(Task.FromResult(_channel));
-        A.CallTo(() => _channel.BasicConsumeAsync(A<string>._, A<bool>._, A<string>._, A<bool>._, A<bool>._,
-                A<IDictionary<string, object?>?>._, A<IAsyncBasicConsumer>._, A<CancellationToken>._))
-            .ReturnsLazily(call =>
-            {
-                _subscribed = call.GetArgument<IAsyncBasicConsumer>(6)!;
-                return Task.FromResult("tag");
-            });
-        var subscriber = new RabbitMqMessageSubscriber();
-        subscriber.Subscribe(handler);
+            .ReturnsNextFromSequence([.. channels.Select(c => Task.FromResult(c.Channel))]);
+        foreach (var (channel, tag) in channels)
+        {
+            A.CallTo(() => channel.BasicConsumeAsync(A<string>._, A<bool>._, A<string>._, A<bool>._, A<bool>._,
+                    A<IDictionary<string, object?>?>._, A<IAsyncBasicConsumer>._, A<CancellationToken>._))
+                .ReturnsLazily(call =>
+                {
+                    _subscribed = call.GetArgument<IAsyncBasicConsumer>(6)!;
+                    return Task.FromResult(tag);
+                });
+        }
+
         var consumer = new RabbitMqConsumerService(
             new ServiceCollection().BuildServiceProvider(),
             connection,
@@ -285,6 +357,37 @@ public sealed class RabbitMqConsumerStopTests : IDisposable
     private Task Deliver() => _subscribed.ShouldNotBeNull().HandleBasicDeliverAsync("tag", 1, false, "x", "rk",
         new BasicProperties { MessageId = "m" }, JsonSerializer.SerializeToUtf8Bytes(new StopTestMessage(Guid.NewGuid())),
         CancellationToken.None);
+
+    private Task<RabbitMqConsumerService> StartTwoConsumers(IChannel[] channels, StopLog log)
+    {
+        var subscriber = new RabbitMqMessageSubscriber();
+        subscriber.Subscribe<StopTestMessage>(Handled);
+        subscriber.Subscribe<OtherStopTestMessage>((_, _) => Task.CompletedTask);
+        return StartConsumer(subscriber, log, maxAttempts: 1, (channels[0], "tag-1"), (channels[1], "tag-2"));
+    }
+
+    // The client's Dispose rethrows a server-initiated close that failed. Which channel is disposed first is not fixed, so
+    // whichever is disposed first throws.
+    private static void FirstDisposeThrows(params IChannel[] channels)
+    {
+        var disposals = 0;
+        foreach (var channel in channels)
+        {
+            A.CallTo(() => channel.Dispose()).Invokes(() =>
+            {
+                if (Interlocked.Increment(ref disposals) == 1)
+                {
+                    throw new InvalidOperationException("server-initiated close failed");
+                }
+            });
+        }
+    }
+
+    private static void ShouldBeTheDisposeWarning((LogLevel Level, string Message, Exception? Exception) warning)
+    {
+        warning.Exception.ShouldBeOfType<InvalidOperationException>();
+        warning.Message.ShouldStartWith("Disposing the channel of consumer tag");
+    }
 
     private static Task Handled(IServiceProvider services, StopTestMessage message) => Task.CompletedTask;
 
@@ -326,4 +429,6 @@ public sealed class RabbitMqConsumerStopTests : IDisposable
     }
 
     private sealed record StopTestMessage(Guid Id) : IBusMessage;
+
+    private sealed record OtherStopTestMessage(Guid Id) : IBusMessage;
 }
