@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
-  announceOrder, fromHubOrder, hasUnresolvedConflict, keepNewerVersions, keepNewest, noOrders, openOrders, recordCompletion,
-  recordConflict, recordFailedCompletion, recordStart, upsertOrder, type BaristaOrder, type HubOrder, type OrdersData,
+  announceOrder, fromHubOrder, hasUnresolvedConflict, keepNewest, noOrders, openOrders, recordCompletion, recordConflict,
+  recordFailedCompletion, recordStart, type BaristaOrder, type HubOrder, type OrdersData,
 } from './orders'
 
 const ana: BaristaOrder = {
@@ -21,23 +21,15 @@ const hubAna: HubOrder = {
   version: 2,
 }
 
-test('replaces the GET order when the same id arrives through the hub', () => {
-  const fromHub = fromHubOrder(hubAna)
+const anaStarted = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
+const benOrder = { ...ana, id: 'ben-order', customerName: 'Ben', orderPlacedAt: '2026-12-02T00:01:00Z' }
+const cleoOrder = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z' }
+const deeOrder = { ...ana, id: 'dee-order', customerName: 'Dee', orderPlacedAt: '2026-12-02T00:03:00Z' }
 
-  expect(upsertOrder([ana], fromHub)).toEqual([fromHub])
-})
-
-test('keeps the ticket with the higher version when an older copy of the same order arrives', () => {
-  const started = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
-
-  expect(upsertOrder([started], ana)).toEqual([started])
-})
-
-test('sorts oldest first when the newer order was inserted first', () => {
-  const ben = { ...ana, id: 'ben-order', orderPlacedAt: '2026-12-02T00:01:00Z' }
-
-  expect(upsertOrder(upsertOrder([], ben), ana)).toEqual([ana, ben])
-})
+/** Stores a GET result the way the page's query does: the result carries no ledger and no listed ids of its own. */
+function store(data: OrdersData | undefined, orders: BaristaOrder[], since: number, sent: number) {
+  return keepNewest(data, { fetched: { orders, since, sent }, ledger: noOrders.ledger, listed: {} })
+}
 
 test('maps the hub customer and items to the barista order', () => {
   expect(fromHubOrder(hubAna)).toEqual({
@@ -49,38 +41,6 @@ test('maps the hub customer and items to the barista order', () => {
     preparationStartedAt: null,
   })
 })
-
-test('keeps the local copy of an order when its version is higher than the fetched one', () => {
-  const started = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
-
-  expect(keepNewerVersions([ana], [started])).toEqual([started])
-})
-
-test('takes the fetched copy of an order when its version is equal or higher', () => {
-  const local = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00.000Z' }
-  const fetchedEqual = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:04:59.123Z' }
-  const fetchedHigher = { ...ana, version: 2, preparationStartedAt: '2026-12-02T00:04:59.123Z' }
-
-  expect(keepNewerVersions([fetchedEqual], [local])).toEqual([fetchedEqual])
-  expect(keepNewerVersions([fetchedHigher], [local])).toEqual([fetchedHigher])
-})
-
-test('keeps orders only the fetch has and does not add orders only the local list has', () => {
-  const ben = { ...ana, id: 'ben-order', orderPlacedAt: '2026-12-02T00:01:00Z' }
-  const cleo = { ...ana, id: 'cleo-order', version: 3 }
-
-  expect(keepNewerVersions([ben], [cleo])).toEqual([ben])
-})
-
-const anaStarted = { ...ana, version: 1, preparationStartedAt: '2026-12-02T00:05:00Z' }
-const benOrder = { ...ana, id: 'ben-order', customerName: 'Ben', orderPlacedAt: '2026-12-02T00:01:00Z' }
-const cleoOrder = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z' }
-const deeOrder = { ...ana, id: 'dee-order', customerName: 'Dee', orderPlacedAt: '2026-12-02T00:03:00Z' }
-
-/** Stores a GET result the way the page's query does: the result carries no ledger and no listed ids of its own. */
-function store(data: OrdersData | undefined, orders: BaristaOrder[], since: number, sent: number) {
-  return keepNewest(data, { fetched: { orders, since, sent }, ledger: noOrders.ledger, listed: {} })
-}
 
 test('shows fetched orders oldest first', () => {
   expect(openOrders(store(undefined, [benOrder, ana], 0, 1))).toEqual([ana, benOrder])

@@ -11,7 +11,7 @@ import type { BaristaOrder } from './orders'
 export function OrderTicket({ order, now, pending, onStart, onComplete }: {
   order: BaristaOrder
   now: Date
-  // A start or a complete for this ticket is in flight.
+  // A start for this ticket is in flight; a ticket being completed is not rendered.
   pending: boolean
   onStart(): void
   onComplete(): void
@@ -50,12 +50,12 @@ export function OrderTicket({ order, now, pending, onStart, onComplete }: {
       <CardFooter className="gap-2">
         {!started && (
           <Button type="button" variant="outline" className="h-10 flex-1" disabled={pending} aria-busy={pending} onClick={onStart}>
-            <Play aria-hidden />
+            {pending ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Play aria-hidden />}
             Start
           </Button>
         )}
         <Button type="button" className="h-10 flex-1" disabled={pending} aria-busy={pending} onClick={onComplete}>
-          {pending ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Check aria-hidden />}
+          <Check aria-hidden />
           Complete
         </Button>
       </CardFooter>
