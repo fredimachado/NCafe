@@ -30,6 +30,11 @@ public sealed class FakeUpstreams : IAsyncLifetime
                 context.Response.Headers.AccessControlAllowHeaders = "*";
                 return "legacy";
             });
+            if (name == "barista-api")
+            {
+                app.MapGet("/connection", (HttpContext context) => context.Connection.Id);
+            }
+
             app.MapFallback("/{**path}", async context =>
             {
                 if (name == "barista-api" && context.Request.Path == "/orderHub" && context.WebSockets.IsWebSocketRequest)

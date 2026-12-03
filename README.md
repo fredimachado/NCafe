@@ -663,6 +663,11 @@ service discovery supplies the upstream endpoints.
 | `/cashier/**` | Cashier API |
 | `/barista/**` | Barista API, including the SignalR hub at `/barista/orderHub` |
 
+The gateway reuses pooled upstream connections by default. `Upstream:PooledConnectionLifetime` bounds how long a
+pooled connection stays reusable; unset keeps .NET's default. Aspire sets it to `00:00:00` because its proxy
+balances Barista's two replicas per TCP connection, so each forwarded request and hub connection opens a new
+connection and spreads across both replicas.
+
 The gateway owns CORS. Set `Cors:AllowedOrigins` to the exact origins that serve the SPA.
 
 | Environment | Allowed SPA origins |
