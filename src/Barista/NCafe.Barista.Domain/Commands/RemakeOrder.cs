@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using NCafe.Barista.Domain.Entities;
 using NCafe.Barista.Domain.Exceptions;
+using NCafe.Barista.Domain.ValueObjects;
 using NCafe.Core.Exceptions;
 using NCafe.Core.Repositories;
 
@@ -12,15 +13,9 @@ public record RemakeOrder(Guid OrderId, int Remake, DateTimeOffset RequestedAt) 
 // Closed: only this assembly can derive from it, and both cases are sealed, so these two are all there is.
 public closed record RemakeOrderResult
 {
-    // The reopened ticket at the remake's stream revision, which screens send back to start or complete it.
-    public sealed record Reopened(
-        long Version,
-        int Remake,
-        string Customer,
-        IReadOnlyCollection<ValueObjects.OrderItem> Items,
-        DateTimeOffset OrderPlacedAt) : RemakeOrderResult;
+    // A redelivery or a superseded delivery can return a later state of the reopened ticket.
+    public sealed record Reopened(Ticket Ticket) : RemakeOrderResult;
 
-    // Canceled (the write-off stands), a later remake already recorded, or the reopened ticket already started or completed.
     public sealed record Ignored : RemakeOrderResult;
 }
 
@@ -53,11 +48,8 @@ internal sealed class RemakeOrderHandler(IRepository repository, ILogger<RemakeO
                 }
             }
 
-            // Also on a redelivery: an untouched reopened ticket is announced again, so a hub send that failed after the
-            // save is retried. OrderPlacedAt has a value: only a placed order is reopened, since a stream started by a
-            // cancel before the placement is canceled.
-            return order.IsReopenedFor(command.Remake)
-                ? new RemakeOrderResult.Reopened(order.RemakeVersion, order.Remake, order.Customer, order.Items, order.OrderPlacedAt.Value)
+            return order.IsOpen
+                ? new RemakeOrderResult.Reopened(order.ToTicket(order.Version))
                 : new RemakeOrderResult.Ignored();
         }
     }

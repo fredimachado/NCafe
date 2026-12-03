@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FakeItEasy;
 using Microsoft.Extensions.DependencyInjection;
 using NCafe.Barista.Api.Messaging;
@@ -24,10 +25,11 @@ public class OrderHubWireTests(BaristaWebApplicationFactory<Program> factory)
 
         var payload = await screen.Next("ReceiveOrder", id);
         payload.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)
-            .ShouldBe(["customer", "id", "orderItems", "orderPlacedAt", "remake", "version"]);
+            .ShouldBe(["customer", "id", "orderItems", "orderPlacedAt", "preparationStartedAt", "remake", "version"]);
         payload.GetProperty("id").GetGuid().ShouldBe(id);
         payload.GetProperty("customer").GetString().ShouldBe("Ada");
         payload.GetProperty("orderPlacedAt").TryGetDateTimeOffset(out _).ShouldBeTrue();
+        payload.GetProperty("preparationStartedAt").ValueKind.ShouldBe(JsonValueKind.Null);
         payload.GetProperty("version").GetInt64().ShouldBe(0);
         payload.GetProperty("remake").GetInt32().ShouldBe(0);
         var item = payload.GetProperty("orderItems").EnumerateArray().ShouldHaveSingleItem();

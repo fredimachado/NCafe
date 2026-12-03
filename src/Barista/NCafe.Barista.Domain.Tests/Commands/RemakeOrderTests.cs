@@ -17,7 +17,7 @@ public class RemakeOrderTests
     public async Task Remake_CompletedOrder_SavesTheRemakeAndReturnsTheReopenedTicket()
     {
         var repository = new InMemoryRepository();
-        var order = await SaveCompleted(repository);
+        await SaveCompleted(repository);
 
         var result = await HandleRemake(repository, _command);
 
@@ -26,7 +26,10 @@ public class RemakeOrderTests
         stored.GetPendingEvents().Last().ShouldBeSameAs(remade);
         remade.Remake.ShouldBe(1);
         remade.RequestedAt.ShouldBe(_command.RequestedAt);
-        result.ShouldBe(new RemakeOrderResult.Reopened(remade.Version, 1, "John Doe", order.Items, order.OrderPlacedAt.Value));
+        var ticket = result.ShouldBeOfType<RemakeOrderResult.Reopened>().Ticket;
+        ticket.ShouldBe(stored.ToTicket(2));
+        ticket.Remake.ShouldBe(1);
+        ticket.PreparationStartedAt.ShouldBeNull();
         remade.Version.ShouldBe(2);
     }
 
@@ -46,7 +49,7 @@ public class RemakeOrderTests
     }
 
     [Fact]
-    public async Task Remake_RedeliveredAfterTheTicketWasStarted_IsIgnored()
+    public async Task Remake_RedeliveredAfterTheTicketWasStarted_AnnouncesTheStartedTicketWithoutSaving()
     {
         var repository = new InMemoryRepository();
         var order = await SaveCompleted(repository);
@@ -54,10 +57,63 @@ public class RemakeOrderTests
         order.StartPreparation();
         var eventsAfterStart = order.GetPendingEvents().Count;
 
-        var result = await HandleRemake(repository, _command);
+        var deliveryRepository = A.Fake<IRepository>(options => options.Wrapping(repository));
+        var result = await HandleRemake(deliveryRepository, _command);
+
+        var ticket = result.ShouldBeOfType<RemakeOrderResult.Reopened>().Ticket;
+        ticket.ShouldBe(order.ToTicket(3));
+        ticket.PreparationStartedAt.ShouldNotBeNull().ShouldBe(order.PreparationStartedAt.Value);
+        order.GetPendingEvents().Count.ShouldBe(eventsAfterStart);
+        A.CallTo(() => deliveryRepository.Save(A<BaristaOrder>._)).MustNotHaveHappened();
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 4)]
+    public async Task Remake_SupersededDeliveryWhileALaterRemakeIsOpen_AnnouncesTheLaterTicketWithoutSaving(bool started, int revision)
+    {
+        var repository = new InMemoryRepository();
+        var order = new BaristaOrder(_command.OrderId, [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");
+        order.StartPreparation();
+        order.CompletePreparation();
+        await repository.Save(order);
+        await HandleRemake(repository, _command with { Remake = 2 });
+        if (started)
+        {
+            order.StartPreparation();
+            await repository.Save(order);
+        }
+
+        var deliveryRepository = A.Fake<IRepository>(options => options.Wrapping(repository));
+        var result = await HandleRemake(deliveryRepository, _command);
+
+        var ticket = result.ShouldBeOfType<RemakeOrderResult.Reopened>().Ticket;
+        ticket.ShouldBe(order.ToTicket(revision));
+        ticket.Remake.ShouldBe(2);
+        ticket.PreparationStartedAt.ShouldBe(order.PreparationStartedAt);
+        (ticket.PreparationStartedAt is not null).ShouldBe(started);
+        order.GetPendingEvents().Count.ShouldBe(revision + 1);
+        order.GetPendingEvents().OfType<OrderRemakeRequested>().ShouldHaveSingleItem().Remake.ShouldBe(2);
+        A.CallTo(() => deliveryRepository.Save(A<BaristaOrder>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task Remake_RedeliveredAfterTheRemakeWasCompleted_IsIgnored()
+    {
+        var repository = new InMemoryRepository();
+        var order = await SaveCompleted(repository);
+        await HandleRemake(repository, _command);
+        order.StartPreparation();
+        order.CompletePreparation();
+        await repository.Save(order);
+        var eventsAfterComplete = order.GetPendingEvents().ToArray();
+
+        var deliveryRepository = A.Fake<IRepository>(options => options.Wrapping(repository));
+        var result = await HandleRemake(deliveryRepository, _command);
 
         result.ShouldBeOfType<RemakeOrderResult.Ignored>();
-        order.GetPendingEvents().Count.ShouldBe(eventsAfterStart);
+        order.GetPendingEvents().ShouldBe(eventsAfterComplete);
+        A.CallTo(() => deliveryRepository.Save(A<BaristaOrder>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -124,7 +180,7 @@ public class RemakeOrderTests
 
         var final = await repository.GetLatest<BaristaOrder>(_command.OrderId);
         final.IsCanceled.ShouldBeTrue();
-        final.IsReopenedFor(_command.Remake).ShouldBeFalse();
+        final.IsOpen.ShouldBeFalse();
         var events = final.GetPendingEvents();
         events.OfType<OrderCanceled>().ShouldHaveSingleItem();
         events.OfType<OrderRemakeRequested>().Count().ShouldBeLessThanOrEqualTo(1);

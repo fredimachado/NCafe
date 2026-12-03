@@ -144,7 +144,7 @@ public class CancelOrderTests
                 var result = await Place(repository, _command.OrderId);
                 if (cancelDelivered)
                 {
-                    result.ShouldBeOfType<PlaceOrderResult.AlreadyPlaced>();
+                    result.ShouldBeOfType<PlaceOrderResult.Ignored>();
                 }
             }
             else

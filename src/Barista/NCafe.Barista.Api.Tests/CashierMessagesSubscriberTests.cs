@@ -5,6 +5,7 @@ using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Domain.Commands;
 using NCafe.Barista.Domain.Messages;
+using NCafe.Barista.Domain.ValueObjects;
 using NCafe.Shared.Hubs;
 using Shouldly;
 using Order = NCafe.Shared.Hubs.Order;
@@ -26,30 +27,45 @@ public sealed class CashierMessagesSubscriberTests
     }
 
     [Fact]
-    public async Task NotifiesWithThePlacedVersion()
+    public async Task Placed_AnnouncesTheTicketEveryTime()
     {
+        var message = NewMessage();
+        var placedAt = DateTimeOffset.UnixEpoch;
+        var first = new Ticket(message.Id, 0, 0, "Ada",
+            [new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 2, 3.5m)], placedAt, null);
+        var started = first with { Version = 1, PreparationStartedAt = placedAt.AddMinutes(1) };
         A.CallTo(() => _mediator.Send(A<PlaceOrder>._, CancellationToken.None))
-            .Returns<PlaceOrderResult>(new PlaceOrderResult.Placed(7));
+            .ReturnsNextFromSequence<PlaceOrderResult>(new PlaceOrderResult.Placed(first), new PlaceOrderResult.Placed(started));
+        var send = A.CallTo(() => _clients.ReceiveOrder(A<Order>._));
+        var failure = new TimeoutException();
+        send.ReturnsNextFromSequence(Task.FromException(failure), Task.CompletedTask);
 
-        await _subscriber.Handle(NewMessage());
+        (await Should.ThrowAsync<TimeoutException>(() => _subscriber.Handle(message))).ShouldBeSameAs(failure);
+        await _subscriber.Handle(message);
 
-        A.CallTo(() => _clients.ReceiveOrder(A<Order>.That.Matches(order => order.Version == 7 && order.Remake == 0)))
-            .MustHaveHappenedOnceExactly();
+        send.MustHaveHappenedTwiceExactly();
+        var payloads = Fake.GetCalls(_clients).Select(call => call.Arguments.Get<Order>(0).ShouldNotBeNull()).ToArray();
+        payloads.Select(payload => payload.Version).ShouldBe([0L, 1L]);
+        payloads.Select(payload => payload.PreparationStartedAt).ShouldBe([null, started.PreparationStartedAt]);
+        foreach (var payload in payloads)
+        {
+            payload.Id.ShouldBe(message.Id);
+            payload.OrderPlacedAt.ShouldBe(placedAt);
+            payload.Remake.ShouldBe(0);
+            payload.Customer.ShouldBe("Ada");
+            payload.OrderItems.ShouldBe([new NCafe.Shared.Hubs.OrderItem("Latte", 2)]);
+        }
     }
 
     [Fact]
-    public async Task DuplicateDelivery_NotifiesOnce()
+    public async Task PlacementIgnored_AnnouncesNothing()
     {
-        var message = NewMessage();
         A.CallTo(() => _mediator.Send(A<PlaceOrder>._, CancellationToken.None))
-            .ReturnsNextFromSequence<PlaceOrderResult>(new PlaceOrderResult.Placed(0), new PlaceOrderResult.AlreadyPlaced());
-        var receiveOrder = A.CallTo(() => _clients.ReceiveOrder(A<Order>.That.Matches(order => order.Version == 0)));
+            .Returns<PlaceOrderResult>(new PlaceOrderResult.Ignored());
 
-        await _subscriber.Handle(message);
-        receiveOrder.MustHaveHappenedOnceExactly();
+        await _subscriber.Handle(NewMessage());
 
-        await _subscriber.Handle(message);
-        receiveOrder.MustHaveHappenedOnceExactly();
+        Fake.GetCalls(_clients).ShouldBeEmpty();
     }
 
     [Fact]
@@ -100,8 +116,8 @@ public sealed class CashierMessagesSubscriberTests
         var message = new OrderRemakeRequestedMessage(Guid.NewGuid(), 1, DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
         var placedAt = DateTimeOffset.Parse("2026-12-03T09:00:00+00:00");
         A.CallTo(() => _mediator.Send(new RemakeOrder(message.Id, 1, message.RequestedAt), CancellationToken.None))
-            .Returns<RemakeOrderResult>(new RemakeOrderResult.Reopened(9, 1, "Ana",
-                [new NCafe.Barista.Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 2, 3.5m)], placedAt));
+            .Returns<RemakeOrderResult>(new RemakeOrderResult.Reopened(new Ticket(message.Id, 9, 1, "Ana",
+                [new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 2, 3.5m)], placedAt, null)));
         Order? announced = null;
         A.CallTo(() => _clients.ReceiveOrder(A<Order>._))
             .Invokes((Order order) => announced = order);
@@ -114,6 +130,7 @@ public sealed class CashierMessagesSubscriberTests
         announced.Remake.ShouldBe(1);
         announced.Customer.ShouldBe("Ana");
         announced.OrderPlacedAt.ShouldBe(placedAt);
+        announced.PreparationStartedAt.ShouldBeNull();
         announced.OrderItems.ShouldBe([new NCafe.Shared.Hubs.OrderItem("Latte", 2)]);
         Fake.GetCalls(_clients).ShouldHaveSingleItem();
     }

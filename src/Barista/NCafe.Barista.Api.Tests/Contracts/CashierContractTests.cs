@@ -54,7 +54,7 @@ public sealed class CashierContractTests(ITestOutputHelper output)
                 DateTimeOffset.Parse("2026-12-03T10:10:00+00:00"));
             var remakeBody = JsonSerializer.Deserialize<JsonElement>(RabbitMqWireFormat.Serialize(remakeExample));
             var mediator = A.Fake<IMediator>();
-            A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Placed(0));
+            A.CallTo(() => mediator.Send(A<PlaceOrder>._, CancellationToken.None)).Returns(new PlaceOrderResult.Ignored());
             A.CallTo(() => mediator.Send(A<CancelOrder>._, CancellationToken.None)).Returns(CancelOrderResult.Canceled);
             A.CallTo(() => mediator.Send(A<RemakeOrder>._, CancellationToken.None)).Returns<RemakeOrderResult>(new RemakeOrderResult.Ignored());
             var hub = A.Fake<IHubContext<OrderHub, IOrderHubClient>>();
