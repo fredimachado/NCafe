@@ -1,7 +1,10 @@
 $projectPaths = @(
     '.\src\Admin\NCafe.Admin.Api'
+    '.\src\Admin\NCafe.Admin.Worker'
     '.\src\Barista\NCafe.Barista.Api'
+    '.\src\Barista\NCafe.Barista.Worker'
     '.\src\Cashier\NCafe.Cashier.Api'
+    '.\src\Cashier\NCafe.Cashier.Worker'
     '.\src\Gateway\NCafe.Gateway'
 )
 

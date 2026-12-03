@@ -14,10 +14,8 @@ var redis = builder.AddRedis("redis")
 
 var adminApi = builder.AddDotnetProject("admin-api", "../../Admin/NCafe.Admin.Api/NCafe.Admin.Api.csproj")
     .WithReference(eventStore)
-    .WithReference(rabbitMq)
     .WithReference(redis)
     .WaitFor(eventStore)
-    .WaitFor(rabbitMq)
     .WaitFor(redis);
 
 var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj")
@@ -29,10 +27,6 @@ var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Ca
     .WaitFor(redis)
     .WithHttpHealthCheck("/alive");
 
-// Admin publishes product messages with mandatory routing, so they fail until Cashier has bound its queues. Cashier
-// answers /alive only after its consumer has declared and bound them.
-adminApi.WaitFor(cashierApi);
-
 // Two competing instances: one shared queue, one read model, hub messages through Redis (README, 'Several Barista instances').
 var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
     .WithReplicas(2)
@@ -43,8 +37,36 @@ var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Ba
     .WaitFor(eventStore)
     .WaitFor(rabbitMq);
 
-// Barista publishes order progress with mandatory routing, so it fails until Cashier has bound its queues.
-baristaApi.WaitFor(cashierApi);
+// Admin and Barista publish with mandatory routing. Cashier answers /alive after it binds the queues they publish to.
+builder.AddDotnetProject("admin-worker", "../../Admin/NCafe.Admin.Worker/NCafe.Admin.Worker.csproj")
+    .WithReference(eventStore)
+    .WithReference(rabbitMq)
+    .WithReference(redis)
+    .WaitFor(eventStore)
+    .WaitFor(rabbitMq)
+    .WaitFor(redis)
+    .WaitFor(cashierApi)
+    .WithHttpHealthCheck("/alive");
+
+// Waiting for Barista would block on both replicas. Cashier's relay retries until either replica binds the shared queues.
+builder.AddDotnetProject("cashier-worker", "../../Cashier/NCafe.Cashier.Worker/NCafe.Cashier.Worker.csproj")
+    .WithReference(eventStore)
+    .WithReference(rabbitMq)
+    .WithReference(redis)
+    .WaitFor(eventStore)
+    .WaitFor(rabbitMq)
+    .WaitFor(redis)
+    .WithHttpHealthCheck("/alive");
+
+builder.AddDotnetProject("barista-worker", "../../Barista/NCafe.Barista.Worker/NCafe.Barista.Worker.csproj")
+    .WithReference(eventStore)
+    .WithReference(rabbitMq)
+    .WithReference(redis)
+    .WaitFor(eventStore)
+    .WaitFor(rabbitMq)
+    .WaitFor(redis)
+    .WaitFor(cashierApi)
+    .WithHttpHealthCheck("/alive");
 
 // These API resource names match the service-discovery destinations in the gateway configuration.
 var gateway = builder.AddDotnetProject("gateway", "../../Gateway/NCafe.Gateway/NCafe.Gateway.csproj",

@@ -41,7 +41,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Cashier should be able to cancel order
 - [x] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
 - [x] Use a database for the read models (projections)
-- [ ] Move projection services to their own microservice so reads and writes are separate
+- [x] Move projection services to their own microservice so reads and writes are separate
 - [x] Admin should be able to edit products
 
 ## Content
@@ -50,6 +50,7 @@ I wrote some documentation below for those who are starting on this journey. I h
   - [Core (Shared Abstractions)](#core-shared-abstractions)
   - [Application Domain](#application-domain)
   - [Web API](#web-api)
+  - [Workers](#workers)
   - [Web UI](#web-ui)
   - [Gateway](#gateway)
   - [Infrastructure](#infrastructure)
@@ -125,7 +126,7 @@ from the Infrastructure project and map endpoints, which use `MediatR` to invoke
 These projects have a reference to its Domain, which should actually be called Application, to conform with Clean Architecture
 since it contains use cases. The APIs also have a reference to the Infrastructure project.
 
-Projection services can also be in the Web API project (Find more about projections below).
+Each context's [worker](#workers) runs the projection and outbox relay.
 
 Register `AddExceptionProblemDetails()` and call `app.UseExceptionHandler()` to return RFC 9457 problem details.
 `NotFoundException` returns 404, `ConflictException` and `AggregateConflictException` return 409, and
@@ -310,10 +311,11 @@ passed, so a remake and a cancel handled in either order, any number of times, e
 remake comes ahead of orders placed after it. Start or Complete on a canceled order returns 409 with detail
 `Order '{id}' was canceled.`
 
-Both instances serve `GET /orders` from the Redis hash `barista:baristaOrder`. Both project the same KurrentDB category
-stream, `$ce-baristaOrder`. A Redis script updates the order and checkpoint together only when the stored checkpoint
-matches the one the projection expects. If another instance already applied the event, the projection takes its
-checkpoint and skips the event. `TwoInstances_ApplyEachEventOnce` covers this in `EventStoreProjectionServiceTests`.
+Both API instances serve `GET /orders` from the Redis hash `barista:baristaOrder`. The `barista-worker` projects it
+from the KurrentDB category stream `$ce-baristaOrder`. A Redis script updates the order and checkpoint together only
+when the stored checkpoint matches the one the projection expects. If another worker instance already applied the
+event, the projection takes its checkpoint and skips the event. `TwoInstances_ApplyEachEventOnce` covers this in
+`EventStoreProjectionServiceTests`.
 
 Either instance can handle Start or Complete. Barista checks the screen's version when it loads the order, and
 KurrentDB checks the expected stream revision on append. A version conflict returns 409 with
@@ -347,7 +349,7 @@ periodic reconcile of the board would close this gap; it is not built yet.
 #### Integration rule
 
 A service reads and writes only its own streams and its own Redis keys. Everything between services is an integration
-message on RabbitMQ. The event store is the outbox, with one relay per publishing service:
+message on RabbitMQ. The event store is the outbox, with one relay per publishing context, in its worker:
 
 | Service | Stream | Relay group | Publishes | To |
 |---|---|---|---|---|
@@ -374,7 +376,7 @@ carry Admin's revision, and older ones have none to compare, so data from before
 A service publishes integration messages from its own stored events, not from its command handlers. The event store
 is the outbox: there is no outbox table. `EventStoreOutboxRelay` (Infrastructure) is a hosted service that reads the
 service's category stream through a KurrentDB persistent subscription, asks the service's `IOutboxMessageMapper`
-what each event means, and publishes the result with the confirmed publisher described above. Each publishing API
+what each event means, and publishes the result with the confirmed publisher described above. Each worker
 registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
 (`OrderPlaced` becomes `OrderPlacedMessage`, `OrderCanceled` becomes `OrderCanceledMessage`, `OrderRemakeRequested`
 becomes `OrderRemakeRequestedMessage`; `OrderAbandoned`,
@@ -387,10 +389,8 @@ become `OrderPreparationStartedMessage` and `OrderPreparedMessage`, each with th
 `OrderPlaced`, `OrderCanceled`, `OrderCanceledBeforePlaced` and `OrderRemakeRequested` are Cashier's facts and are never
 published back).
 
-Settings (each service's `appsettings.json`):
+Settings (each worker's `appsettings.json`):
 
-- `EventStore:EnableOutboxRelay`: `true` to run the relay. When it is `false` nothing is registered (the Cashier,
-  Admin and Barista API tests run without a broker or event store this way).
 - `EventStore:OutboxRelay:Stream` and `GroupName`: `$ce-order` and `cashier-outbox-relay` for Cashier, `$ce-product`
   and `admin-outbox-relay` for Admin, `$ce-baristaOrder` and `barista-outbox-relay` for Barista. The relay creates the group if it is missing, from the start of the stream, with
   the `DispatchToSingle` strategy, `resolveLinkTos`, a message timeout of 60 s and `maxRetryCount` from
@@ -419,18 +419,21 @@ Per delivery the relay holds the event for at most the 10 s publish timeout plus
 below the group's 60 s message timeout with a 20 s margin, so KurrentDB never hands a held event to another relay.
 
 **Retry window.** A product message or an order progress message is unroutable until Cashier has declared and bound
-its queues. If Cashier is not up within the group's retry window (`maxRetryCount + 1` deliveries: 61, about 28
-minutes, with the defaults), Admin's or Barista's relay parks those events. Once Cashier runs, replay the parked events
-(see "Parked events" below). An `OrderCanceledMessage` or `OrderRemakeRequestedMessage` is unroutable the same way
-until Barista has bound its cancel or remake queue; under Aspire, Barista waits for Cashier but not the reverse, so a
-cancel in the first seconds after a fresh start is retried. Docker Compose and standalone runs have no start order.
+its queues. Under Aspire, `admin-worker` and `barista-worker` wait for the Cashier API. If Cashier's queues stay
+unavailable through the group's retry window (`maxRetryCount + 1` deliveries, 61 and about 28 minutes with the
+defaults), the relay parks those events. Replay them once Cashier is ready (see "Parked events" below).
+`OrderPlacedMessage`, `OrderCanceledMessage`, and `OrderRemakeRequestedMessage` are unroutable until Barista
+has bound their queues. Under Aspire, `cashier-worker` starts as soon as EventStore, RabbitMQ and Redis are
+ready, so it retries a message sent in the first seconds after a fresh start if its Barista queue is still
+unavailable. Docker Compose and standalone runs have no start order.
 
 Delivery is at least once. A crash between the broker's confirm and the acknowledgement, a lost acknowledgement, a
 replay of parked events, a group recreated from the start, or a publish attempt that completes after its timeout
-can publish an event again with the same `MessageId`. Barista ignores a duplicate order, or a cancel or remake request
-it already recorded, Cashier's catalog is unchanged by a duplicate product message, and Cashier ignores a progress
-message the order already reached or one from an earlier preparation. Each event is in flight on one relay at a time
-(buffer size 1), so with two instances of a service the events alternate between them rather than one standing by.
+can publish an event again with the same `MessageId`. Barista ignores duplicate orders and cancel or remake requests
+it already recorded. Cashier's catalog is unchanged by a duplicate product message, and Cashier ignores progress the
+order already reached or progress from an earlier preparation. Each event is in flight on one relay at a time
+(buffer size 1). Each worker runs one instance. If a second instance runs during a restart, events alternate between
+the two instances.
 
 Group settings, `MaxRetryCount` included, apply only when the group is created. The relay reads the group's stored
 `maxRetryCount` each time it subscribes and follows it, and logs a Warning when the configured value differs. It
@@ -479,7 +482,7 @@ in the same state, and Cashier ignores progress its order already reached or tha
 
 ##### Glossary
 
-- **Outbox relay**: the hosted service in a service's API that reads that service's own event streams and publishes
+- **Outbox relay**: the hosted service in a worker that reads its context's own event streams and publishes
   integration messages to RabbitMQ. The event store is the outbox.
 - **Integration message**: an `IBusMessage` sent between services through RabbitMQ (for example `OrderPlacedMessage`).
 - **Relay group**: the KurrentDB persistent-subscription group the relay consumes. The server keeps its checkpoint.
@@ -608,6 +611,25 @@ PactNet 5.0.1 needs `WithHttpEndpoint` before `WithMessages` to verify message i
 The contract test projects use `contracts/contracts.runsettings` to set `PACT_DO_NOT_TRACK=true` in the test host's
 environment before it starts, so PactNet's native library disables anonymous usage reporting.
 
+### Workers
+
+Each bounded context has one worker project. It runs the context's [projection](#projections) and
+[outbox relay](#outbox-relay). API replicas can scale independently of the worker. The APIs handle commands and queries.
+
+| Worker | Read model it projects | Other work the API keeps |
+|---|---|---|
+| `admin-worker` | Product catalog | Product commands and queries |
+| `cashier-worker` | Order view | Payment gateway and consumers for product and order progress messages. The product consumer keeps the Cashier catalog. |
+| `barista-worker` | Barista order view | Cashier message consumer, SignalR hub and Redis backplane |
+
+Aspire and Docker Compose run one instance of each worker. An overlap during a restart is safe. Redis commits a
+projection update only when the checkpoint matches. KurrentDB assigns each in-flight event to one relay in the
+persistent subscription group and redelivers an unacknowledged event if that relay stops.
+
+The worker's `appsettings.json` sets `EventStore:OutboxRelay:*` for its stream, group and retry settings,
+and `RabbitMq:ExchangeName` for publishing. Its `ReadModels:KeyPrefix` must match the API's so the API queries
+the keys written by the worker.
+
 ### Web UI
 
 NCafe.Web is a React SPA built with Vite, Tailwind CSS v4 and shadcn/ui. At startup the browser loads `/config.json`,
@@ -620,7 +642,7 @@ The Docker image builds the SPA and serves it with nginx. Its entrypoint writes 
 from `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Docker Compose reads the gateway URLs
 on `http://localhost:5050` from `.env-local`.
 
-For standalone development, run the three APIs with their default profiles and start the gateway with
+For standalone development, run the three APIs and the three workers with their default profiles and start the gateway with
 `dotnet run --project src/Gateway/NCafe.Gateway` from the repo root. The default `public/config.json` uses the
 gateway on `http://localhost:5050`. With Node.js 24, run the following commands from `src/UI/NCafe.Web` and open
 `http://localhost:5173`.
@@ -727,7 +749,7 @@ service, described below.
 
 ### Projections
 
-Admin, Barista and Cashier each run a projection service (a .NET `BackgroundService`) for their read model. It subscribes
+Each context's worker runs a projection service (a .NET `BackgroundService`) for its read model. It subscribes
 to the service's own EventStore category stream, such as `$ce-baristaOrder`, and applies mapped events to the read model
 in Redis. Cashier's order view starts at `OrderPlaced` and skips cart events. Cashier keeps its product catalog from
 Admin's product messages (see "Web API" above), with no checkpoint, so it cannot rebuild itself.
@@ -747,7 +769,7 @@ throws), the projection logs an Error, waits, and subscribes again after the sto
 retries that event, with an Error in the log each time, and never skips to later events. Someone has to fix the handler or the
 data. This is by design: a read model that silently skips an event is wrong without anyone knowing.
 
-**Two instances are safe.** Several instances of one API can share the same read models. Each event is applied once, and the
+**Two instances are safe.** Several instances of one worker can share the same read models. Each event is applied once, and the
 checkpoint never moves backwards: an instance that finds a stored checkpoint at or past its event skips that event.
 See [Several Barista instances](#several-barista-instances).
 
@@ -767,8 +789,8 @@ moves a projection's read models and its checkpoint back together, so the read s
 notices at its next mapped event: it finds a checkpoint other than the one it expects, logs an Error saying the read side changed,
 subscribes again from the stored checkpoint (from the start if the key is gone) and rebuilds what was lost. Until that next
 event, an idle projection does not notice and the API serves the older read side. To rebuild a projected read side on
-purpose, delete its key and trigger a mapped event or restart the API. For example, run `DEL cashier:order`, then place
-an order or restart the Cashier API. This does not apply to `cashier:product`.
+purpose, delete its key and trigger a mapped event or restart the worker. For example, run `DEL cashier:order`, then place
+an order or restart `cashier-worker`. The `cashier:product` catalog needs the recovery described below.
 
 Cashier's catalog has no checkpoint and cannot rebuild itself. Its acknowledged writes survive a crash, because each is
 fsynced before the message is acknowledged. A deleted key, a lost volume or a Redis restored from an older backup loses
@@ -789,6 +811,7 @@ catalog is the exception and needs the full reset.
 
 Glossary:
 
+- **Worker**: the host that runs a bounded context's projection and outbox relay.
 - **Checkpoint**: the position (in the `$ce-` stream) of the last event whose change is committed to the read side, stored in
   the projection's hash under `$checkpoint`.
 - **Known checkpoint**: the checkpoint a running subscription believes Redis holds: the one it subscribed after, moved forward
@@ -819,7 +842,8 @@ or run it from the repo's root folder with the Aspire CLI:
 
     aspire run
 
-Aspire starts EventStore, RabbitMQ, Redis, the three APIs, the gateway and the Web UI (`web-ui`, a Vite dev server).
+Aspire starts EventStore, RabbitMQ, Redis, the three APIs, the three workers (one instance each), the gateway and the
+Web UI (`web-ui`, a Vite dev server).
 It prints a link to the dashboard. Barista runs as two replicas, each with its own dashboard row and
 `service.instance.id`. For `aspire wait`, use the replica's name from the dashboard.
 
@@ -870,7 +894,7 @@ reset above.
 You can start the microservices via the dotnet CLI or your favorite IDE/code editor.
 If you're using Visual Studio you can also set multiple startup projects by going to solution properties.
 
-For Docker, run the build script in the root folder to publish the three APIs and the gateway:
+For Docker, run the build script in the root folder to publish the three APIs, the three workers and the gateway.
 
     chmod +x build.sh
     ./build.sh
@@ -887,7 +911,7 @@ Open the Web UI at `http://localhost:5000`. It calls the gateway on `http://loca
 
 ### Starting the Web UI with Vite
 
-To develop the Web UI with Vite and run the APIs and gateway in Docker, publish the .NET projects as above, then run:
+To develop the Web UI with Vite and run the APIs, workers and gateway in Docker, publish the .NET projects as above, then run:
 
     docker compose -f infrastructure-compose.yaml -f services-compose.yaml up -d --build --scale web-ui=0
 
