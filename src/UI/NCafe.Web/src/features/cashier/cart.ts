@@ -36,13 +36,16 @@ export function cartReducer(cart: Cart, action: CartAction): Cart {
     case 'remove':
       return { ...cart, lines: cart.lines.filter((line) => line.productId !== action.productId) }
     case 'restoreLine': {
-      // Puts units back: an add made after the change may have re-created the line, and its units stay.
+      // Puts units back: an add made after the change may have re-created the line, and its units stay. The restored
+      // line is the one the order still stores, so its name and price win over the re-created line's menu values.
       const { line: restored, index } = action
       const inCart = cart.lines.some((line) => line.productId === restored.productId)
       return {
         ...cart,
         lines: inCart
-          ? cart.lines.map((line) => line.productId === restored.productId ? { ...line, quantity: line.quantity + restored.quantity } : line)
+          ? cart.lines.map((line) => line.productId === restored.productId
+            ? { ...line, name: restored.name, unitPrice: restored.unitPrice, quantity: line.quantity + restored.quantity }
+            : line)
           : cart.lines.toSpliced(Math.min(index, cart.lines.length), 0, restored),
       }
     }

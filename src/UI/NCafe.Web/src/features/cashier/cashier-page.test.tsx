@@ -573,3 +573,30 @@ test('Place waits for a pending add, then the dialog shows the total the order s
     { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 1 } },
   ])
 })
+
+test('a refused removal and a refused re-add from a newer menu leave the line the order stores', async () => {
+  // The order stores the Latte line at 4.60; the menu says 4.90.
+  const pendingRemove = deferWrite()
+  let adds = 0
+  const api = stubApi({
+    'POST /orders/add-item': () => (++adds === 1 ? addedLine(1, 'Latte', 4.6) : new Response(null, { status: 500 })),
+    'POST /orders/remove-item': pendingRemove.respond,
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+  await waitFor(() => expect(within(latteLine()).getByText(`${money(4.6)} each`)).toBeInTheDocument())
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(await menuButton(/Latte/))
+  expect(within(latteLine()).getByText(`${money(4.9)} each`)).toBeInTheDocument()
+
+  pendingRemove.release(new Response(null, { status: 500 }))
+
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
+  expect(within(latteLine()).getByText(`${money(4.6)} each`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(4.6)}`)
+})
