@@ -75,18 +75,15 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     public async Task Put_RunsTheBracketOnTheWritersOwnSocket()
     {
         await using var monitor = await RedisMonitor.Start(redis);
-        var existing = await monitor.Clients(WriterName);
         using var connection = new ReadModelWriterConnection(redis.ConnectionString);
         var writer = CreateWriter(connection);
         await writer.Put(NewWidget("warm-up"));
-        await monitor.WaitForNewPubSubClients(WriterName, 1, existing);
 
         var window = await monitor.Window(() => writer.Put(NewWidget("v1")));
 
-        var steps = await WatchedSteps(monitor, window);
+        var (address, steps) = Bracket(window);
         steps.Select(line => line.Name).ShouldBe(["CLIENT ID", "HSET", "WAITAOF", "CLIENT ID"]);
         steps[2].Arguments.ShouldBe(["1", "0", "2000"]);
-        var address = steps.Select(line => line.Address).Distinct().ShouldHaveSingleItem();
         (await monitor.Clients(WriterName)).Select(client => client.Address).ShouldContain(address);
     }
 
@@ -94,7 +91,6 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     public async Task RepeatedCreate_OnASecondWriter_WritesBackAndWaitsOnItsOwnSocket()
     {
         await using var monitor = await RedisMonitor.Start(redis);
-        var existingWriters = await monitor.Clients(WriterName);
         using var hostA = CreateHost("shared-a");
         using var hostB = CreateHost("shared-b");
         var writerA = hostA.Services.GetRequiredService<IReadModelWriter<Widget>>();
@@ -102,21 +98,18 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         // Connects each host's shared multiplexer, the one the service reads with.
         await hostA.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase().PingAsync();
         await hostB.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase().PingAsync();
-        await writerA.AddIfAbsent(NewWidget("warm-up-a"));
-        await writerB.AddIfAbsent(NewWidget("warm-up-b"));
-        await monitor.WaitForNewPubSubClients(WriterName, 2, existingWriters);
-        await monitor.WaitForNewPubSubClients("shared-a", 1, []);
-        await monitor.WaitForNewPubSubClients("shared-b", 1, []);
+        var socketA = Bracket(await monitor.Window(() => writerA.AddIfAbsent(NewWidget("warm-up-a")))).Address;
+        var socketB = Bracket(await monitor.Window(() => writerB.AddIfAbsent(NewWidget("warm-up-b")))).Address;
+        socketB.ShouldNotBe(socketA, "each writer needs its own interactive socket");
         var v1 = NewWidget("v1");
 
         var window1 = await monitor.Window(() => writerA.AddIfAbsent(v1));
         var window2 = await monitor.Window(() => writerB.AddIfAbsent(NewWidget("v2", v1.Id)));
 
-        var addressA = (await WatchedSteps(monitor, window1)).Select(line => line.Address).Distinct().ShouldHaveSingleItem();
-        var steps = await WatchedSteps(monitor, window2);
+        Bracket(window1).Address.ShouldBe(socketA);
+        var (addressB, steps) = Bracket(window2);
+        addressB.ShouldBe(socketB);
         steps.Select(line => line.Name is "EVALSHA" ? "EVAL" : line.Name).ShouldBe(["CLIENT ID", "EVAL", "WAITAOF", "CLIENT ID"]);
-        var addressB = steps.Select(line => line.Address).Distinct().ShouldHaveSingleItem();
-        addressB.ShouldNotBe(addressA);
         (await monitor.Clients(WriterName)).Select(client => client.Address).ShouldContain(addressB);
 
         // The script's own commands follow its EVAL: the stored value is read, then written back unchanged.
@@ -127,12 +120,10 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         var stored = (string)(await reader.GetDatabase().HashGetAsync(Key, v1.Id.ToString()))!;
         script[1].Arguments.ShouldBe([Key, v1.Id.ToString(), stored]);
 
-        // Nothing durable went over a shared multiplexer or writer A's socket.
-        var others = (await monitor.Clients("shared-a")).Concat(await monitor.Clients("shared-b"))
-            .Select(client => client.Address).Append(addressA).ToHashSet();
-        window2.Where(line => others.Contains(line.Address))
+        // Nothing durable went over any other socket: a shared multiplexer, writer A's, or a pub/sub connection.
+        window2.Where(line => !line.IsScript && line.Address != addressB)
                .Select(line => line.Name)
-               .ShouldNotContain(name => name == "WAITAOF" || name == "EVAL" || name == "EVALSHA");
+               .ShouldNotContain(name => name == "WAITAOF" || name == "EVAL" || name == "EVALSHA" || name == "HSET");
 
         (await Read(v1.Id)).ShouldBeEquivalentTo(v1);
     }
@@ -142,11 +133,9 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     {
         await using var monitor = await RedisMonitor.Start(redis);
         await using var admin = await redis.ConnectAdminAsync();
-        var existing = await monitor.Clients(WriterName);
         using var connection = new ReadModelWriterConnection(redis.ConnectionString);
         var writer = CreateWriter(connection);
         await writer.Put(NewWidget("warm-up"));
-        await monitor.WaitForNewPubSubClients(WriterName, 1, existing);
         var widget = NewWidget("v1");
         string? victimAddress = null;
 
@@ -169,9 +158,9 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
         // What the consumer's next attempt runs.
         var window = await monitor.Window(() => writer.Put(widget));
 
-        var steps = await WatchedSteps(monitor, window);
+        var (address, steps) = Bracket(window);
         steps.Select(line => line.Name).ShouldBe(["CLIENT ID", "HSET", "WAITAOF", "CLIENT ID"]);
-        steps.Select(line => line.Address).Distinct().ShouldHaveSingleItem().ShouldNotBe(victimAddress);
+        address.ShouldNotBe(victimAddress);
         (await Read(widget.Id)).ShouldBeEquivalentTo(widget);
     }
 
@@ -246,10 +235,12 @@ public sealed class RedisReadModelWriterTests(AppendOnlyRedisFixture redis) : IC
     private string Key => ReadModelKeys.For<Widget>(_keyPrefix).ToString();
 
     // The watched commands, in order, from clients that are not in pub/sub mode and not a script.
-    private static async Task<IReadOnlyList<MonitorLine>> WatchedSteps(RedisMonitor monitor, IReadOnlyList<MonitorLine> window)
+    // A write's bracket: the watched commands sent on the socket that sent the window's one WAITAOF. Commands on other
+    // sockets (pub/sub handshakes, the monitor's own connection) cannot interleave with it.
+    private static (string Address, IReadOnlyList<MonitorLine> Steps) Bracket(IReadOnlyList<MonitorLine> window)
     {
-        var pubSub = await monitor.PubSubAddresses();
-        return [.. window.Where(line => !line.IsScript && !pubSub.Contains(line.Address) && Watched.Contains(line.Name))];
+        var address = window.Where(line => line.Name == "WAITAOF").Select(line => line.Address).ShouldHaveSingleItem();
+        return (address, [.. window.Where(line => line.Address == address && !line.IsScript && Watched.Contains(line.Name))]);
     }
 
     private static async Task WaitUntilReconnected(IDatabase database, long victim)

@@ -7,7 +7,7 @@ namespace NCafe.Infrastructure.Tests.Fixtures;
 // Reads Redis's MONITOR stream over a raw socket: every command any client sends, with that client's address. Lines
 // from a script have the address "lua" and follow their EVAL/EVALSHA line. StackExchange.Redis also sends SELECT,
 // SCRIPT LOAD, heartbeats and a CLIENT ID in every connection handshake (ServerEndPoint.cs:1066 at 2.13.17), including
-// the handshake of a pub/sub connection (flags P in CLIENT LIST); tests filter for the commands they look at.
+// the handshake of a pub/sub connection; tests filter by client address and by the commands they look at.
 public sealed class RedisMonitor : IAsyncDisposable
 {
     // Only a guard against a hang: every wait ends on an event long before it.
@@ -42,12 +42,8 @@ public sealed class RedisMonitor : IAsyncDisposable
             throw new InvalidOperationException($"MONITOR replied {reply}.");
         }
 
-        var name = $"redis-monitor-{Guid.NewGuid():N}";
-        var monitor = new RedisMonitor(socket, reader,
-            await ConnectionMultiplexer.ConnectAsync($"{redis.AdminConnectionString},name={name}"));
-        // The helper's own pub/sub handshake must not fall inside a window.
-        await monitor.WaitForNewPubSubClients(name, 1, []);
-        return monitor;
+        return new RedisMonitor(socket, reader,
+            await ConnectionMultiplexer.ConnectAsync($"{redis.AdminConnectionString},name=redis-monitor-{Guid.NewGuid():N}"));
     }
 
     // The commands Redis received between a start ECHO and an end ECHO, both sent on the helper's own connection; the
@@ -74,30 +70,6 @@ public sealed class RedisMonitor : IAsyncDisposable
         return [.. list.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                        .Select(ClientInfo.Parse)
                        .Where(client => client.Name == name)];
-    }
-
-    // The addresses of every client in pub/sub mode. A multiplexer's pub/sub connection has the same name as its
-    // interactive one and sends its own handshake CLIENT ID, so assertions skip these addresses.
-    public async Task<IReadOnlySet<string>> PubSubAddresses()
-    {
-        var list = (string)(await _admin.GetDatabase().ExecuteAsync("CLIENT", "LIST"))!;
-        return list.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                   .Select(ClientInfo.Parse)
-                   .Where(client => client.IsPubSub)
-                   .Select(client => client.Address)
-                   .ToHashSet();
-    }
-
-    // Waits until CLIENT LIST shows `count` pub/sub clients with this name that were not in `existing` (clients left by
-    // earlier tests on the same container), so the handshakes of the multiplexers created since are done.
-    public async Task WaitForNewPubSubClients(string name, int count, IReadOnlyList<ClientInfo> existing)
-    {
-        var old = existing.Select(client => client.Id).ToHashSet();
-        using var deadline = new CancellationTokenSource(EventDeadline);
-        while ((await Clients(name)).Count(client => client.IsPubSub && !old.Contains(client.Id)) < count)
-        {
-            deadline.Token.ThrowIfCancellationRequested();
-        }
     }
 
     private async Task<int> WaitForEcho(string text, int from)
@@ -217,15 +189,13 @@ public sealed record MonitorLine(string Address, string Command, IReadOnlyList<s
     }
 }
 
-public sealed record ClientInfo(long Id, string Address, string Name, string Flags)
+public sealed record ClientInfo(long Id, string Address, string Name)
 {
-    public bool IsPubSub => Flags.Contains('P');
-
     public static ClientInfo Parse(string line)
     {
         var fields = line.Trim().Split(' ')
                          .Select(field => field.Split('=', 2))
                          .ToDictionary(pair => pair[0], pair => pair.Length > 1 ? pair[1] : "");
-        return new ClientInfo(long.Parse(fields["id"]), fields["addr"], fields["name"], fields["flags"]);
+        return new ClientInfo(long.Parse(fields["id"]), fields["addr"], fields["name"]);
     }
 }
