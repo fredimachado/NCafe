@@ -160,6 +160,15 @@ internal sealed class EventStoreOutboxRelay(
         // The resolved event's id, not the link's, so the message id stays stable whatever links to the event.
         var eventId = resolved.Event.EventId.ToGuid();
 
+        // KurrentDB's own events ($metadata when a stream is deleted or its metadata set) are linked into the category too.
+        // They are never integration events.
+        if (eventType.StartsWith('$'))
+        {
+            _logger.LogDebug("Acknowledged {EventType} {EventId}: a system event.", eventType, eventId);
+            await subscription.Ack(resolved);
+            return;
+        }
+
         Event @event;
         OutboxMapping mapping;
         try

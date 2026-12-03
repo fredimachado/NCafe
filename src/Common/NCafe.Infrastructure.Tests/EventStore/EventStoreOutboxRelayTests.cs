@@ -328,6 +328,29 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
     }
 
     [Fact]
+    public async Task SystemEvent_IsAckedWithoutParkingOrPublishing()
+    {
+        // SetStreamMetadataAsync does not link $metadata into $ce-<category> on this KurrentDB build;
+        // soft-deleting a stream does (same path as UnresolvedLink_IsParked_AndLaterEventsFlow).
+        var queue = await BindQueueAsync();
+        var log = new RelayLog();
+        var deletedId = Guid.NewGuid();
+        await AppendAsync(new ToPublish { Id = deletedId });
+        await eventStore.Client.DeleteAsync($"{_category}-{deletedId:N}", StreamState.Any);
+
+        await StartRelayAsync(log);
+        var appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
+
+        await queue.WaitForAsync(appended.EventId.ToGuid());
+        // Only the unresolved link is parked; $metadata is acknowledged as a system event.
+        await WaitForParkedAsync(1);
+        log.Entries.ShouldNotContain(e => e.Level == LogLevel.Error && Equals(e.Get("EventType"), "$metadata"));
+        await log.WaitForAsync(e => e.Level == LogLevel.Debug && Equals(e.Get("EventType"), "$metadata"));
+        await queue.DrainAsync();
+        queue.Received.Select(r => r.MessageId).ShouldBe([appended.EventId.ToGuid().ToString()]);
+    }
+
+    [Fact]
     public async Task UnresolvedLink_IsParked_AndLaterEventsFlow()
     {
         var queue = await BindQueueAsync();
@@ -341,8 +364,8 @@ public sealed class EventStoreOutboxRelayTests(KurrentDbFixture eventStore, Rabb
         var appended = await AppendAsync(new ToPublish { Id = Guid.NewGuid() });
 
         await queue.WaitForAsync(appended.EventId.ToGuid());
-        // The delete also links a $metadata event into the category, which the relay parks as unmappable.
-        await WaitForParkedAsync(2);
+        // Soft-delete also links a $metadata event into the category; the relay acks that as a system event.
+        await WaitForParkedAsync(1);
         log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Get("Target"))
             .ShouldContain($"0@{_category}-{deletedId:N}");
         // No Warning: the relay never dropped its subscription over the link.
