@@ -4,7 +4,7 @@ import { ordersRefreshInterval } from '@/features/cashier/orders'
 import { apiFetch } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 
-// GET /orders/ready returns every Completed order, oldest ready first.
+// GET /orders/ready returns every Completed and Paid order, oldest ready first by the later of completedAt and paidAt, placement time breaking ties.
 export const readyOrdersSchema = z.array(z.object({
   id: z.string(),
   version: z.number().int().nonnegative(),

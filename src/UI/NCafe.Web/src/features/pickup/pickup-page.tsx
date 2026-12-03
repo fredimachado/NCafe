@@ -71,7 +71,7 @@ export function PickupPage(): JSX.Element {
               <EmptyHeader>
                 <EmptyMedia variant="icon"><HandPlatter /></EmptyMedia>
                 <EmptyTitle>No orders ready</EmptyTitle>
-                <EmptyDescription>Prepared orders appear here with the customer's name.</EmptyDescription>
+                <EmptyDescription>Prepared and paid orders appear here with the customer's name.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
