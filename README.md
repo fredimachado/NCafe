@@ -886,7 +886,7 @@ Testcontainers can launch the backend test dependencies. Run these commands from
 
 ```sh
 dotnet restore
-dotnet build -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
+dotnet build -c Release --no-restore -p:CopyLocalLockFileAssemblies=true
 dotnet test -c Release --no-build \
   --logger console --logger trx --logger html \
   --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true" \
@@ -951,9 +951,6 @@ to every Compose command here. The commands are the same in bash and PowerShell.
 
 Emptying Redis alone (`redis-cli FLUSHALL`) clears every read model. The projections replay their events on restart.
 Cashier's product catalog stays empty until product messages arrive. See the [catalog recovery](#projections) above.
-
-When Redis first starts with the append-only file on a volume that only has the older snapshot (`dump.rdb`), the read
-side starts empty. Use the full reset above for this upgrade.
 
 ### Starting the microservices
 
@@ -1025,13 +1022,14 @@ Or, you can use Swagger for example:
    Barista's GET `/orders`. Start returns the `version` to use for Complete
 8. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
 9. In **Cashier**, leave the order Completed for a remake, hand it over, or cancel it. To hand it over, POST to
-   `/orders/hand-over` with the `version` from GET `/orders/ready`. To cancel, POST to `/orders/cancel` with
-   `{orderId, version}` from GET `/orders`. The cancel response is `202 {version, payment, refundFailureReason}`.
-   If payment is `RefundFailed`, POST to `/orders/refund` with the same body shape and the version from that response.
-10. Remake a completed or handed-over order via POST `/orders/remake` in **Cashier** with `{orderId, version}` (the
-    `version` from Cashier's GET `/orders`); the response is `202 {version, remake}`. The order is Placed again, and
-    Barista's GET `/orders` lists it with its `remake`; start and complete it there as in steps 7 and 8, sending the
-    `version` Barista shows. To try a refund after the remake, cancel the paid order before its next hand-over.
+   `/orders/hand-over` with the `version` from GET `/orders/ready`. To cancel, use the row from GET `/orders`.
+   Copy its `id` into `orderId` and send it with the row's `version` to POST `/orders/cancel`. The response is
+   `202 {version, payment, refundFailureReason}`. If payment is `RefundFailed`, POST to `/orders/refund` with the same
+   `orderId` and the `version` from the cancel response.
+10. To remake a completed or handed-over order, copy the row's `id` from Cashier's GET `/orders` into `orderId`.
+    Send it with the row's `version` to POST `/orders/remake` in **Cashier**. The response is `202 {version, remake}`.
+    The order is Placed again, and Barista's GET `/orders` lists it with its `remake`. Start and complete it as in
+    steps 7 and 8, using the `version` Barista shows. To try a refund, cancel the paid order before its next hand-over.
 
 ### EventStore
 
