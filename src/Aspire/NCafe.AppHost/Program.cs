@@ -81,6 +81,8 @@ var webUi = builder.AddViteApp("web-ui", "../../UI/NCafe.Web")
     .WithExternalHttpEndpoints();
 
 gateway.WithEnvironment("Cors__AllowedOrigins__0", webUi.GetEndpoint("http"));
+// Aspire's proxy spreads Barista's replicas per TCP connection; without reuse every forwarded request picks a replica.
+gateway.WithEnvironment("Upstream__PooledConnectionLifetime", "00:00:00");
 
 builder.Build().Run();
 
