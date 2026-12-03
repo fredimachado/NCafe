@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  focusManager, replaceEqualDeep, useMutation, useMutationState, useQuery, useQueryClient,
+} from '@tanstack/react-query'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
@@ -17,8 +19,9 @@ import { pendingOrderId } from '@/lib/order-mutations'
 import { stations } from '@/lib/stations'
 import { OrderTicket } from './order-ticket'
 import {
-  announceOrder, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersSchema, recordCancellation,
-  recordCompletion, recordConflict, recordFailedCompletion, recordStart, startedSchema, type BaristaOrder, type OrdersData,
+  announceOrder, isNewTicket, keepNewest, latestUnresolvedConflict, noOrders, openOrders, ordersReconcileInterval,
+  ordersSchema, recordAnnouncedCompletion, recordCancellation, recordCompletion, recordConflict, recordFailedCompletion,
+  recordStart, startedSchema, type BaristaOrder, type OrdersData,
 } from './orders'
 import { useOrderHub } from './use-order-hub'
 
@@ -48,6 +51,10 @@ export function BaristaPage() {
     return () => clearInterval(timer)
   }, [])
 
+  // The newest-sent GET that failed. Hub messages and this page's own writes store data through setQueryData, which marks
+  // the query successful, so the load alert follows the GETs themselves: it stays until a later-sent GET is stored.
+  const [failedGet, setFailedGet] = useState<{ sent: number; error: Error }>()
+
   const orders = useQuery({
     queryKey: ordersKey,
     queryFn: async ({ client, signal }): Promise<OrdersData> => {
@@ -56,10 +63,21 @@ export function BaristaPage() {
       const since = cached?.ledger.clock ?? 0
       getsSent = Math.max(getsSent, cached?.fetched?.sent ?? 0) + 1
       const sent = getsSent
-      const list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
+      let list: BaristaOrder[]
+      try {
+        list = ordersSchema.parse(await apiFetch<unknown>(baristaBaseAddress, 'orders', { signal }))
+      } catch (error) {
+        // A cancelled GET was replaced by another, which decides.
+        if (!signal.aborted) {
+          setFailedGet((failed) => failed && failed.sent > sent ? failed : { sent, error: error as Error })
+        }
+        throw error
+      }
       // A fetch carries no ledger and no listed ids of its own; keepNewest merges it into the cached value.
       return { fetched: { orders: list, since, sent }, ledger: noOrders.ledger, listed: {} }
     },
+    // The next reconcile tick is the retry, as on Cashier and Pickup: a failing server gets one GET per interval, never a toast.
+    retry: false,
     // Runs on every write to this query, fetch results and setQueryData alike. The cache only ever holds OrdersData
     // built by this queryFn or the orders.ts functions.
     structuralSharing: (oldData, newData) =>
@@ -78,23 +96,41 @@ export function BaristaPage() {
     toast.error(`${order.customerName}'s order was changed elsewhere`, { description: 'Reloading the orders.' })
   }
 
+  // Applies a hub message and writes only a change, so a repeated message neither toasts nor touches the query's state.
+  // Returns the data before the change, or undefined when nothing changed.
+  function learn(update: (data: OrdersData) => OrdersData): OrdersData | undefined {
+    const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
+    const next = update(data)
+    if (next === data) return undefined
+    queryClient.setQueryData(ordersKey, next)
+    return data
+  }
+
   const connection = useOrderHub(baristaBaseAddress, {
     onOrder(order) {
-      const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
-      const next = announceOrder(data, order)
-      if (next === data) return
-      queryClient.setQueryData(ordersKey, next)
-      toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
+      const before = learn((data) => announceOrder(data, order))
+      // A newer copy of a ticket already on the board (a redelivered announcement, now started) is not news.
+      if (before && isNewTicket(before, order)) {
+        toast.info(order.remake > 0 ? `Remake · ${order.customerName}` : `New order · ${order.customerName}`)
+      }
+    },
+    // No toast for a Start or Complete from the hub: the Preparing badge, or the ticket leaving, is the news, and the
+    // completing tab already says "ready" (its hub message can arrive before its own response).
+    onStarted(order) {
+      learn((data) => announceOrder(data, order))
+    },
+    onCompleted(completed) {
+      learn((data) => recordAnnouncedCompletion(data, completed))
     },
     onCanceled(id) {
-      const data = queryClient.getQueryData<OrdersData>(ordersKey) ?? noOrders
-      const order = openOrders(data).find((order) => order.id === id)
-      const next = recordCancellation(data, id)
-      if (next === data) return
-      queryClient.setQueryData(ordersKey, next)
+      const before = learn((data) => recordCancellation(data, id))
+      const order = before && openOrders(before).find((order) => order.id === id)
       if (order) toast.warning(`${order.customerName}'s order was canceled`, { description: 'Stop preparing it.' })
     },
     onReconnected() {
+      // Whatever GET is in flight was sent before the connection came back. A refetch would cancel it only if the query
+      // had data, and reuse the first GET otherwise, so cancel it here: the reload is always sent after the reconnect.
+      void queryClient.cancelQueries({ queryKey: ordersKey }, { silent: true })
       void queryClient.invalidateQueries({ queryKey: ordersKey })
     },
   })
@@ -115,7 +151,7 @@ export function BaristaPage() {
         reloadAfterConflict(order)
         return
       }
-      record((data) => recordFailedCompletion(data, order.id))
+      record((data) => recordFailedCompletion(data, order))
       toast.error(`Could not complete ${order.customerName}'s order`, { description: error.message })
     },
   })
@@ -138,13 +174,25 @@ export function BaristaPage() {
   const completingIds = useMutationState({ filters: { mutationKey: preparedKey, status: 'pending' }, select: pendingOrderId })
   const startingIds = useMutationState({ filters: { mutationKey: startedKey, status: 'pending' }, select: pendingOrderId })
   const tickets = shown.filter(({ id }) => !completingIds.includes(id))
+  const loadError = failedGet && failedGet.sent > (orders.data?.fetched?.sent ?? 0) ? failedGet.error : undefined
   const unresolvedConflict = latestUnresolvedConflict(orders.data)
   const outOfDate = unresolvedConflict !== undefined && orders.fetchStatus !== 'fetching'
 
-  // Each conflict gets one reload, sent once nothing is fetching. If that reload fails, the alert's Retry takes over,
-  // so a failing server is not polled. A paused GET resumes by itself when the network returns.
+  // Each conflict gets one reload, sent once nothing is fetching; if it fails, the next reconcile tick or the alert's
+  // Retry follows. A paused GET resumes by itself when the network returns.
   const reloadedForConflict = useRef(0)
   const { refetch, fetchStatus } = orders
+
+  // Its own clock: TanStack restarts refetchInterval on every cache write, so hub messages and this page's own writes
+  // would keep postponing it. cancelRefetch: false, because refetch() would otherwise cancel a GET in flight and send
+  // another; a tick while a GET is in flight reuses that GET. A hidden tab skips ticks and reloads when it is shown.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (focusManager.isFocused()) void refetch({ cancelRefetch: false })
+    }, ordersReconcileInterval)
+    return () => clearInterval(timer)
+  }, [refetch])
+
   useEffect(() => {
     if (unresolvedConflict === undefined || fetchStatus !== 'idle') return
     if (unresolvedConflict <= reloadedForConflict.current) return
@@ -172,12 +220,12 @@ export function BaristaPage() {
           <Badge variant="secondary" className="h-7 rounded-full px-3 tabular-nums">{tickets.length} open</Badge>
         </div>
       } />
-      {(orders.isError || outOfDate) && (
+      {(loadError || outOfDate) && (
         <Empty role="alert" className="min-h-48 border bg-card">
           <EmptyHeader>
             <EmptyMedia variant="icon"><CircleAlert /></EmptyMedia>
-            <EmptyTitle>{orders.isError ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
-            <EmptyDescription>{orders.error?.message ?? 'An order was changed elsewhere.'}</EmptyDescription>
+            <EmptyTitle>{loadError ? 'Could not load orders' : 'Orders may be out of date'}</EmptyTitle>
+            <EmptyDescription>{loadError?.message ?? 'An order was changed elsewhere.'}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => void orders.refetch()} disabled={orders.isFetching}>

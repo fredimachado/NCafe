@@ -213,7 +213,7 @@ public class BaristaOrderTests
         order.PreparationStartedAt.ShouldBeNull();
         order.OrderPreparedAt.ShouldBeNull();
         order.Remake.ShouldBe(1);
-        order.RemakeVersion.ShouldBe(remade.Version);
+        order.Version.ShouldBe(remade.Version);
     }
 
     [Theory]
@@ -285,35 +285,59 @@ public class BaristaOrderTests
     }
 
     [Fact]
-    public void IsReopenedFor_IsTrueOnlyForAnUntouchedReopenedTicket()
+    public void IsOpen_FromPlacementUntilCompletionOrCancel_AndAgainAfterARemake()
     {
-        static BaristaOrder Reopened()
-        {
-            var order = NewOrder();
-            order.CompletePreparation();
-            order.RequestRemake(1, DateTimeOffset.UnixEpoch);
-            return order;
-        }
+        // The repository constructs this empty aggregate before applying the first event.
+        var unplaced = (BaristaOrder)Activator.CreateInstance(typeof(BaristaOrder), nonPublic: true);
+        unplaced.IsOpen.ShouldBeFalse();
+        BaristaOrder.CanceledBeforePlaced(Guid.NewGuid(), DateTimeOffset.UnixEpoch).IsOpen.ShouldBeFalse();
 
-        var untouched = Reopened();
-        untouched.IsReopenedFor(1).ShouldBeTrue();
-        untouched.IsReopenedFor(0).ShouldBeFalse();
-        untouched.IsReopenedFor(2).ShouldBeFalse();
+        var order = NewOrder();
+        order.IsOpen.ShouldBeTrue();
+        order.StartPreparation();
+        order.IsOpen.ShouldBeTrue();
+        order.CompletePreparation();
+        order.IsOpen.ShouldBeFalse();
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+        order.IsOpen.ShouldBeTrue();
+        order.Cancel(DateTimeOffset.UnixEpoch.AddMinutes(1));
+        order.IsOpen.ShouldBeFalse();
 
-        var started = Reopened();
-        started.StartPreparation();
-        started.IsReopenedFor(1).ShouldBeFalse();
+        var canceled = NewOrder();
+        canceled.Cancel(DateTimeOffset.UnixEpoch);
+        canceled.IsOpen.ShouldBeFalse();
+    }
 
-        var completed = Reopened();
-        completed.CompletePreparation();
-        completed.IsReopenedFor(1).ShouldBeFalse();
+    [Fact]
+    public void Version_IsTheRevisionOfTheLastEvent()
+    {
+        var order = NewOrder();
+        order.Version.ShouldBe(0);
+        order.StartPreparation();
+        order.Version.ShouldBe(1);
+        order.CompletePreparation();
+        order.Version.ShouldBe(2);
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+        order.Version.ShouldBe(3);
+    }
 
-        var canceled = Reopened();
-        canceled.Cancel(DateTimeOffset.UnixEpoch.AddMinutes(1));
-        canceled.IsReopenedFor(1).ShouldBeFalse();
+    [Fact]
+    public void ToTicket_CarriesTheStoredStateAtTheGivenVersion()
+    {
+        var order = NewOrder();
+        order.CompletePreparation();
+        order.RequestRemake(2, DateTimeOffset.UnixEpoch);
+        order.StartPreparation();
 
-        var neverRemade = NewOrder();
-        neverRemade.IsReopenedFor(0).ShouldBeFalse();
+        var ticket = order.ToTicket(7);
+
+        ticket.Id.ShouldBe(order.Id);
+        ticket.Version.ShouldBe(7);
+        ticket.Remake.ShouldBe(2);
+        ticket.Customer.ShouldBe(order.Customer);
+        ticket.Items.ShouldBe(order.Items);
+        ticket.OrderPlacedAt.ShouldBe(order.OrderPlacedAt.Value);
+        ticket.PreparationStartedAt.ShouldNotBeNull().ShouldBe(order.PreparationStartedAt.Value);
     }
 
     private static BaristaOrder NewOrder() => new(Guid.NewGuid(), [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");

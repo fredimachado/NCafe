@@ -1,6 +1,7 @@
 ﻿using Ardalis.GuardClauses;
 using NCafe.Barista.Domain.Events;
 using NCafe.Barista.Domain.Exceptions;
+using NCafe.Barista.Domain.ValueObjects;
 using NCafe.Core.Domain;
 
 namespace NCafe.Barista.Domain.Entities;
@@ -35,9 +36,11 @@ public sealed class BaristaOrder : AggregateRoot
     public DateTimeOffset? PreparationStartedAt { get; private set; }
     public int Remake { get; private set; }
 
-    // The stream revision of the latest OrderRemakeRequested: the version screens send back to start or complete the
-    // reopened ticket.
-    public long RemakeVersion { get; private set; }
+    public bool IsOpen => OrderPlacedAt is not null && !IsCompleted && !IsCanceled;
+
+    public Ticket ToTicket(long version) =>
+        new(Id, version, Remake, Customer, Items,
+            OrderPlacedAt ?? throw new InvalidOperationException($"Order '{Id}' was never placed."), PreparationStartedAt);
 
     public static BaristaOrder CanceledBeforePlaced(Guid id, DateTimeOffset canceledAt)
     {
@@ -73,10 +76,6 @@ public sealed class BaristaOrder : AggregateRoot
 
         RaiseEvent(new OrderRemakeRequested(Id, remake, requestedAt));
     }
-
-    // Open at that remake and untouched since the remake reopened it.
-    public bool IsReopenedFor(int remake) =>
-        remake > 0 && remake == Remake && !IsCanceled && !IsCompleted && PreparationStartedAt is null;
 
     // Once per remake, and never after completion or cancel. Completing does not require a start.
     public void StartPreparation()
@@ -134,7 +133,6 @@ public sealed class BaristaOrder : AggregateRoot
     private void Apply(OrderRemakeRequested @event)
     {
         Remake = @event.Remake;
-        RemakeVersion = @event.Version;
         IsCompleted = false;
         PreparationStartedAt = null;
         OrderPreparedAt = null;

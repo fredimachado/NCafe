@@ -6,7 +6,8 @@ namespace NCafe.Core.Domain;
 public abstract class AggregateRoot
 {
     public Guid Id { get; protected set; }
-    internal long Version { get; set; } = -1;
+    // The stream revision of the last event raised or loaded. An empty stream starts at -1.
+    public long Version { get; private set; } = -1;
 
     private readonly List<Event> _pendingEvents = [];
 

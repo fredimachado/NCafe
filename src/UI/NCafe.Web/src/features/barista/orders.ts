@@ -5,22 +5,21 @@ const orderIdentity = z.object({
   orderPlacedAt: z.iso.datetime({ offset: true }),
   version: z.number().int().nonnegative(),
   remake: z.number().int().nonnegative(),
+  // GETs and hub copies both carry it: null until the ticket is started.
+  preparationStartedAt: z.iso.datetime({ offset: true }).nullable(),
 })
 const items = z.array(z.object({ name: z.string(), quantity: z.number() }))
 
-export const ordersSchema = z.array(orderIdentity.extend({
-  customerName: z.string(),
-  items,
-  preparationStartedAt: z.iso.datetime({ offset: true }).nullable(),
-}))
+export const ordersSchema = z.array(orderIdentity.extend({ customerName: z.string(), items }))
 export type BaristaOrder = z.infer<typeof ordersSchema>[number]
 
-export const hubOrderSchema = orderIdentity.extend({
-  customer: z.string(),
-  orderItems: items,
-})
+/** The hub's copy of an open ticket: ReceiveOrder (a placement, a reopened ticket, a redelivery) and OrderStarted. */
+export const hubOrderSchema = orderIdentity.extend({ customer: z.string(), orderItems: items })
 export type HubOrder = z.infer<typeof hubOrderSchema>
 export const hubCanceledSchema = z.object({ id: z.string() })
+/** OrderCompleted: `version` is the revision OrderPrepared was stored at. */
+export const hubCompletedSchema = z.object({ id: z.string(), version: z.number().int().nonnegative() })
+export type HubCompleted = z.infer<typeof hubCompletedSchema>
 
 export function fromHubOrder(order: HubOrder): BaristaOrder {
   return {
@@ -30,12 +29,14 @@ export function fromHubOrder(order: HubOrder): BaristaOrder {
     orderPlacedAt: order.orderPlacedAt,
     version: order.version,
     remake: order.remake,
-    // The hub announces placements and reopened tickets, and neither is started.
-    preparationStartedAt: null,
+    preparationStartedAt: order.preparationStartedAt,
   }
 }
 
 export const startedSchema = z.object({ version: z.number().int().nonnegative() })
+
+/** How often an open, visible Barista board re-reads GET /orders: the backstop for hub messages it missed. */
+export const ordersReconcileInterval = 10_000
 
 /** One GET of Barista's open orders, the ledger clock when it was sent, and its send ordinal (strictly increasing). */
 export type FetchedOrders = { orders: BaristaOrder[]; since: number; sent: number }
@@ -46,12 +47,15 @@ export type FetchedOrders = { orders: BaristaOrder[]; since: number; sent: numbe
  */
 export type Ledger = {
   clock: number
-  /** The newest copy of each order the hub announced (a placement or a reopened ticket), with the clock when it arrived. */
+  /**
+   * The newest copy of each open order the hub sent (a placement, a reopened ticket, a redelivered announcement or a
+   * start), with the clock when it arrived.
+   */
   announced: Record<string, { order: BaristaOrder; at: number }>
   /** This page's confirmed starts: a newer copy of a ticket that is shown, never a reason to show one. */
   started: Record<string, BaristaOrder>
   /**
-   * The revision each completion this page made wrote (the version it sent plus one): no copy at or below it is shown.
+   * The highest revision a completion wrote, this page's own or one the hub announced: no copy at or below it is shown.
    * A remake reopens the ticket above that revision, so a higher copy is shown again.
    */
   completed: Record<string, number>
@@ -104,11 +108,28 @@ export function recordStart(data: OrdersData, started: BaristaOrder): OrdersData
   return change(data, (l) => ({ started: { ...l.started, [started.id]: started } }))
 }
 
+function completeThrough(data: OrdersData, id: string, through: number) {
+  return change(data, (l) => ({ completed: { ...l.completed, [id]: Math.max(completedThrough(l, id), through) } }))
+}
+
 /** Records a confirmed completion of `order`, the copy whose version the page sent. */
 export function recordCompletion(data: OrdersData, order: BaristaOrder): OrdersData {
   // CompleteOrder appends one event (OrderPrepared), so the completion's revision is the version sent plus one.
-  const through = Math.max(completedThrough(data.ledger, order.id), order.version + 1)
-  return change(data, (l) => ({ completed: { ...l.completed, [order.id]: through } }))
+  return completeThrough(data, order.id, order.version + 1)
+}
+
+/**
+ * Records a completion the hub announced, at `version` (the revision OrderPrepared was stored at). Returns `data`
+ * itself when the page already holds that completion or a later one.
+ */
+export function recordAnnouncedCompletion(data: OrdersData, { id, version }: HubCompleted): OrdersData {
+  return completedThrough(data.ledger, id) >= version ? data : completeThrough(data, id, version)
+}
+
+/** Whether an announced copy is news worth a toast: the page holds no copy of that order at its remake or a later one. */
+export function isNewTicket({ listed, ledger }: OrdersData, order: BaristaOrder): boolean {
+  const held = [listed[order.id], ledger.announced[order.id]?.order, ledger.started[order.id]]
+  return !held.some((copy) => copy && copy.remake >= order.remake)
 }
 
 export function recordCancellation(data: OrdersData, id: string): OrdersData {
@@ -121,11 +142,15 @@ export function recordConflict(data: OrdersData, order: BaristaOrder): OrdersDat
   return change(data, (l, clock) => ({ conflicted: { ...l.conflicted, [order.id]: { at: clock, through: order.version } } }))
 }
 
-/** A Complete failed without a conflict: re-stamps the order's announcement, if any, so a GET sent before now cannot hide it. */
-export function recordFailedCompletion(data: OrdersData, id: string): OrdersData {
-  const mine = data.ledger.announced[id]
-  if (!mine) return data
-  return change(data, (l, clock) => ({ announced: { ...l.announced, [id]: { ...mine, at: clock } } }))
+/**
+ * A Complete of `attempted`, the copy whose version the page sent, failed without a conflict: re-stamps the order's
+ * announcement so a GET sent before now cannot hide it, but only when the announced copy is that preparation
+ * (version at or below the one sent). A later copy (a remake) keeps the clock it arrived with.
+ */
+export function recordFailedCompletion(data: OrdersData, attempted: BaristaOrder): OrdersData {
+  const mine = data.ledger.announced[attempted.id]
+  if (!mine || mine.order.version > attempted.version) return data
+  return change(data, (l, clock) => ({ announced: { ...l.announced, [attempted.id]: { ...mine, at: clock } } }))
 }
 
 /** The query's structuralSharing rule: the later-sent fetched list, the ledger with the higher clock, and every order any GET listed. */

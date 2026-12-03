@@ -34,7 +34,7 @@ public class StartOrderTests
     }
 
     [Fact]
-    public async Task ShouldSaveAndReturnTheNewVersion()
+    public async Task ShouldSaveAndReturnTheStartedTicket()
     {
         // Arrange
         var orderId = Guid.NewGuid();
@@ -50,8 +50,12 @@ public class StartOrderTests
         var result = await _sut.Handle(new StartOrder(orderId, 0), CancellationToken.None);
 
         // Assert
-        result.ShouldBe(new OrderVersion(5));
-        appended.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeOfType<OrderPreparationStarted>().Id.ShouldBe(orderId);
+        var started = appended.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeOfType<OrderPreparationStarted>();
+        started.Id.ShouldBe(orderId);
+        result.Appended.ShouldBeTrue();
+        result.Ticket.Version.ShouldBe(5);
+        result.Ticket.Remake.ShouldBe(0);
+        result.Ticket.PreparationStartedAt.ShouldBe(started.PreparationStartedAt);
     }
 
     [Fact]
@@ -69,7 +73,7 @@ public class StartOrderTests
     }
 
     [Fact]
-    public async Task AlreadyStarted_ReturnsTheCommandVersionWithoutSaving()
+    public async Task AlreadyStarted_ReturnsTheTicketWithoutAppending()
     {
         // Arrange: the fixture's start is still pending, so "nothing new" must not mean "nothing pending".
         var orderId = Guid.NewGuid();
@@ -81,8 +85,26 @@ public class StartOrderTests
         var result = await _sut.Handle(new StartOrder(orderId, 3), CancellationToken.None);
 
         // Assert
-        result.ShouldBe(new OrderVersion(3));
+        result.Appended.ShouldBeFalse();
+        result.Ticket.ShouldBe(order.ToTicket(3));
         A.CallTo(() => _repository.Save(A<AggregateRoot>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task StartingAReopenedTicket_ReturnsItsRemake()
+    {
+        var order = NewOrder(Guid.NewGuid());
+        order.CompletePreparation();
+        order.RequestRemake(1, DateTimeOffset.UnixEpoch);
+        A.CallTo(() => _repository.GetById<BaristaOrder>(order.Id, 2)).Returns(order);
+        A.CallTo(() => _repository.Save(order)).Returns(3L);
+
+        var result = await _sut.Handle(new StartOrder(order.Id, 2), CancellationToken.None);
+
+        result.Appended.ShouldBeTrue();
+        result.Ticket.Remake.ShouldBe(1);
+        result.Ticket.Version.ShouldBe(3);
+        order.GetPendingEvents().Last().ShouldBeOfType<OrderPreparationStarted>().Version.ShouldBe(3);
     }
 
     private static BaristaOrder NewOrder(Guid id) => new(id, [new(Guid.NewGuid(), "Latte", 1, 4)], "John Doe");

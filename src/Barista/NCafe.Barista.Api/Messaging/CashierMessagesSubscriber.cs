@@ -7,7 +7,7 @@ using NCafe.Shared.Hubs;
 
 namespace NCafe.Barista.Api.Messaging;
 
-public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<OrderHub> hubContext)
+public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<OrderHub, IOrderHubClient> hub)
 {
     public async Task Handle(OrderPlacedMessage message)
     {
@@ -16,37 +16,18 @@ public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<Or
             message.OrderItems.Select(i => new NCafe.Barista.Domain.Commands.OrderItem(i.ProductId, i.Name, i.Quantity, i.Price)).ToArray(),
             message.CustomerName));
 
-        if (result is not PlaceOrderResult.Placed placed)
+        if (result is PlaceOrderResult.Placed placed)
         {
-            return;
+            await hub.Clients.All.ReceiveOrder(placed.Ticket.ToHubOrder());
         }
-
-        await hubContext.Clients.All.SendAsync(
-            "ReceiveOrder",
-            new Order(message.Id,
-                message.OrderItems.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
-                message.CustomerName,
-                DateTimeOffset.UtcNow,
-                placed.Version,
-                Remake: 0));
     }
 
     public async Task Handle(OrderRemakeRequestedMessage message)
     {
-        if (await mediator.Send(new RemakeOrder(message.Id, message.Remake, message.RequestedAt)) is not RemakeOrderResult.Reopened ticket)
+        if (await mediator.Send(new RemakeOrder(message.Id, message.Remake, message.RequestedAt)) is RemakeOrderResult.Reopened reopened)
         {
-            return;
+            await hub.Clients.All.ReceiveOrder(reopened.Ticket.ToHubOrder());
         }
-
-        // The same method as a placement: a reopened ticket is a new open copy at a higher version (the SPA's announceOrder).
-        await hubContext.Clients.All.SendAsync(
-            "ReceiveOrder",
-            new Order(message.Id,
-                ticket.Items.Select(i => new NCafe.Shared.Hubs.OrderItem(i.Name, i.Quantity)).ToArray(),
-                ticket.Customer,
-                ticket.OrderPlacedAt,
-                ticket.Version,
-                ticket.Remake));
     }
 
     public async Task Handle(OrderCanceledMessage message)
@@ -58,6 +39,6 @@ public sealed class CashierMessagesSubscriber(IMediator mediator, IHubContext<Or
         }
 
         // A retry must broadcast again if the first send failed after saving the cancel.
-        await hubContext.Clients.All.SendAsync("OrderCanceled", new CanceledOrder(message.Id));
+        await hub.Clients.All.OrderCanceled(new CanceledOrder(message.Id));
     }
 }

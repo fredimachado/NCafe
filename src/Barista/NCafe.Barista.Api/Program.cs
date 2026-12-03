@@ -28,6 +28,7 @@ builder.Services.AddEndpointsApiExplorer()
 
 builder.Services.AddSignalR()
                 .AddRedisBackplane(builder.Configuration, "redis", channelPrefix: "barista");
+builder.Services.AddScoped<BoardAnnouncer>();
 builder.Services.AddResponseCompression(opts =>
 {
     opts.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
@@ -60,13 +61,17 @@ app.MapGet("/orders", async (IMediator mediator) =>
 })
 .WithName("GetOrders");
 
-app.MapPost("/orders/started", async (IMediator mediator, StartOrder command) =>
-    Results.Accepted(value: await mediator.Send(command)))
+app.MapPost("/orders/started", async (IMediator mediator, BoardAnnouncer board, StartOrder command) =>
+{
+    var result = await mediator.Send(command);
+    await board.Started(result);
+    return Results.Accepted(value: new OrderVersion(result.Ticket.Version));
+})
 .WithName("StartPreparation");
 
-app.MapPost("/orders/prepared", async (IMediator mediator, CompleteOrder command) =>
+app.MapPost("/orders/prepared", async (IMediator mediator, BoardAnnouncer board, CompleteOrder command) =>
 {
-    await mediator.Send(command);
+    await board.Completed(command.OrderId, await mediator.Send(command));
     return Results.Created("/orders", null);
 })
 .WithName("CompletePreparation");
