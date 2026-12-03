@@ -35,6 +35,10 @@ export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onR
   // The line as it is now: a pending add that settles while the dialog is open changes the quantity to remove.
   const current = removing && cart.lines.find((line) => line.productId === removing.line.productId)
   const shown = current ?? removing?.line
+  // A refused add can take the line away while the dialog is open: it closes, and does not reopen if the line returns.
+  if (removing?.openedIn != null && !current) {
+    setRemoving({ ...removing, openedIn: null })
+  }
 
   return (
     <section aria-labelledby={titleId} className={className}>

@@ -316,6 +316,29 @@ test('a removal confirmed behind a decrement that is refused sends the shown uni
   expect(screen.queryByText('Couldn’t remove Latte')).not.toBeInTheDocument()
 })
 
+test('a Remove dialog closes when a refused first add takes its line away, and nothing is removed', async () => {
+  const add = deferWrite()
+  let adds = 0
+  const api = stubApi({ 'POST /orders/add-item': () => (++adds === 1 ? add.respond() : undefined) })
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(1))
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await screen.findByRole('alertdialog', { name: 'Remove Latte?' })
+
+  add.release(productNotFound('latte'))
+
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(lineOf('Latte')).toBeNull()
+
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(api.ofPath('/orders/remove-item')).toEqual([])
+})
+
 test("shows the server's reason when placing the order is refused", async () => {
   const detail = 'The customer name must have at least 2 characters.'
   const api = stubApi({
