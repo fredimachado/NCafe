@@ -59,6 +59,16 @@ const ben: HubOrder = {
   orderPlacedAt: '2026-12-02T00:01:00Z',
   version: 0,
   remake: 0,
+  preparationStartedAt: null,
+}
+const anaHub: HubOrder = {
+  id: ana.id,
+  customer: ana.customerName,
+  orderItems: ana.items,
+  orderPlacedAt: ana.orderPlacedAt,
+  version: ana.version,
+  remake: ana.remake,
+  preparationStartedAt: null,
 }
 const cleo = { ...ana, id: 'cleo-order', customerName: 'Cleo', orderPlacedAt: '2026-12-02T00:02:00Z', version: 1 }
 const benOrder = {
@@ -208,7 +218,7 @@ test('a remade order comes back with a Remake mark and a toast after this page c
   await screen.findByText("Ana's order is ready")
   expect(screen.queryByRole('article', { name: 'Ana' })).not.toBeInTheDocument()
 
-  const remade = { id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 6, remake: 1 }
+  const remade = { ...anaHub, version: 6, remake: 1 }
   receiveOrder(remade)
 
   const shown = await screen.findByRole('article', { name: 'Ana' })
@@ -553,7 +563,7 @@ test('keeps a started ticket when the placement announcement arrives late', asyn
   const ticket = await screen.findByRole('article', { name: 'Ana' })
   await user.click(within(ticket).getByRole('button', { name: 'Start' }))
   await within(ticket).findByText('Preparing')
-  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0, remake: 0 })
+  receiveOrder({ ...anaHub, version: 0 })
 
   const shown = screen.getByRole('article', { name: 'Ana' })
   expect(within(shown).getByText('Preparing')).toBeInTheDocument()
@@ -673,7 +683,7 @@ test('a failed completion shows the started ticket after a late placement announ
   await within(ticket).findByText('Preparing')
   await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
   await waitFor(() => expect(ticket).not.toBeInTheDocument())
-  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 0, remake: 0 })
+  receiveOrder({ ...anaHub, version: 0 })
   prepared.release()
   await screen.findByText("Could not complete Ana's order")
 
@@ -1345,7 +1355,7 @@ test('a failed completion does not bring back a later remake that a reload sent 
   const ticket = await screen.findByRole('article', { name: 'Ana' })
   await user.click(within(ticket).getByRole('button', { name: 'Complete' }))
   await waitFor(() => expect(ticket).not.toBeInTheDocument())
-  receiveOrder({ id: ana.id, customer: 'Ana', orderItems: ana.items, orderPlacedAt: ana.orderPlacedAt, version: 7, remake: 1 })
+  receiveOrder({ ...anaHub, version: 7, remake: 1 })
   await advance(ordersReconcileInterval)
   await screen.findByRole('article', { name: 'Cleo' })
   prepared.release()
