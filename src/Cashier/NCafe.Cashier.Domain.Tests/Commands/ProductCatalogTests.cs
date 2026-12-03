@@ -93,6 +93,27 @@ public class ProductCatalogTests
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
     }
 
+    [Fact]
+    public async Task PriceChange_KeepsLinesOnAnOpenOrder_AndPricesNewLines()
+    {
+        var repository = A.Fake<IRepository>();
+        var open = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        var next = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        A.CallTo(() => repository.GetById<Order>(open.Id, A<long>._)).Returns(open);
+        A.CallTo(() => repository.GetById<Order>(next.Id, A<long>._)).Returns(next);
+        var addItem = new AddItemToOrderHandler(repository, _catalog);
+
+        await Record("Latte", "", 3.5m, 0);
+        await addItem.Handle(new AddItemToOrder(open.Id, _productId, 2, 0), CancellationToken.None);
+        await Record("Latte", "", 4.0m, 1);
+        await addItem.Handle(new AddItemToOrder(open.Id, _productId, 1, 1), CancellationToken.None);
+        await addItem.Handle(new AddItemToOrder(next.Id, _productId, 1, 0), CancellationToken.None);
+
+        var line = open.Items.ShouldHaveSingleItem();
+        (line.Price, line.Quantity).ShouldBe((3.5m, 3));
+        next.Items.ShouldHaveSingleItem().Price.ShouldBe(4.0m);
+    }
+
     public static TheoryData<Guid, string, string, decimal, long> InvalidRecords => new()
     {
         { Guid.Empty, "Latte", "", 3.5m, 0 },

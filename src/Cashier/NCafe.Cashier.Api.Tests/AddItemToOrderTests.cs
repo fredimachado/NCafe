@@ -36,7 +36,7 @@ public class AddItemToOrderTests(CashierWebApplicationFactory<Program> factory) 
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        (await response.Content.ReadAsStringAsync()).ShouldBe("""{"version":1}""");
+        (await response.Content.ReadAsStringAsync()).ShouldBe("""{"version":1,"name":"Latte","unitPrice":5}""");
     }
 
     [Fact]

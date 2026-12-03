@@ -49,7 +49,10 @@ internal sealed class Order : AggregateRoot
             throw new CannotAddItemToOrderException(Id, orderItem.ProductId);
         }
 
-        RaiseEvent(new OrderItemAdded(Id, orderItem.ProductId, orderItem.Quantity, orderItem.Name, orderItem.Price));
+        // A line keeps the name and price it was first added with: more units of it are added at that price.
+        var line = _items.FirstOrDefault(i => i.ProductId == orderItem.ProductId);
+        var (name, price) = line is null ? (orderItem.Name, orderItem.Price) : (line.Name, line.Price);
+        RaiseEvent(new OrderItemAdded(Id, orderItem.ProductId, orderItem.Quantity, name, price));
     }
 
     public void RemoveItem(Guid productId, int quantity)
