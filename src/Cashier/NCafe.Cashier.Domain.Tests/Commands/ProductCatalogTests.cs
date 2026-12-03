@@ -135,6 +135,16 @@ public class ProductCatalogTests
             return Task.CompletedTask;
         }
 
+        public Task PutIfNewer(Product model)
+        {
+            if (!_products.TryGetValue(model.Id, out var stored) || stored.Version < model.Version)
+            {
+                _products[model.Id] = model;
+            }
+
+            return Task.CompletedTask;
+        }
+
         public Task<Product> GetById(Guid id) => Task.FromResult(_products.GetValueOrDefault(id));
 
         public Task<IReadOnlyList<Product>> GetAll() => Task.FromResult<IReadOnlyList<Product>>([.. _products.Values]);

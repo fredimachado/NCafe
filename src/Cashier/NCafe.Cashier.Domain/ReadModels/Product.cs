@@ -2,7 +2,7 @@
 
 namespace NCafe.Cashier.Domain.ReadModels;
 
-public sealed class Product : ReadModel
+public sealed class Product : AggregateReadModel
 {
     public string Name { get; set; }
     public decimal Price { get; set; }

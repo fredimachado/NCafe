@@ -21,12 +21,15 @@ public sealed class RedisReadModelWriterDurabilityTests(RedisFixture withoutAof,
         var writer = CreateWriter(connection);
         var added = NewWidget("added");
         var put = NewWidget("put");
+        var newer = NewWidget("put-if-newer");
 
         // Applied (visible) but not acknowledged: the caller must not ack, and a redelivery writes it again.
         (await Should.ThrowAsync<RedisServerException>(() => writer.AddIfAbsent(added))).Message.ShouldContain("WAITAOF");
         (await Read(withoutAof.ConnectionString, added.Id)).ShouldBeEquivalentTo(added);
         (await Should.ThrowAsync<RedisServerException>(() => writer.Put(put))).Message.ShouldContain("WAITAOF");
         (await Read(withoutAof.ConnectionString, put.Id)).ShouldBeEquivalentTo(put);
+        (await Should.ThrowAsync<RedisServerException>(() => writer.PutIfNewer(newer))).Message.ShouldContain("WAITAOF");
+        (await Read(withoutAof.ConnectionString, newer.Id)).ShouldBeEquivalentTo(newer);
     }
 
     // Lasts FsyncTimeout, but the outcome does not depend on timing: with appendfsync no the reply is [0,0] however long

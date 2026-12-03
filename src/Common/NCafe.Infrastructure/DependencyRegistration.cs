@@ -71,7 +71,7 @@ public static class DependencyRegistration
     // A durable writer for read models kept from integration messages (IReadModelWriter). Requires AddRedisReadModels,
     // which binds ReadModelSettings. One writer connection serves every model type of the service.
     public static IHostApplicationBuilder AddReadModelWriter<TModel>(this IHostApplicationBuilder builder, string connectionName)
-        where TModel : ReadModel
+        where TModel : AggregateReadModel
     {
         var connectionString = builder.Configuration.GetConnectionString(connectionName);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -102,7 +102,11 @@ public static class DependencyRegistration
     public static IServiceCollection AddEventStoreProjectionService<TModel>(this IServiceCollection services, IConfiguration configuration)
         where TModel : ReadModel
     {
-        if (services.Any(d => d.ServiceType == typeof(IReadModelWriter<TModel>)))
+        // A writer for TModel is registered as IReadModelWriter<TModel>. Compared through the open generic, because
+        // IReadModelWriter<TModel> cannot be named for a TModel that is only a ReadModel.
+        if (services.Any(d => d.ServiceType.IsGenericType
+                              && d.ServiceType.GetGenericTypeDefinition() == typeof(IReadModelWriter<>)
+                              && d.ServiceType.GenericTypeArguments[0] == typeof(TModel)))
         {
             throw new InvalidOperationException(
                 $"{typeof(TModel).Name} already has a read-model writer; a read-model type has one writer.");

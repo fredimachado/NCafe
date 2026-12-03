@@ -5,7 +5,7 @@ using StackExchange.Redis;
 namespace NCafe.Infrastructure.ReadModels;
 
 internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connection, IOptions<ReadModelSettings> settings)
-    : IReadModelWriter<T> where T : ReadModel
+    : IReadModelWriter<T> where T : AggregateReadModel
 {
     // Bounded wait for the fsync. Below the multiplexer's default 5 s asyncTimeout even with two WAITAOFs queued on
     // the connection (one per consumer channel).
@@ -24,6 +24,20 @@ internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connecti
         return 1
         """;
 
+    // KEYS[1] the hash; ARGV[1] model id, ARGV[2] model JSON, ARGV[3] model Version. Returns 1 when stored, 0 when the
+    // stored entry has the same or a higher version. The kept entry is written back unchanged: WAITAOF covers only this
+    // client's own writes, so without a write a stale delivery could be acknowledged while another instance's newer
+    // write is not yet fsynced. Reads "version" because ReadModelJson writes camelCase.
+    private const string PutIfNewerScript = """
+        local current = redis.call('HGET', KEYS[1], ARGV[1])
+        if current and cjson.decode(current)['version'] >= tonumber(ARGV[3]) then
+          redis.call('HSET', KEYS[1], ARGV[1], current)
+          return 0
+        end
+        redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+        return 1
+        """;
+
     private readonly IDatabase _database = connection.Database;
     private readonly RedisKey _key = ReadModelKeys.For<T>(settings.Value.KeyPrefix);
 
@@ -34,6 +48,11 @@ internal sealed class RedisReadModelWriter<T>(ReadModelWriterConnection connecti
     public Task Put(T model) =>
         WriteDurably(database => database.HashSetAsync(
             _key, model.Id.ToString(), ReadModelJson.Serialize(model), flags: CommandFlags.DemandMaster));
+
+    public Task PutIfNewer(T model) =>
+        WriteDurably(database => database.ScriptEvaluateAsync(
+            PutIfNewerScript, [_key], [model.Id.ToString(), ReadModelJson.Serialize(model), model.Version],
+            CommandFlags.DemandMaster));
 
     // One attempt, in this order, each command awaited before the next is sent, all on the writer's connection:
     //   1. mark (socket count, CLIENT ID)   2. the write   3. WAITAOF   4. mark (CLIENT ID, socket count)
