@@ -23,7 +23,7 @@ public sealed class CashierContractTests(AdminWebApplicationFactory<Program> fac
     public async Task PublishedMessages_SatisfyCashiersContract()
     {
         PactFiles.RequireUsageTrackingDisabled();
-        var product = new Product(Guid.NewGuid(), "Mocha", 4m);
+        var product = new Product(Guid.NewGuid(), "Mocha", "", 4m);
         var created = product.GetPendingEvents().Single().ShouldBeOfType<ProductCreated>();
         product.Delete();
         var deleted = product.GetPendingEvents().Last().ShouldBeOfType<ProductDeleted>();

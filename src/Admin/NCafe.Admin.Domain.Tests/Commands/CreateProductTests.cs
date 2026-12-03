@@ -24,7 +24,7 @@ public class CreateProductTests
     public async Task GivenInvalidName_ShouldThrowException(string name)
     {
         // Arrange
-        var command = new CreateProduct(name, 3);
+        var command = new CreateProduct(name, "", 3);
 
         // Act
         var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
@@ -39,7 +39,7 @@ public class CreateProductTests
     public async Task GivenInvalidPrice_ShouldThrowException(decimal price)
     {
         // Arrange
-        var command = new CreateProduct("Flat White", price);
+        var command = new CreateProduct("Flat White", "", price);
 
         // Act
         var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
@@ -52,13 +52,13 @@ public class CreateProductTests
     public async Task GivenValidProductInformation_ShouldCreateAndStoreProduct()
     {
         // Arrange
-        var command = new CreateProduct("Flat White", 3.5m);
+        var command = new CreateProduct("Flat White", "Velvet milk", 3.5m);
 
         // Act
         await _sut.Handle(command, CancellationToken.None);
 
         // Assert
-        A.CallTo(() => _repository.Save(A<Product>.That.Matches(p => p.Name == command.Name && p.Price == command.Price)))
+        A.CallTo(() => _repository.Save(A<Product>.That.Matches(p => p.Name == command.Name && p.Description == command.Description && p.Price == command.Price)))
             .MustHaveHappenedOnceExactly();
     }
 }

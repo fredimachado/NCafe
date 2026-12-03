@@ -16,7 +16,7 @@ public class AdminOutboxMapperTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        var product = new Product(id, "Latte", 3.5m);
+        var product = new Product(id, "Latte", "", 3.5m);
         var created = product.GetPendingEvents().Single().ShouldBeOfType<ProductCreated>();
 
         // Act
@@ -31,7 +31,7 @@ public class AdminOutboxMapperTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        var product = new Product(id, "Latte", 3.5m);
+        var product = new Product(id, "Latte", "", 3.5m);
         product.Delete();
         var deleted = product.GetPendingEvents().Last().ShouldBeOfType<ProductDeleted>();
 

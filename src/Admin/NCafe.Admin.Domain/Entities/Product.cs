@@ -7,43 +7,82 @@ namespace NCafe.Admin.Domain.Entities;
 
 public sealed class Product : AggregateRoot
 {
+    public const int MaxDescriptionLength = 200;
+
     private Product()
     {
     }
 
-    public Product(Guid id, string name, decimal price)
+    public Product(Guid id, string name, string description, decimal price)
     {
-        Id = Guard.Against.Default(id);
-        Name = name;
-        Price = price;
+        Guard.Against.Default(id);
+        RaiseEvent(new ProductCreated(id, name, Validate(name, description, price), price));
+    }
 
-        if (string.IsNullOrWhiteSpace(Name))
+    public string Name { get; private set; }
+    public string Description { get; private set; }
+    public decimal Price { get; private set; }
+    public bool IsDeleted { get; private set; }
+
+    // An edit states the whole product. An unchanged edit still raises an event: the SPA disables Save until a field
+    // changes, and an equal state is harmless to Cashier.
+    public void Change(string name, string description, decimal price)
+    {
+        EnsureNotDeleted();
+        RaiseEvent(new ProductChanged(Id, name, Validate(name, description, price), price));
+    }
+
+    public void Delete()
+    {
+        EnsureNotDeleted();
+        RaiseEvent(new ProductDeleted(Id));
+    }
+
+    // ProductDeleted is the last event of a product stream. Cashier's catalog relies on it: the delete has the highest
+    // revision, so its tombstone outranks every create and edit. A restore would need its own rule there.
+    private void EnsureNotDeleted()
+    {
+        if (IsDeleted)
+        {
+            throw new ProductNotFound(Id);
+        }
+    }
+
+    // Returns the description to store: none is "".
+    private static string Validate(string name, string description, decimal price)
+    {
+        if (string.IsNullOrWhiteSpace(name))
         {
             throw new InvalidProductNameException();
         }
 
-        if (Price <= 0)
+        if (price <= 0)
         {
-            throw new InvalidProductPriceException(Price);
+            throw new InvalidProductPriceException(price);
         }
 
-        RaiseEvent(new ProductCreated(id, name, price));
-    }
+        description ??= "";
+        if (description.Length > MaxDescriptionLength)
+        {
+            throw new InvalidProductDescriptionException(MaxDescriptionLength);
+        }
 
-    public string Name { get; private set; }
-    public decimal Price { get; private set; }
-    public bool IsDeleted { get; private set; }
+        return description;
+    }
 
     private void Apply(ProductCreated @event)
     {
         Id = @event.Id;
         Name = @event.Name;
+        Description = @event.Description;
         Price = @event.Price;
     }
 
-    public void Delete()
+    private void Apply(ProductChanged @event)
     {
-        RaiseEvent(new ProductDeleted(Id));
+        Name = @event.Name;
+        Description = @event.Description;
+        Price = @event.Price;
     }
 
     private void Apply(ProductDeleted _)

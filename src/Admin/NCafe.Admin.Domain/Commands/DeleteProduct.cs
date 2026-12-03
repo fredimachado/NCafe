@@ -13,11 +13,7 @@ internal sealed class DeleteProductHandler(IRepository repository) : IRequestHan
 
     public async Task Handle(DeleteProduct command, CancellationToken cancellationToken)
     {
-        var product = await _repository.GetById<Product>(command.Id, command.Version);
-        if (product is null || product.IsDeleted)
-        {
-            throw new ProductNotFound(command.Id);
-        }
+        var product = await _repository.GetById<Product>(command.Id, command.Version) ?? throw new ProductNotFound(command.Id);
 
         product.Delete();
         await _repository.Save(product);

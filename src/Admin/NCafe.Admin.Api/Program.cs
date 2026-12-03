@@ -59,6 +59,11 @@ app.MapDelete("/products/{id}", async (IMediator mediator, Guid id, long version
     return Results.NoContent();
 }).WithName("DeleteProduct");
 
+// version is the revision the screen showed (ProductChanges makes it required).
+app.MapPut("/products/{id}", async (IMediator mediator, Guid id, ProductChanges changes) =>
+    Results.Ok(await mediator.Send(new ChangeProduct(id, changes.Name, changes.Description, changes.Price, changes.Version))))
+.WithName("ChangeProduct");
+
 app.MapGet("/healthz", () => "OK");
 
 app.Run();
