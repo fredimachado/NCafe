@@ -49,6 +49,23 @@ public class PlaceOrderTests
     }
 
     [Fact]
+    public async Task PlaceOrder_ReturnsTheSavedVersionAndTheOrderTotal()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(Guid.NewGuid(), "Latte", 2, 4.5m));
+        A.CallTo(() => _repository.GetById<Order>(orderId, 2)).Returns(order);
+        A.CallTo(() => _repository.Save(order)).Returns(3L);
+
+        // Act
+        var placed = await _sut.Handle(new PlaceOrder(orderId, new Customer("John Doe"), 2), CancellationToken.None);
+
+        // Assert
+        placed.ShouldBe(new PlacedOrder(3, 9m));
+    }
+
+    [Fact]
     public async Task GivenNotNewOrder_ShouldThrow()
     {
         // Arrange

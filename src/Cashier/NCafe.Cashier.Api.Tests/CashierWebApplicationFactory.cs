@@ -7,6 +7,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using NCafe.Cashier.Api.Payments;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ReadModels;
 using NCafe.Core.Projections;
 using NCafe.Core.ReadModels;
@@ -28,6 +30,9 @@ public class CashierWebApplicationFactory<TProgram>
     public IReadModelWriter<Product> FakeProductWriter { get; } = A.Fake<IReadModelWriter<Product>>();
     public IReadModelRepository<Order> FakeOrderRepository { get; } = A.Fake<IReadModelRepository<Order>>();
     public IProjectionService<Order> FakeOrderProjection { get; } = A.Fake<IProjectionService<Order>>();
+
+    // The real fake behind a wrapper, so tests can assert what was charged.
+    public IPaymentGateway PaymentGateway { get; } = A.Fake<IPaymentGateway>(options => options.Wrapping(new FakePaymentGateway()));
 
     // Any call to any member throws, so a broker call anywhere in a request fails that request.
     public IConnection UnreachableBroker { get; } = A.Fake<IConnection>(options => options.Strict());
@@ -65,12 +70,14 @@ public class CashierWebApplicationFactory<TProgram>
 
             services.RemoveAll<IReadModelWriter<Product>>();
             services.RemoveAll<IProjectionService<Order>>();
+            services.RemoveAll<IPaymentGateway>();
 
             services.AddSingleton(_repository);
             services.AddSingleton(_productRepository);
             services.AddSingleton(FakeProductWriter);
             services.AddSingleton(FakeOrderProjection);
             services.AddSingleton(FakeOrderRepository);
+            services.AddSingleton(PaymentGateway);
             // Registered as an instance, so the container never calls Dispose on the strict fake.
             services.AddSingleton(UnreachableBroker);
         });

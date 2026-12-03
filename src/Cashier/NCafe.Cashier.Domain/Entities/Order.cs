@@ -1,6 +1,7 @@
 ﻿using Ardalis.GuardClauses;
 using NCafe.Cashier.Domain.Events;
 using NCafe.Cashier.Domain.Exceptions;
+using NCafe.Cashier.Domain.Payments;
 using NCafe.Cashier.Domain.ValueObjects;
 using NCafe.Core.Domain;
 
@@ -14,6 +15,13 @@ internal enum OrderStatus
     Preparing,
     Completed,
     HandedOver
+}
+
+internal enum PaymentStatus
+{
+    Unpaid,
+    Declined,
+    Paid,
 }
 
 internal sealed class Order : AggregateRoot
@@ -34,6 +42,8 @@ internal sealed class Order : AggregateRoot
     }
 
     public OrderStatus Status { get; private set; }
+    public PaymentStatus Payment { get; private set; }
+    public int PaymentAttempts { get; private set; }
     public string CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset PlacedAt { get; private set; }
@@ -96,6 +106,45 @@ internal sealed class Order : AggregateRoot
         RaiseEvent(new OrderPlaced(Id, customer, placedAt, items, Total));
     }
 
+    public PaymentCharge ChargeFor()
+    {
+        if (Payment == PaymentStatus.Paid)
+        {
+            return null;
+        }
+
+        if (!IsPayable)
+        {
+            throw new CannotPayOrderException(Id);
+        }
+
+        return NextCharge;
+    }
+
+    public bool AwaitsPayment(PaymentCharge charge) => Payment != PaymentStatus.Paid && IsPayable && charge == NextCharge;
+
+    public void RecordPayment(PaymentCharge charge, PaymentResult result, DateTimeOffset at)
+    {
+        Guard.Against.Null(charge);
+        Guard.Against.Null(result);
+        Guard.Against.Default(at);
+
+        if (!AwaitsPayment(charge))
+        {
+            throw new ArgumentException($"Order '{Id}' does not await payment attempt {charge.Attempt}.", nameof(charge));
+        }
+
+        RaiseEvent(result switch
+        {
+            PaymentResult.Approved approved => new OrderPaid(Id, charge.Attempt, charge.Amount, Guard.Against.NullOrEmpty(approved.Reference), at),
+            PaymentResult.Declined declined => new OrderPaymentDeclined(Id, charge.Attempt, charge.Amount, Guard.Against.NullOrEmpty(declined.Reason), at),
+            _ => throw new ArgumentOutOfRangeException(nameof(result)),
+        });
+    }
+
+    private bool IsPayable => Status is OrderStatus.Placed or OrderStatus.Preparing or OrderStatus.Completed;
+    private PaymentCharge NextCharge => new(Id, PaymentAttempts + 1, Total);
+
     // An order moves forward from Placed to Preparing, Completed and HandedOver. Barista's messages can arrive out
     // of order or be redelivered, so a step already reached or passed changes nothing, including after hand-over.
     public void StartPreparation(DateTimeOffset startedAt)
@@ -137,6 +186,8 @@ internal sealed class Order : AggregateRoot
 
         switch (Status)
         {
+            case OrderStatus.Completed when Payment != PaymentStatus.Paid:
+                throw new CannotHandOverUnpaidOrderException(Id);
             case OrderStatus.Completed:
                 RaiseEvent(new OrderHandedOver(Id, handedOverAt));
                 return;
@@ -194,4 +245,16 @@ internal sealed class Order : AggregateRoot
     private void Apply(OrderCompleted @event) => Status = OrderStatus.Completed;
 
     private void Apply(OrderHandedOver @event) => Status = OrderStatus.HandedOver;
+
+    private void Apply(OrderPaid @event)
+    {
+        Payment = PaymentStatus.Paid;
+        PaymentAttempts = @event.Attempt;
+    }
+
+    private void Apply(OrderPaymentDeclined @event)
+    {
+        Payment = PaymentStatus.Declined;
+        PaymentAttempts = @event.Attempt;
+    }
 }

@@ -3,17 +3,24 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { apiFetch, isVersionConflict } from '@/lib/api'
 import { cartReducer, emptyCart, type CartAction, type CartLine, type Product } from './cart'
+import type { PayableOrder } from './payment'
 import { createSerialQueue } from './serial-queue'
 
 type ServerOrder = { id: string; version: number }
 const version = z.number().int().nonnegative()
 const createdOrderSchema = z.object({ id: z.string().min(1), version })
 const writtenSchema = z.object({ version })
+const placedSchema = z.object({ version, total: z.number().positive() })
 // The line as the order stores it after an add, which may differ from a stale menu.
 const addedSchema = z.object({ version, name: z.string().min(1), unitPrice: z.number().positive() })
 
 // Rejects a write whose generation ended (placed or abandoned) before it ran: it never reaches the server.
 class EndedOrderError extends Error {}
+
+export type PlaceOutcome =
+  | { kind: 'placed'; order: PayableOrder }
+  | { kind: 'ended' }
+  | { kind: 'kept' }
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error)
@@ -24,7 +31,7 @@ function toastConflict() {
 }
 
 /**
- * Owns the cart and is the only writer of the server order. Every server call goes through one serial
+ * Owns the cart and is the only writer before placement. Every cart write goes through one serial
  * queue, so the order is created once and items reach the server in the order they were clicked.
  * The screen updates first; a failed call undoes only its own change, so changes that settle in any order
  * leave the line right. A line's decrement and remove wait for its pending adds (isAdding), because they
@@ -65,20 +72,17 @@ export function useCart(cashierBaseAddress: string) {
     }
   }
 
-  // request returns the order after its write, or null when the write ends the order (place).
-  function withOrder(
+  function withOrder<T>(
     startedIn: number,
     mayCreate: boolean,
-    request: (order: ServerOrder) => Promise<ServerOrder | null>,
+    request: (order: ServerOrder) => Promise<T>,
   ) {
     return enqueue.current(async () => {
       if (startedIn !== generationRef.current) throw new EndedOrderError()
       const order = orderRef.current ?? (mayCreate ? await createOrder() : null)
       if (!order) throw new EndedOrderError()
       try {
-        const next = await request(order)
-        if (next) orderRef.current = next
-        else endOrder()
+        return await request(order)
       } catch (error) {
         if (isVersionConflict(error)) endOrder()
         throw error
@@ -101,7 +105,9 @@ export function useCart(cashierBaseAddress: string) {
   ) {
     if (startedIn !== generationRef.current) return Promise.resolve()
     dispatch(optimistic)
-    return withOrder(startedIn, mayCreate, request).catch((error: unknown) => {
+    return withOrder(startedIn, mayCreate, async (order) => {
+      orderRef.current = await request(order)
+    }).catch((error: unknown) => {
       if (error instanceof EndedOrderError) return
       if (isVersionConflict(error)) {
         // The cart is already empty, so there is nothing to roll back.
@@ -157,25 +163,24 @@ export function useCart(cashierBaseAddress: string) {
       `Couldn’t remove ${line.name}`, openedIn, false,
       (order) => write('orders/remove-item', order, { productId: line.productId, quantity: line.quantity }),
     ),
-    /** Resolves true when the cart is done with this order: placed, ended by a version conflict, or already ended. */
-    place: (customerName: string, openedIn: number) => withOrder(openedIn, false, async (order) => {
-      await post('orders/place', { orderId: order.id, customer: { name: customerName }, version: order.version })
-      return null
-    }).then(
-      () => {
+    place: (customerName: string, openedIn: number): Promise<PlaceOutcome> =>
+      withOrder<PlaceOutcome>(openedIn, false, async (order) => {
+        const response = await post('orders/place', { orderId: order.id, customer: { name: customerName }, version: order.version })
+        const placed = placedSchema.safeParse(response)
+        // A successful POST ends the cart even if its answer cannot open the payment dialog.
+        endOrder()
         toast.success(`Order placed for ${customerName}`)
-        return true
-      },
-      (error: unknown) => {
+        if (!placed.success) return { kind: 'ended' }
+        return { kind: 'placed', order: { id: order.id, customerName, ...placed.data, paymentDeclineReason: null } }
+      }).catch((error: unknown) => {
         // The cart was already reset and the dialog closed.
-        if (error instanceof EndedOrderError) return true
+        if (error instanceof EndedOrderError) return { kind: 'ended' }
         if (isVersionConflict(error)) {
           toastConflict()
-          return true
+          return { kind: 'ended' }
         }
         toast.error('Couldn’t place the order', { description: errorMessage(error) })
-        return false
-      },
-    ),
+        return { kind: 'kept' }
+      }),
   }
 }

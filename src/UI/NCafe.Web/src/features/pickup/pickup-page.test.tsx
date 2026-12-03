@@ -106,7 +106,7 @@ test('says so when no order is ready', async () => {
   renderPage()
 
   expect(await board().findByText('No orders ready')).toBeInTheDocument()
-  expect(board().getByText("Prepared orders appear here with the customer's name.")).toBeInTheDocument()
+  expect(board().getByText("Prepared and paid orders appear here with the customer's name.")).toBeInTheDocument()
 })
 
 test('a newly ready order appears on the next refresh', async () => {

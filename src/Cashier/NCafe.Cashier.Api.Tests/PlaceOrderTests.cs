@@ -7,6 +7,7 @@ using Shouldly;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 
 namespace NCafe.Cashier.Api.Tests;
 
@@ -24,6 +25,7 @@ public class PlaceOrderTests(CashierWebApplicationFactory<Program> factory) : IC
         order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4));
         A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, 0))
             .Returns(Task.FromResult(order));
+        A.CallTo(() => _factory.FakeRepository.Save(order)).Returns(1L);
         // The factory's IConnection is a strict fake: any broker call fails the request.
 
         // Act
@@ -33,6 +35,9 @@ public class PlaceOrderTests(CashierWebApplicationFactory<Program> factory) : IC
         response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         A.CallTo(() => _factory.FakeRepository.Save(A<Order>.That.Matches(o => o.Id == orderId && o.Status == OrderStatus.Placed)))
             .MustHaveHappenedOnceExactly();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("version").GetInt64().ShouldBe(1);
+        body.RootElement.GetProperty("total").GetDecimal().ShouldBe(4m);
     }
 
     [Fact]

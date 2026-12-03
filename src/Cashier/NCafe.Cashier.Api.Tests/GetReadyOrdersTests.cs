@@ -12,6 +12,7 @@ public class GetReadyOrdersTests(CashierWebApplicationFactory<Program> factory) 
     public async Task GetReadyOrders_ReturnsReadyOrdersWithNameItemsAndVersion()
     {
         const string placedAt = "2026-12-03T10:00:00+10:00";
+        const string paidAt = "2026-12-03T10:02:00+10:00";
         const string completedAt = "2026-12-03T10:05:00.1234567+10:00";
         var id = Guid.NewGuid();
         var latte = Guid.NewGuid();
@@ -26,6 +27,8 @@ public class GetReadyOrdersTests(CashierWebApplicationFactory<Program> factory) 
                 Items = [new OrderLine { ProductId = latte, Name = "Latte", Quantity = 2, UnitPrice = 4.5m }],
                 Total = 9m,
                 Status = OrderStatus.Completed,
+                Payment = PaymentStatus.Paid,
+                PaidAt = DateTimeOffset.Parse(paidAt),
                 PlacedAt = DateTimeOffset.Parse(placedAt),
                 CompletedAt = DateTimeOffset.Parse(completedAt),
             },
@@ -47,6 +50,8 @@ public class GetReadyOrdersTests(CashierWebApplicationFactory<Program> factory) 
         line.GetProperty("unitPrice").GetDecimal().ShouldBe(4.5m);
         order.GetProperty("total").GetDecimal().ShouldBe(9m);
         order.GetProperty("status").GetString().ShouldBe("Completed");
+        order.GetProperty("payment").GetString().ShouldBe("Paid");
+        order.GetProperty("paidAt").GetString().ShouldBe(paidAt);
         order.GetProperty("placedAt").GetString().ShouldBe(placedAt);
         order.GetProperty("completedAt").GetString().ShouldBe(completedAt);
     }

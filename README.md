@@ -167,11 +167,18 @@ message for an unknown order or for an order that was never placed is dead-lette
 
 Cashier projects its own `order-{id}` streams into an order view with each placed order's current status. `GET /orders`
 (`GET /cashier/orders` through the gateway) returns the latest 20, newest placed first. `GET /orders/ready` returns every
-Completed order, oldest ready first by `completedAt`, with placement time breaking ties. The Pickup board sends the
-order's `version` from that list to `POST /orders/hand-over`. Only ready orders can advance to HandedOver, the final
-status. Cashier records `OrderHandedOver` on its own stream and sends no message to Barista.
+order that is Completed and Paid, oldest ready first by the later of `completedAt` and `paidAt`, with placement time
+breaking ties. The Pickup board sends the order's `version` from that list to `POST /orders/hand-over`. Only ready
+orders can advance to HandedOver, the final status. Cashier records `OrderHandedOver` on its own stream and sends no
+message to Barista.
 
-If your demo data predates `OrderPlaced.Total` or pickup's completion timestamp,
+Payment sits beside preparation on the same order. After placing, Cashier takes payment through `POST /orders/pay` with
+`{orderId, version, paymentToken}`. An in-process fake gateway approves every token except `tok_decline`, which returns
+Declined with reason `Card declined (test card).`. Each attempt uses the idempotency key `{orderId:N}-{attempt}` so a
+lost save does not charge twice. Hand-over refuses a Completed order that is not Paid. Payment events stay on Cashier's
+stream; nothing crosses to Barista until compensation in backlog 6.3.
+
+If your demo data predates `OrderPlaced.Total`, pickup's completion timestamp, or payment on the order view,
 [reset KurrentDB, RabbitMQ and Redis together](#reset-together) before using the order view.
 
 **Exchange and message identity.** The publisher and every consumer declare the service's exchange (topic, durable)
@@ -197,7 +204,8 @@ queues requires a new queue name or manual deletion of the old queue.
 Handlers must be idempotent because RabbitMQ can deliver a message more than once.
 Barista acknowledges a redelivered order it already stored without storing or announcing it again, and Cashier
 acknowledges a progress message its order already reached without storing anything.
-Compensation is still pending (backlog 6.3).
+Compensation for an unpaid or declined drink already made, and a refund when a paid order is canceled, is still
+pending (backlog 6.3).
 
 **Dead-lettered catalog messages.** Redis errors, an fsync timeout and a Redis without the append-only file are
 transient for Cashier's product consumer, so a Redis outage longer than the retry budget (four attempts, about 20 s)
@@ -373,12 +381,25 @@ Cashier ignores progress its order already reached.
 - **Preparing**: a Cashier order Barista started (`OrderPreparationStarted`). In Barista, the barista clicked Start;
   completing does not require it.
 - **Completed** means Barista reported the order prepared (`OrderCompleted`). An order can reach Completed directly from
-  Placed. It's ready for pickup, and the next and last step is the hand-over.
-- **Ready for pickup** describes a Completed order waiting at the counter for its customer.
+  Placed. Once it is also Paid it is ready for pickup, and the next and last step is the hand-over.
+- **Ready for pickup** describes a Completed and Paid order waiting at the counter for its customer.
 - **Handed over** means the customer collected the order (`OrderHandedOver`, status `HandedOver`). Later Barista progress
   messages leave it there.
-- **Pickup board** is the `/pickup` screen. It lists every ready order by customer name, oldest ready first, and lets the
-  cashier hand each order over.
+- **Pickup board** is the `/pickup` screen. It lists every ready order by customer name, oldest ready first by the later
+  of completion and payment, and lets the cashier hand each order over.
+- **Payment status** is Unpaid, Declined or Paid. Redis and the API write it by name, beside the order's preparation
+  status.
+- **Payment attempt**: one try to collect the order's total. Attempt 1 is the first charge; a decline leaves the order
+  payable so the next pay is attempt 2.
+- **Idempotency key**: `{orderId:N}-{attempt}` on each charge, so a gateway that honours keys does not collect twice when
+  a save is lost after the charge.
+- **Payment gateway**: the port Cashier calls to charge (`IPaymentGateway`). The composition root picks the adapter.
+- **Fake payment gateway**: the in-process adapter registered for demos and tests. It is stateless and answers from the
+  token alone.
+- **Declining test card**: the token `tok_decline`. The fake declines it with `Card declined (test card).`; every other
+  valid token is approved. The SPA's **Use declining test card** sends it.
+- **Take payment**: the Cashier dialog and Orders-row action that posts `POST /orders/pay`. It opens after placing with
+  the total from the place response, and again from any order that is not Paid.
 
 #### Message contracts
 
@@ -518,8 +539,9 @@ and `/orders/remove-item` responses. Add-item also returns the line's name and u
 Pickup board sends the version from `GET /orders/ready` with the hand-over.
 `GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
 `POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
-A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
-on the order's latest revision (`IRepository.GetLatest`), and the append still fails if another write landed first.
+A write with no screen version uses `IRepository.GetLatest`: Cashier records Barista's order progress that way, and also
+records a payment answer after `PayForOrder` already charged at the screen's version. The append still fails if another
+write landed first.
 
 The Barista screen shows `GET /orders` corrected by its ledger, because a GET can read the projection before it applied a
 write the screen already saw. An order the screen completed is never shown again, and a start it saw confirmed is never
@@ -613,13 +635,14 @@ Glossary:
   and Cashier's order view show it. Cashier's write responses return it, and commands send it back. Admin's product
   messages carry it, and Cashier's catalog keeps the highest per product.
 - **Order view**: Cashier's read model of a placed order (`cashier:order`). It starts when the cart becomes a placed
-  order and uses the total carried by `OrderPlaced`.
+  order and uses the total carried by `OrderPlaced`. It also holds `payment`, `paidAt` and `paymentDeclineReason`.
 - **Order status** is Placed, Preparing, Completed or HandedOver. Redis and the API write the status by name.
 - **Ledger (Barista page)**: what one Barista screen learned itself (announced orders, its confirmed starts and
   completions, and writes refused with a version conflict), kept beside the last fetched list so a GET that read a lagging
   projection cannot undo it.
-- **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made (an
-  integration message). `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
+- **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made at this
+  revision: an integration message, or a payment gateway's answer recorded after `PayForOrder` checked the screen's
+  version. `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 
 ## Run with .NET Aspire
 
@@ -714,8 +737,10 @@ Run the npm commands in [Web UI](#web-ui). Vite on `http://localhost:5173` uses 
 1. Start the React SPA as described in [Web UI](#web-ui)
 2. Create a new product in the Admin page
 3. Place an order in the Cashier page
-4. Start the order in the Barista page (optional), then complete it
-5. Hand the order over on the Pickup page
+4. Take payment in the dialog that opens; try **Use declining test card**, then **Take payment** from the Orders row and
+   **Charge** so the order is Paid
+5. Start the order in the Barista page (optional), then complete it
+6. Hand the order over on the Pickup page
 
 ![NCafe in action](images/ncafe-in-action.gif?raw=true)
 
@@ -726,11 +751,15 @@ Or, you can use Swagger for example:
 3. Create an order via the POST `/orders` endpoint in **Cashier**, it will return the order's `id` and `version`
 4. Add item(s) to the order via the POST `/orders/add-item` in **Cashier**, sending the `version` the last Cashier
    response returned; each response returns the next one
-5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`
-6. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
+5. Place the order via the POST `/orders/place` endpoint in **Cashier**, again with the last returned `version`; the
+   response is `{version, total}`
+6. Take payment via POST `/orders/pay` in **Cashier** with that `version` and a `paymentToken` (optional: first
+   `tok_decline`, then pay again with the returned `version` and any other token); the response is
+   `{version, payment, declineReason}`
+7. Optionally start the order via the POST `/orders/started` endpoint in **Barista**, with the `version` from
    Barista's GET `/orders`; it returns the next `version`
-7. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
-8. Hand it over via POST `/orders/hand-over` in **Cashier**, with the `version` from Cashier's GET `/orders/ready`
+8. Complete the order via the POST `/orders/prepared` endpoint in **Barista**, with the last `version`
+9. Hand it over via POST `/orders/hand-over` in **Cashier**, with the `version` from Cashier's GET `/orders/ready`
 
 ### EventStore
 

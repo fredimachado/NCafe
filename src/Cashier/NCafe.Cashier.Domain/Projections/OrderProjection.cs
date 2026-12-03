@@ -17,6 +17,17 @@ public static class OrderProjection
             order.CompletedAt = @event.CompletedAt;
         });
         projection.OnUpdate<OrderHandedOver>(@event => @event.Id, (_, order) => order.Status = OrderStatus.HandedOver);
+        projection.OnUpdate<OrderPaid>(@event => @event.Id, (@event, order) =>
+        {
+            order.Payment = PaymentStatus.Paid;
+            order.PaidAt = @event.PaidAt;
+            order.PaymentDeclineReason = null;
+        });
+        projection.OnUpdate<OrderPaymentDeclined>(@event => @event.Id, (@event, order) =>
+        {
+            order.Payment = PaymentStatus.Declined;
+            order.PaymentDeclineReason = @event.Reason;
+        });
     }
 
     private static Order Placed(OrderPlaced @event) => new()
@@ -32,6 +43,7 @@ public static class OrderProjection
         })],
         Total = @event.Total,
         Status = OrderStatus.Placed,
+        Payment = PaymentStatus.Unpaid,
         PlacedAt = @event.PlacedAt,
     };
 }
