@@ -17,7 +17,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { formatCurrency } from '@/lib/format'
 import { cartItemsLabel, cartTotal, type Cart, type CartLine, type Product } from './cart'
 
-export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onRemove, onCheckout, className }: {
+export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onRemove, onCheckout, onCancel, className }: {
   cart: Cart
   /** The cart's current order generation; the Remove dialog is open only in the generation it opened in. */
   generation: number
@@ -27,15 +27,18 @@ export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onR
   onDecrement: (line: CartLine) => void
   onRemove: (line: CartLine, openedIn: number) => void
   onCheckout: () => void
+  onCancel: (openedIn: number) => void
   className?: string
 }) {
   const titleId = useId()
+  const [cancelingIn, setCancelingIn] = useState<number | null>(null)
   // openedIn is null once the dialog closes; the line stays so the closing dialog keeps its text.
   const [removing, setRemoving] = useState<{ line: CartLine; openedIn: number | null } | null>(null)
   // The line as it is now: a pending add that settles while the dialog is open changes the quantity to remove.
   const current = removing && cart.lines.find((line) => line.productId === removing.line.productId)
   const shown = current ?? removing?.line
   // A refused add can take the line away while the dialog is open: it closes, and does not reopen if the line returns.
+  if (cancelingIn !== null && cart.lines.length === 0) setCancelingIn(null)
   if (removing?.openedIn != null && !current) {
     setRemoving({ ...removing, openedIn: null })
   }
@@ -111,8 +114,29 @@ export function OrderPanel({ cart, generation, isAdding, onAdd, onDecrement, onR
           <Button size="lg" className="h-11 w-full text-base" disabled={cart.lines.length === 0} onClick={onCheckout}>
             Place order
           </Button>
+          <Button variant="ghost" disabled={cart.lines.length === 0} onClick={() => setCancelingIn(generation)}>
+            Cancel order
+          </Button>
         </CardFooter>
       </Card>
+
+      <AlertDialog open={cancelingIn === generation} onOpenChange={(open) => { if (!open) setCancelingIn(null) }}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this order?</AlertDialogTitle>
+            <AlertDialogDescription>{cartItemsLabel(cart)} will be discarded.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep order</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => { if (cancelingIn !== null) onCancel(cancelingIn) }}
+            >
+              Cancel order
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={removing?.openedIn === generation}
