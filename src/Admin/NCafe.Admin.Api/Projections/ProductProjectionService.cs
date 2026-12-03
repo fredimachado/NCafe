@@ -16,8 +16,18 @@ public class ProductProjectionService : BackgroundService
         {
             Id = @event.Id,
             Name = @event.Name,
+            Description = @event.Description,
             Price = @event.Price
         });
+
+        projectionService.OnUpdate<ProductChanged>(
+            @event => @event.Id,
+            (@event, product) =>
+            {
+                product.Name = @event.Name;
+                product.Description = @event.Description;
+                product.Price = @event.Price;
+            });
 
         projectionService.OnUpdate<ProductDeleted>(
             product => product.Id,

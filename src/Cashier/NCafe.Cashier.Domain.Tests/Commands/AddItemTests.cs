@@ -149,7 +149,26 @@ public class AddItemTests
         var result = await _sut.Handle(new AddItemToOrder(orderId, productId, 1, 3), CancellationToken.None);
 
         // Assert
-        result.ShouldBe(new OrderVersion(4));
+        result.ShouldBe(new AddedLine(4, "Latte", 5));
         A.CallTo(() => _repository.GetById<Order>(orderId, 3)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task AddToAnExistingLine_ReturnsTheLinesStoredNameAndPrice()
+    {
+        // Arrange
+        var orderId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(productId, "Latte", 1, 4m));
+        A.CallTo(() => _repository.GetById<Order>(orderId, 1)).Returns(order);
+        A.CallTo(() => _productRepository.GetById(productId)).Returns(new Product { Name = "Flat white", Price = 5m });
+        A.CallTo(() => _repository.Save(A<Order>._)).Returns(2L);
+
+        // Act
+        var result = await _sut.Handle(new AddItemToOrder(orderId, productId, 1, 1), CancellationToken.None);
+
+        // Assert
+        result.ShouldBe(new AddedLine(2, "Latte", 4m));
     }
 }

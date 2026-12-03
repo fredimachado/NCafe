@@ -8,29 +8,43 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import type { Product } from './products'
 
 const productForm = z.object({
   name: z.string().trim().min(1, 'Enter a product name.').max(100, 'Use 100 characters or fewer.'),
+  // Product.MaxDescriptionLength in NCafe.Admin.Domain.
+  description: z.string().trim().max(200, 'Use 200 characters or fewer.'),
   price: z.coerce.number<string>().positive('Enter a price greater than zero.').multipleOf(0.01, 'Use at most two decimal places.'),
 })
 
-export function CreateProductDialog({ onCreate, pending }: {
-  onCreate: (product: z.output<typeof productForm>) => Promise<void>
+/**
+ * Edits `product` when given (pre-filled, Save disabled until a field changes); otherwise creates one.
+ * Radix returns focus only to a DialogTrigger; a dialog opened otherwise passes onCloseAutoFocus.
+ */
+export function ProductDialog({ product, onSubmit, pending, onCloseAutoFocus }: {
+  product?: Product
+  onSubmit: (details: z.output<typeof productForm>) => Promise<void>
   pending: boolean
+  onCloseAutoFocus?: (event: Event) => void
 }) {
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
+  const { register, handleSubmit, formState: { errors, isSubmitting, isDirty } } = useForm({
     resolver: zodResolver(productForm),
-    defaultValues: { name: '', price: '' },
+    defaultValues: product
+      ? { name: product.name, description: product.description, price: String(product.price) }
+      : { name: '', description: '', price: '' },
   })
   const busy = pending || isSubmitting
+  const action = product ? 'Save changes' : 'Create product'
 
   return (
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
-        <DialogTitle className="text-lg">Create product</DialogTitle>
-        <DialogDescription>Set the name and price for the new menu item.</DialogDescription>
+        <DialogTitle className="text-lg">{product ? 'Edit product' : 'Create product'}</DialogTitle>
+        <DialogDescription>
+          {product ? 'Change what the cashier’s menu shows for this item.' : 'Set the name, description and price for the new menu item.'}
+        </DialogDescription>
       </DialogHeader>
-      <form onSubmit={handleSubmit(onCreate)} noValidate className="grid gap-5">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
         <FieldGroup>
           <Field data-invalid={Boolean(errors.name)}>
             <FieldLabel htmlFor="product-name">Name</FieldLabel>
@@ -38,6 +52,14 @@ export function CreateProductDialog({ onCreate, pending }: {
               aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? 'product-name-error' : undefined}
               {...register('name')} />
             <FieldError id="product-name-error" errors={[errors.name]} />
+          </Field>
+          <Field data-invalid={Boolean(errors.description)}>
+            <FieldLabel htmlFor="product-description">Description</FieldLabel>
+            <Input id="product-description" placeholder="Optional, e.g. Espresso and steamed milk" autoComplete="off"
+              disabled={pending} aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? 'product-description-error' : undefined}
+              {...register('description')} />
+            <FieldError id="product-description-error" errors={[errors.description]} />
           </Field>
           <Field data-invalid={Boolean(errors.price)}>
             <FieldLabel htmlFor="product-price">Price</FieldLabel>
@@ -53,9 +75,9 @@ export function CreateProductDialog({ onCreate, pending }: {
         </FieldGroup>
         <DialogFooter>
           <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || (product !== undefined && !isDirty)}>
             {busy && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}
-            Create product
+            {action}
           </Button>
         </DialogFooter>
       </form>

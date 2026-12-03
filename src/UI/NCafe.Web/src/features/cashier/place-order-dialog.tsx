@@ -18,11 +18,13 @@ import { formatCurrency } from '@/lib/format'
 
 const schema = z.object({ customerName: z.string().trim().min(1, 'Enter the customer’s name') })
 
-export function PlaceOrderDialog({ open, onOpenChange, itemsLabel, total, onPlace }: {
+export function PlaceOrderDialog({ open, onOpenChange, itemsLabel, total, confirming, onPlace }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   itemsLabel: string
   total: number
+  /** An add is still pending, so the total may still move to the price the order stores; the order is not placed yet. */
+  confirming: boolean
   /** Resolves true to close the dialog: the order was placed, or it ended (a version conflict, or before it was sent). */
   onPlace: (customerName: string) => Promise<boolean>
 }) {
@@ -68,12 +70,15 @@ export function PlaceOrderDialog({ open, onOpenChange, itemsLabel, total, onPlac
             <span className="text-sm text-muted-foreground">{itemsLabel}</span>
             <span className="font-mono text-lg font-semibold tabular-nums">{formatCurrency(total)}</span>
           </div>
+          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+            {confirming && 'Confirming prices with the order…'}
+          </p>
 
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={isSubmitting}>Cancel</Button>
             </DialogClose>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting || confirming}>
               {isSubmitting && <LoaderCircle className="animate-spin" aria-hidden />}
               Place order
             </Button>

@@ -12,8 +12,8 @@ import { CashierPage } from './cashier-page'
 
 const cashier = 'http://cashier'
 const products = [
-  { id: 'latte', name: 'Latte', price: 4.9, isDeleted: false },
-  { id: 'mocha', name: 'Mocha', price: 5.4, isDeleted: false },
+  { id: 'latte', name: 'Latte', description: 'Espresso and steamed milk', price: 4.9, isDeleted: false },
+  { id: 'mocha', name: 'Mocha', description: '', price: 5.4, isDeleted: false },
 ]
 
 // Testing Library collapses whitespace in the DOM, including the non-breaking space some locales put after "USD".
@@ -30,7 +30,8 @@ afterEach(() => {
 
 /**
  * A Cashier API: POST /orders creates order-1, order-2, … at version 0, and each add-item or remove-item answers the
- * order's next version (1, 2, …). An override answers a request instead, unless it returns undefined.
+ * order's next version (1, 2, …); add-item also answers the line at the menu's name and price. An override answers a
+ * request instead, unless it returns undefined.
  */
 function stubApi(overrides: Record<string, Override> = {}) {
   const calls: Call[] = []
@@ -50,10 +51,13 @@ function stubApi(overrides: Record<string, Override> = {}) {
       return Response.json({ id, version: 0 }, { status: 201 })
     }
     if (method === 'POST' && (path === '/orders/add-item' || path === '/orders/remove-item')) {
-      const { orderId } = call.body as { orderId: string }
+      const { orderId, productId } = call.body as { orderId: string; productId: string }
       const version = (versions.get(orderId) ?? 0) + 1
       versions.set(orderId, version)
-      return Response.json({ version }, { status: 202 })
+      const product = products.find(({ id }) => id === productId)
+      return path === '/orders/add-item' && product
+        ? addedLine(version, product.name, product.price)
+        : Response.json({ version }, { status: 202 })
     }
     return new Response(null, { status: 202 })
   }))
@@ -62,6 +66,10 @@ function stubApi(overrides: Record<string, Override> = {}) {
     ofPath: (path: string) => calls.filter((call) => call.path === path),
   }
 }
+
+/** An add-item answer: the order's new version and the line as the order stores it. */
+const addedLine = (version: number, name: string, unitPrice: number) =>
+  Response.json({ version, name, unitPrice }, { status: 202 })
 
 /** Holds one response until the test releases it with the response it chooses. */
 function deferWrite() {
@@ -258,7 +266,7 @@ test('an add dropped with its ended order does not hold back the same line in th
   await user.click(await menuButton(/Latte/))
   await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(3))
   expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeDisabled()
-  nextLatteAdd.release(Response.json({ version: 1 }, { status: 202 }))
+  nextLatteAdd.release(addedLine(1, 'Latte', 4.9))
 
   await waitFor(() => expect(within(order()).getByRole('button', { name: 'Remove one Latte' })).toBeEnabled())
   expect(api.writes().slice(3)).toEqual([createOrder, addItem('latte', 0, 'order-2')])
@@ -505,4 +513,90 @@ test('shows an empty state linking to Admin when there are no products', async (
 
   expect(await screen.findByText('No products yet')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Go to Admin' })).toHaveAttribute('href', '/admin')
+})
+
+test('shows each product’s description', async () => {
+  stubApi()
+  renderPage()
+
+  expect(await menuButton(/Latte/)).toHaveAccessibleDescription('Espresso and steamed milk')
+  const mocha = await menuButton(/Mocha/)
+  expect(mocha).toHaveAccessibleDescription('')
+  expect(mocha).not.toHaveAttribute('aria-describedby')
+})
+
+test('an add from a stale menu shows the price the order stored, and a second add keeps it', async () => {
+  // The menu says 4.90; the order stores the line at 5.20 (its price when the line was first added).
+  const api = stubApi({
+    'POST /orders/add-item': ({ body }) => addedLine((body as { version: number }).version + 1, 'Latte', 5.2),
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await waitFor(() => expect(within(latteLine()).getByText(`${money(5.2)} each`)).toBeInTheDocument())
+  expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(5.2)}`)
+
+  await user.click(await menuButton(/Latte/))
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  await waitFor(() => expect(within(latteLine()).getByText(money(10.4))).toBeInTheDocument())
+  expect(within(latteLine()).getByText(`${money(5.2)} each`)).toBeInTheDocument()
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Place order' })
+  expect(within(dialog).getByText(money(10.4))).toBeInTheDocument()
+})
+
+test('Place waits for a pending add, then the dialog shows the total the order stored', async () => {
+  // The menu says 4.90; the order stores the line at 5.20.
+  const pendingAdd = deferWrite()
+  const api = stubApi({ 'POST /orders/add-item': pendingAdd.respond })
+  renderPage()
+  const user = await addLattes(1, api)
+
+  await user.click(within(order()).getByRole('button', { name: 'Place order' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Place order' })
+  await user.type(within(dialog).getByLabelText('Customer name'), 'Ana')
+  const place = within(dialog).getByRole('button', { name: 'Place order' })
+  expect(place).toBeDisabled()
+  expect(within(dialog).getByRole('status')).toHaveTextContent('Confirming prices with the order…')
+  await user.keyboard('{Enter}')
+  expect(api.ofPath('/orders/place')).toHaveLength(0)
+
+  pendingAdd.release(addedLine(1, 'Latte', 5.2))
+
+  await waitFor(() => expect(place).toBeEnabled())
+  expect(within(dialog).getByText(money(5.2))).toBeInTheDocument()
+  expect(within(dialog).getByRole('status')).toBeEmptyDOMElement()
+  await user.click(place)
+  expect(await screen.findByText('Order placed for Ana')).toBeInTheDocument()
+  expect(api.ofPath('/orders/place')).toEqual([
+    { method: 'POST', path: '/orders/place', body: { orderId: 'order-1', customer: { name: 'Ana' }, version: 1 } },
+  ])
+})
+
+test('a refused removal and a refused re-add from a newer menu leave the line the order stores', async () => {
+  // The order stores the Latte line at 4.60; the menu says 4.90.
+  const pendingRemove = deferWrite()
+  let adds = 0
+  const api = stubApi({
+    'POST /orders/add-item': () => (++adds === 1 ? addedLine(1, 'Latte', 4.6) : new Response(null, { status: 500 })),
+    'POST /orders/remove-item': pendingRemove.respond,
+  })
+  renderPage()
+  const user = await addLattes(1, api)
+  await waitFor(() => expect(within(latteLine()).getByText(`${money(4.6)} each`)).toBeInTheDocument())
+
+  await user.click(within(order()).getByRole('button', { name: 'Remove Latte' }))
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(api.ofPath('/orders/remove-item')).toHaveLength(1))
+  await user.click(await menuButton(/Latte/))
+  expect(within(latteLine()).getByText(`${money(4.9)} each`)).toBeInTheDocument()
+
+  pendingRemove.release(new Response(null, { status: 500 }))
+
+  await waitFor(() => expect(api.ofPath('/orders/add-item')).toHaveLength(2))
+  expect(await screen.findByText('Couldn’t add Latte')).toBeInTheDocument()
+  await waitFor(() => expect(within(latteLine()).getByText('1')).toBeInTheDocument())
+  expect(within(latteLine()).getByText(`${money(4.6)} each`)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^View order/ })).toHaveTextContent(`View order · 1 item · ${money(4.6)}`)
 })

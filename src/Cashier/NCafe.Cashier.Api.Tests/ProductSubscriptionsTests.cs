@@ -18,16 +18,17 @@ public class ProductSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     public async Task ProductCreated_CompletesOnlyWhenTheCatalogWriteIsDurable()
     {
         var id = Guid.NewGuid();
-        var write = HoldWrite(() => factory.FakeProductWriter.AddIfAbsent(A<Product>.That.Matches(p => p.Id == id)), out var called);
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out var called);
 
-        var handled = Deliver(new ProductCreatedMessage(id, "Latte", 3.5m));
+        var handled = Deliver(new ProductCreatedMessage(id, "Latte", "Espresso and steamed milk", 3.5m, 0));
         await called.WaitAsync(Timeout);
 
         handled.IsCompleted.ShouldBeFalse();
         write.SetResult();
         await handled.WaitAsync(Timeout);
-        A.CallTo(() => factory.FakeProductWriter.AddIfAbsent(A<Product>.That.Matches(
-                p => p.Id == id && p.Name == "Latte" && p.Price == 3.5m && !p.IsDeleted)))
+        A.CallTo(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(
+                p => p.Id == id && p.Name == "Latte" && p.Description == "Espresso and steamed milk" && p.Price == 3.5m
+                     && p.Version == 0 && !p.IsDeleted)))
             .MustHaveHappenedOnceExactly();
     }
 
@@ -35,11 +36,42 @@ public class ProductSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     public async Task ProductCreated_FailsWhenTheCatalogWriteFails()
     {
         var id = Guid.NewGuid();
-        var write = HoldWrite(() => factory.FakeProductWriter.AddIfAbsent(A<Product>.That.Matches(p => p.Id == id)), out _);
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out _);
         write.SetException(new InvalidOperationException("Redis did not fsync."));
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(
-            () => Deliver(new ProductCreatedMessage(id, "Latte", 3.5m)).WaitAsync(Timeout));
+            () => Deliver(new ProductCreatedMessage(id, "Latte", "", 3.5m, 0)).WaitAsync(Timeout));
+
+        exception.Message.ShouldBe("Redis did not fsync.");
+    }
+
+    [Fact]
+    public async Task ProductChanged_CompletesOnlyWhenTheCatalogWriteIsDurable()
+    {
+        var id = Guid.NewGuid();
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out var called);
+
+        var handled = Deliver(new ProductChangedMessage(id, "Flat white", "Velvet milk", 4.2m, 2));
+        await called.WaitAsync(Timeout);
+
+        handled.IsCompleted.ShouldBeFalse();
+        write.SetResult();
+        await handled.WaitAsync(Timeout);
+        A.CallTo(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(
+                p => p.Id == id && p.Name == "Flat white" && p.Description == "Velvet milk" && p.Price == 4.2m
+                     && p.Version == 2 && !p.IsDeleted)))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task ProductChanged_FailsWhenTheCatalogWriteFails()
+    {
+        var id = Guid.NewGuid();
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out _);
+        write.SetException(new InvalidOperationException("Redis did not fsync."));
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => Deliver(new ProductChangedMessage(id, "Flat white", "", 4.2m, 2)).WaitAsync(Timeout));
 
         exception.Message.ShouldBe("Redis did not fsync.");
     }
@@ -48,15 +80,15 @@ public class ProductSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     public async Task ProductDeleted_CompletesOnlyWhenTheTombstoneIsDurable()
     {
         var id = Guid.NewGuid();
-        var write = HoldWrite(() => factory.FakeProductWriter.Put(A<Product>.That.Matches(p => p.Id == id)), out var called);
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out var called);
 
-        var handled = Deliver(new ProductDeletedMessage(id));
+        var handled = Deliver(new ProductDeletedMessage(id, 3));
         await called.WaitAsync(Timeout);
 
         handled.IsCompleted.ShouldBeFalse();
         write.SetResult();
         await handled.WaitAsync(Timeout);
-        A.CallTo(() => factory.FakeProductWriter.Put(A<Product>.That.Matches(p => p.Id == id && p.IsDeleted)))
+        A.CallTo(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id && p.IsDeleted && p.Version == 3)))
             .MustHaveHappenedOnceExactly();
     }
 
@@ -64,11 +96,11 @@ public class ProductSubscriptionsTests(CashierWebApplicationFactory<Program> fac
     public async Task ProductDeleted_FailsWhenTheTombstoneWriteFails()
     {
         var id = Guid.NewGuid();
-        var write = HoldWrite(() => factory.FakeProductWriter.Put(A<Product>.That.Matches(p => p.Id == id)), out _);
+        var write = HoldWrite(() => factory.FakeProductWriter.PutIfNewer(A<Product>.That.Matches(p => p.Id == id)), out _);
         write.SetException(new InvalidOperationException("Redis did not fsync."));
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(
-            () => Deliver(new ProductDeletedMessage(id)).WaitAsync(Timeout));
+            () => Deliver(new ProductDeletedMessage(id, 3)).WaitAsync(Timeout));
 
         exception.Message.ShouldBe("Redis did not fsync.");
     }

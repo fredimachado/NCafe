@@ -33,7 +33,7 @@ public class DeleteProductTests(AdminWebApplicationFactory<Program> factory) : I
     public async Task DeleteProduct_PassesTheQueryVersion()
     {
         var id = Guid.NewGuid();
-        A.CallTo(() => _factory.FakeRepository.GetById<Product>(id, 3)).Returns(new Product(id, "Latte", 4.5m));
+        A.CallTo(() => _factory.FakeRepository.GetById<Product>(id, 3)).Returns(new Product(id, "Latte", "", 4.5m));
 
         var response = await _client.DeleteAsync($"/products/{id}?version=3");
 

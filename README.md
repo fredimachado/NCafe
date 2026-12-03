@@ -42,7 +42,7 @@ I wrote some documentation below for those who are starting on this journey. I h
 - [x] Make sure we always publish OrderPlaceMessage when Cashier places an order (Outbox?)
 - [x] Use a database for the read models (projections)
 - [ ] Move projection services to their own microservice so reads and writes are separate
-- [ ] Admin should be able to edit products
+- [x] Admin should be able to edit products
 
 ## Content
 
@@ -85,7 +85,7 @@ All common interfaces and abstractions are here. For example:
 - **IProjectionService**: Contract used for building projections based on domain entity events
 - **Read Model**: Contract used to fetch and save read models (projections)
 - **IReadModelWriter**: Contract for a read model kept from integration messages instead of the service's own streams
-  (Cashier's product catalog); each write returns only once it is durable
+  (Cashier's product catalog); keeps the highest revision per aggregate; each write returns only once it is durable
 - **Basic exceptions**
 
 So, basically, this project is the core of our solution and will only contain the
@@ -140,13 +140,19 @@ In case the microservice needs to consume integration events, register the Rabbi
 service that invokes the callback for each message, which in this case uses `MediatR` to dispatch a domain command and
 notifies the Web UI through SignalR.
 
-Cashier also consumes: it keeps its product catalog from Admin's `ProductCreatedMessage` and `ProductDeletedMessage`
-(`ProductMessagesSubscriber`). The two messages arrive on two queues, so a delete can be handled before its create.
-The handlers are idempotent and order-independent: a create adds the product only if the catalog has no entry for it,
-and a delete writes a tombstone that a later create cannot replace. Each write is fsynced to Redis's append-only file
+Cashier also consumes: it keeps its product catalog from Admin's `ProductCreatedMessage`, `ProductChangedMessage` and
+`ProductDeletedMessage` (`ProductMessagesSubscriber`). Admin edits a product with `PUT /products/{id}` (name,
+description, price and the version the screen showed; a stale version is a 409), and each edit publishes one
+`ProductChangedMessage`. The three messages arrive on three queues, so a product's messages can be handled in any order
+and more than once. Each carries Admin's revision of the product (`Version`), and created and changed carry the whole
+product, so the handlers are idempotent and order-independent: the catalog keeps the entry with the highest revision
+(`PutIfNewer`) and acknowledges an older or repeated message without changing it. Admin refuses any change after a
+delete, so the delete is a product's last revision and its tombstone stays. A line already on an open order keeps the
+name and price it was first added with; edits apply to new lines. Each write is fsynced to Redis's append-only file
 (`WAITAOF`, sent on the same socket as the write) before the message is acknowledged, so Cashier requires Redis with
 `appendonly yes`, as the AppHost and compose run it. A write whose fsync check fails is visible in the catalog but not
-acknowledged until a redelivery succeeds. Each product message waits for about one fsync (up to 1 s with
+acknowledged until a redelivery succeeds. A stale message writes the stored entry back, so its fsync covers the entry
+that wins. Each product message waits for about one fsync (up to 1 s with
 `appendfsync everysec`), so each queue handles about one product message per second.
 
 Cashier also learns how Barista is getting on with each order from Barista's order progress messages
@@ -186,15 +192,17 @@ Compensation is still pending (backlog 6.3).
 
 **Dead-lettered catalog messages.** Redis errors, an fsync timeout and a Redis without the append-only file are
 transient for Cashier's product consumer, so a Redis outage longer than the retry budget (four attempts, about 20 s)
-dead-letters product messages. An invalid create (empty id or name, price of zero or less) is dead-lettered at once.
-Until they are moved back, a dead-lettered delete leaves the product orderable and a dead-lettered create leaves it
-missing, unless the write was already applied before its durability check failed. To recover, fix the cause, then move
-each dead-letter queue that has messages back to its main queue, in any order (each product's state only moves
-forward). With Docker Compose:
+dead-letters product messages. An invalid create or change (empty id or name, price of zero or less, a negative
+version) is dead-lettered at once, and so is a product message without `Version`. Until they are moved back, a
+dead-lettered delete leaves the product orderable, a dead-lettered create leaves it missing and a dead-lettered change
+leaves its older details, unless the write was already applied before its durability check failed. To recover, fix the
+cause, then move each dead-letter queue that has messages back to its main queue, in any order (each product keeps its
+highest revision). With Docker Compose:
 
 ```sh
 docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmq-plugins enable rabbitmq_shovel rabbitmq_shovel_management
 docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmqctl set_parameter shovel move-product-created '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"cashier-service.admin.product_created_message.dead-letter","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"cashier-service.admin.product_created_message","src-delete-after":"queue-length"}'
+docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmqctl set_parameter shovel move-product-changed '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"cashier-service.admin.product_changed_message.dead-letter","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"cashier-service.admin.product_changed_message","src-delete-after":"queue-length"}'
 docker compose -f infrastructure-compose.yaml exec rabbitmq rabbitmqctl set_parameter shovel move-product-deleted '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"cashier-service.admin.product_deleted_message.dead-letter","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"cashier-service.admin.product_deleted_message","src-delete-after":"queue-length"}'
 ```
 
@@ -211,7 +219,7 @@ message on RabbitMQ. The event store is the outbox, with one relay per publishin
 | Service | Stream | Relay group | Publishes | To |
 |---|---|---|---|---|
 | Cashier | `$ce-order` | `cashier-outbox-relay` | `OrderPlacedMessage` | Barista |
-| Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductDeletedMessage` | Cashier |
+| Admin | `$ce-product` | `admin-outbox-relay` | `ProductCreatedMessage`, `ProductChangedMessage`, `ProductDeletedMessage` | Cashier |
 | Barista | `$ce-baristaOrder` | `barista-outbox-relay` | `OrderPreparationStartedMessage`, `OrderPreparedMessage` | Cashier |
 
 Cashier used to build its product list by subscribing to Admin's `$ce-product` stream. The broker is kept instead
@@ -225,7 +233,8 @@ because:
 - the broker already carries Cashier to Barista, so all service-to-service traffic uses one transport.
 
 There is no in-place upgrade from a Cashier that read `$ce-product`: reset KurrentDB, RabbitMQ and Redis together
-(see [Reset KurrentDB, RabbitMQ and Redis together](#reset-together)).
+(see [Reset KurrentDB, RabbitMQ and Redis together](#reset-together)). Product messages and Cashier's catalog entries now
+carry Admin's revision, and older ones have none to compare, so data from before product revisions needs the same reset.
 
 #### Outbox relay
 
@@ -235,7 +244,8 @@ service's category stream through a KurrentDB persistent subscription, asks the 
 what each event means, and publishes the result with the confirmed publisher described above. Each publishing API
 registers it with its own mapper: Cashier with `builder.AddEventStoreOutboxRelay<CashierOutboxMapper>("eventstore")`
 (`OrderPlaced` becomes `OrderPlacedMessage`), Admin with `builder.AddEventStoreOutboxRelay<AdminOutboxMapper>("eventstore")`
-(`ProductCreated` and `ProductDeleted` become `ProductCreatedMessage` and `ProductDeletedMessage`), Barista with
+(`ProductCreated`, `ProductChanged` and `ProductDeleted` become `ProductCreatedMessage`, `ProductChangedMessage` and
+`ProductDeletedMessage`, each at the event's revision), Barista with
 `builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore")` (`OrderPreparationStarted` and `OrderPrepared`
 become `OrderPreparationStartedMessage` and `OrderPreparedMessage`; its `OrderPlaced` is Cashier's fact and is never
 published back).
@@ -342,7 +352,10 @@ Cashier ignores progress its order already reached.
 - **Integration rule**: a service reads and writes only its own streams and Redis keys; everything between services is
   an integration message on RabbitMQ.
 - **Product catalog**: Cashier's copy of Admin's products, kept from product messages (`cashier:product` in Redis).
-- **Tombstone**: the catalog entry a delete leaves, so a late or repeated create cannot list the product again.
+- **Tombstone**: the catalog entry a delete leaves at the delete's revision, so a late or repeated create or edit cannot
+  list the product again.
+- **Product revision**: Admin's stream revision carried in every product message.
+- **Stale product message**: one whose revision is not above the catalog's; it is acknowledged without a change.
 - **Applied**: a catalog write that is visible in Cashier.
 - **Acknowledged delivery**: a product message whose write is applied, fsynced on the same Redis connection, and then
   acknowledged to RabbitMQ.
@@ -356,7 +369,8 @@ Cashier ignores progress its order already reached.
 #### Message contracts
 
 Barista's contract for Cashier's `OrderPlacedMessage` lives in `contracts/pacts/Barista-Cashier.json`, Cashier's
-contract for Admin's `ProductCreatedMessage` and `ProductDeletedMessage` in `contracts/pacts/Cashier-Admin.json`
+contract for Admin's `ProductCreatedMessage`, `ProductChangedMessage` and `ProductDeletedMessage` in
+`contracts/pacts/Cashier-Admin.json`
 (consumer test in `NCafe.Cashier.Api.Tests/Contracts`, provider verification in `NCafe.Admin.Api.Tests/Contracts`),
 and Cashier's contract for Barista's `OrderPreparationStartedMessage` and `OrderPreparedMessage` in
 `contracts/pacts/Cashier-Barista.json` (consumer test
@@ -486,8 +500,9 @@ order again) and never re-sends the write by itself. Domain conflicts, such as p
 but keep the default problem type and their own reason. A command without a version is a `400`. The reads that carry a
 version are Admin's `GET /products` and Barista's `GET /orders`, and Barista's live `ReceiveOrder` message carries it
 too. Cashier has no order read: it gets the order's version from the `POST /orders`, `/orders/add-item` and
-`/orders/remove-item` responses. `GET /cashier/products` carries no version. Barista's `POST /orders/started` returns
-`202` with the order's next version, which the screen sends with Complete.
+`/orders/remove-item` responses; add-item also returns the line's name and unit price as the order stores them.
+`GET /cashier/products` shows each product's Admin revision, which no Cashier command sends back. Barista's
+`POST /orders/started` returns `202` with the order's next version, which the screen sends with Complete.
 A write that comes from an integration message has no screen and no version: Cashier records Barista's order progress
 on the order's latest revision (`IRepository.GetLatest`), and the append still fails if another write landed first.
 
@@ -531,7 +546,7 @@ digits and `-`) names each service's part of Redis, so services can share one Re
 | Key | Fields |
 |---|---|
 | `admin:product` | one field per product id, holding the product as JSON, plus `$checkpoint` |
-| `cashier:product` | one field per product id, holding the product as JSON; deleted products stay as tombstones; written by the product consumer, no checkpoint |
+| `cashier:product` | one field per product id, holding the product as JSON with Admin's revision; deleted products stay as tombstones at the delete's revision; written by the product consumer, no checkpoint |
 | `barista:baristaOrder` | one field per order id, holding the order as JSON, plus `$checkpoint` |
 
 **When Redis goes back in time.** Redis writes an append-only file every second (`appendonly yes`, `appendfsync everysec`),
@@ -570,7 +585,8 @@ Glossary:
 - **Commit**: one Redis script that writes a read model and its checkpoint together, only if the stored checkpoint equals
   the known checkpoint.
 - **Version**: the stream revision of an aggregate's last event (the first event is 0). Admin products and Barista orders
-  show it, Cashier's write responses return it, and commands send it back.
+  show it, Cashier's write responses return it, and commands send it back. Admin's product messages carry it, and
+  Cashier's catalog keeps the highest per product.
 - **Latest load (`GetLatest`)**: loading an aggregate at its current revision, for a write no screen made (an
   integration message). `Save` still appends at the loaded revision, so a write that raced in is rejected, not lost.
 

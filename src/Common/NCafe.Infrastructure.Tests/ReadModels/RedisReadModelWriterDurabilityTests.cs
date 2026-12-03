@@ -19,25 +19,22 @@ public sealed class RedisReadModelWriterDurabilityTests(RedisFixture withoutAof,
     {
         using var connection = new ReadModelWriterConnection(withoutAof.ConnectionString);
         var writer = CreateWriter(connection);
-        var added = NewWidget("added");
-        var put = NewWidget("put");
+        var widget = NewWidget("v1");
 
         // Applied (visible) but not acknowledged: the caller must not ack, and a redelivery writes it again.
-        (await Should.ThrowAsync<RedisServerException>(() => writer.AddIfAbsent(added))).Message.ShouldContain("WAITAOF");
-        (await Read(withoutAof.ConnectionString, added.Id)).ShouldBeEquivalentTo(added);
-        (await Should.ThrowAsync<RedisServerException>(() => writer.Put(put))).Message.ShouldContain("WAITAOF");
-        (await Read(withoutAof.ConnectionString, put.Id)).ShouldBeEquivalentTo(put);
+        (await Should.ThrowAsync<RedisServerException>(() => writer.PutIfNewer(widget))).Message.ShouldContain("WAITAOF");
+        (await Read(withoutAof.ConnectionString, widget.Id)).ShouldBeEquivalentTo(widget);
     }
 
     // Lasts FsyncTimeout, but the outcome does not depend on timing: with appendfsync no the reply is [0,0] however long
     // WAITAOF waits.
     [Fact]
-    public async Task WhenRedisNeverFsyncs_PutThrowsTimeout()
+    public async Task WhenRedisNeverFsyncs_PutIfNewerThrowsTimeout()
     {
         using var connection = new ReadModelWriterConnection(neverFsynced.ConnectionString);
         var writer = CreateWriter(connection);
 
-        await Should.ThrowAsync<TimeoutException>(() => writer.Put(NewWidget("v1")));
+        await Should.ThrowAsync<TimeoutException>(() => writer.PutIfNewer(NewWidget("v1")));
     }
 
     public static TheoryData<string, RedisResult, Type?> WaitaofReplies => new()

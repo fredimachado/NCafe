@@ -36,7 +36,7 @@ public class DeleteProductTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        var product = new Product(id, "Latte", 3);
+        var product = new Product(id, "Latte", "", 3);
         A.CallTo(() => _repository.GetById<Product>(id, 0)).Returns(product);
 
         // Act
@@ -52,7 +52,7 @@ public class DeleteProductTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        A.CallTo(() => _repository.GetById<Product>(id, 4)).Returns(new Product(id, "Latte", 3));
+        A.CallTo(() => _repository.GetById<Product>(id, 4)).Returns(new Product(id, "Latte", "", 3));
 
         // Act
         await _sut.Handle(new DeleteProduct(id, 4), CancellationToken.None);

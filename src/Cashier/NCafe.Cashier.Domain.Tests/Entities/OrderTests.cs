@@ -27,6 +27,23 @@ public class OrderTests
         order.CreatedAt.ShouldBe(createdAt);
     }
 
+    // The cashier quoted the line: more units of a product already on the order are added at the line's first name and
+    // price, in the stored event as in the aggregate.
+    [Fact]
+    public void AddItem_ForAProductAlreadyOnTheOrder_KeepsTheLinesNameAndPrice()
+    {
+        var latte = Guid.NewGuid();
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(latte, "Latte", 1, 4m));
+
+        order.AddItem(new OrderItem(latte, "Flat white", 1, 5m));
+
+        var added = order.GetPendingEvents().Last().ShouldBeOfType<OrderItemAdded>();
+        (added.Name, added.Price, added.Quantity).ShouldBe(("Latte", 4m, 1));
+        var line = order.Items.ShouldHaveSingleItem();
+        (line.Name, line.Price, line.Quantity).ShouldBe(("Latte", 4m, 2));
+    }
+
     [Fact]
     public void PlaceOrder_RaisesOrderPlacedWithItemSnapshot()
     {

@@ -35,6 +35,7 @@ app.UseExceptionHandler();
 
 app.UseMessageSubscriber()
    .Subscribe<ProductCreatedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<ProductMessagesSubscriber>().Handle(message))
+   .Subscribe<ProductChangedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<ProductMessagesSubscriber>().Handle(message))
    .Subscribe<ProductDeletedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<ProductMessagesSubscriber>().Handle(message))
    .Subscribe<OrderPreparationStartedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<BaristaMessagesSubscriber>().Handle(message))
    .Subscribe<OrderPreparedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<BaristaMessagesSubscriber>().Handle(message));

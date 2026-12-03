@@ -9,6 +9,8 @@ type ServerOrder = { id: string; version: number }
 const version = z.number().int().nonnegative()
 const createdOrderSchema = z.object({ id: z.string().min(1), version })
 const writtenSchema = z.object({ version })
+// The line as the order stores it after an add, which may differ from a stale menu.
+const addedSchema = z.object({ version, name: z.string().min(1), unitPrice: z.number().positive() })
 
 // Rejects a write whose generation ended (placed or abandoned) before it ran: it never reaches the server.
 class EndedOrderError extends Error {}
@@ -123,6 +125,8 @@ export function useCart(cashierBaseAddress: string) {
     cart,
     generation,
     isAdding: (productId: string) => pendingKey(generation, productId) in pendingAdds,
+    /** Whether any add of the current order is pending: until it settles, the cart may not show the price the order stores. */
+    hasPendingAdds: Object.keys(pendingAdds).some((key) => key.startsWith(pendingKey(generation, ''))),
     add: (product: Product) => {
       const startedIn = generationRef.current
       const key = pendingKey(startedIn, product.id)
@@ -131,7 +135,14 @@ export function useCart(cashierBaseAddress: string) {
       void changeLine(
         { type: 'add', product }, { type: 'decrement', productId: product.id }, `Couldn’t add ${product.name}`,
         startedIn, true,
-        (order) => write('orders/add-item', order, { productId: product.id, quantity: 1 }),
+        async (order) => {
+          const added = addedSchema.parse(
+            await post('orders/add-item', { orderId: order.id, version: order.version, productId: product.id, quantity: 1 }))
+          if (startedIn === generationRef.current) {
+            dispatch({ type: 'confirmLine', productId: product.id, name: added.name, unitPrice: added.unitPrice })
+          }
+          return { ...order, version: added.version }
+        },
       ).finally(() => countPendingAdd(key, -1))
     },
     decrement: (line: CartLine) => void changeLine(

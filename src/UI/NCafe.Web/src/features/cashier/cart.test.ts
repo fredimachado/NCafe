@@ -39,3 +39,30 @@ test('restoreLine adds the units back to a line a later add re-created', () => {
 
   expect(cartReducer(readded, { type: 'restoreLine', line: line(latte, 3), index: 0 }).lines).toEqual([line(latte, 4)])
 })
+
+test("restoreLine onto a line a later add re-created brings back the stored line's name and price", () => {
+  // The order stores the line as "Latte" at 4.60; the menu now says "Flat white" at 4.80.
+  const stored = { productId: 'latte', name: 'Latte', unitPrice: 4.6, quantity: 1 }
+  const removed = cartReducer({ lines: [stored] }, { type: 'remove', productId: 'latte' })
+  const readded = cartReducer(removed, { type: 'add', product: { id: 'latte', name: 'Flat white', price: 4.8 } })
+
+  const restored = cartReducer(readded, { type: 'restoreLine', line: stored, index: 0 })
+
+  expect(restored.lines).toEqual([{ ...stored, quantity: 2 }])
+  // The re-add is refused too: its unit goes, the stored line stays as the order has it.
+  expect(cartReducer(restored, { type: 'decrement', productId: 'latte' }).lines).toEqual([stored])
+})
+
+test("confirmLine sets the line's name and unit price and keeps its quantity", () => {
+  const cart: Cart = { lines: [line(mocha, 1), line(latte, 2)] }
+
+  const confirmed = cartReducer(cart, { type: 'confirmLine', productId: 'latte', name: 'Latte', unitPrice: 5.2 })
+
+  expect(confirmed.lines).toEqual([line(mocha, 1), { productId: 'latte', name: 'Latte', unitPrice: 5.2, quantity: 2 }])
+})
+
+test('confirmLine on a missing line changes nothing', () => {
+  const cart: Cart = { lines: [line(mocha, 1)] }
+
+  expect(cartReducer(cart, { type: 'confirmLine', productId: 'latte', name: 'Latte', unitPrice: 5.2 })).toBe(cart)
+})
