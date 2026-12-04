@@ -450,15 +450,6 @@ app.
 nginx also compresses JavaScript, CSS and JSON with gzip.
 :::
 
-::: details Deeper: the service worker that removes itself
-The old Blazor UI installed a [service worker](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API) at
-`/service-worker.js`, a script the browser keeps to cache the app for offline use. The React app never registers one.
-It ships `public/service-worker.js` only to retire the old worker. A browser that still has the old worker fetches
-this file when it checks for an update. On activation, the new file
-deletes every cache, unregisters itself and reloads open tabs. nginx sends it with `no-cache` so browsers always fetch
-the newest copy. The commit that replaced the Blazor UI describes it as "a worker that retires the cached Blazor app".
-:::
-
 ## Tests and lint
 
 Run these from `src/UI/NCafe.Web`:

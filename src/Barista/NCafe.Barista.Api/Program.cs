@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.AspNetCore.ResponseCompression;
 using NCafe.Barista.Api.Hubs;
 using NCafe.Barista.Api.Messaging;
 using NCafe.Barista.Domain.Commands;
@@ -29,11 +28,6 @@ builder.Services.AddEndpointsApiExplorer()
 builder.Services.AddSignalR()
                 .AddRedisBackplane(builder.Configuration, "redis", channelPrefix: "barista");
 builder.Services.AddScoped<BoardAnnouncer>();
-builder.Services.AddResponseCompression(opts =>
-{
-    opts.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
-        ["application/octet-stream"]);
-});
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -44,8 +38,6 @@ app.UseMessageSubscriber()
    .Subscribe<OrderRemakeRequestedMessage>((serviceProvider, message) => serviceProvider.GetRequiredService<CashierMessagesSubscriber>().Handle(message));
 
 app.MapDefaultEndpoints();
-
-app.UseResponseCompression();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

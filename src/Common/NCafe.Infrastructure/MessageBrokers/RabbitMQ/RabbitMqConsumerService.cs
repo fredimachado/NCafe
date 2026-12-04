@@ -357,6 +357,10 @@ internal class RabbitMqConsumerService(
         }
     }
 
+    // At-least-once dead-lettering keeps a message in this queue until the dead-letter queue confirms it. RabbitMQ only
+    // honours that strategy with the reject-publish overflow; with the default drop-head it falls back to at-most-once,
+    // even without a length limit. No length limit is set: the only publishers are the outbox relays, and a full queue
+    // would nack them until their KurrentDB retry window runs out and the events are parked.
     private static Dictionary<string, object> MainQueueArguments(string deadLetterQueue) => new()
     {
         ["x-queue-type"] = "quorum",

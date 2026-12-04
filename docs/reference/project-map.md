@@ -25,7 +25,7 @@ flowchart LR
   root["Repository root"]
   src["src/<br/>all the code"]
   contracts["contracts/<br/>message pacts"]
-  tools["tools/<br/>diagram and GIF scripts"]
+  tools["tools/<br/>diagram, GIF and icon scripts"]
   images["images/<br/>diagrams and screenshots"]
   docs["docs/<br/>this site"]
   gh[".github/workflows/<br/>CI"]
@@ -199,13 +199,14 @@ The two `.cs` files are not a project. The three `*.Api.Tests` projects compile 
 
 ## Tools
 
-[`tools`](https://github.com/fredimachado/NCafe/tree/main/tools) holds scripts that draw the pictures in `images/`.
-See [diagrams and the demo GIF](/contributing/diagrams).
+[`tools`](https://github.com/fredimachado/NCafe/tree/main/tools) holds scripts that draw the pictures in `images/`
+and the web UI's icons. See [diagrams and the demo GIF](/contributing/diagrams).
 
 | Folder | Role |
 |---|---|
 | [`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/main/tools/diagrams) | `animations.mjs` draws the four animated flow diagrams, `cqrs.mjs` draws the CQRS diagram. |
 | [`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif) | `record.mjs` records the demo GIF with [Playwright](https://playwright.dev/), a library that drives a real browser. It has its own `package.json`. |
+| [`tools/icons`](https://github.com/fredimachado/NCafe/tree/main/tools/icons) | `render.mjs` draws the web UI's favicon and manifest icons with Playwright. It has its own `package.json`. |
 
 ## Images
 

@@ -1,10 +1,10 @@
 {
-  "name": "NCafe.Web",
-  "short_name": "NCafe.Web",
+  "name": "NCafe",
+  "short_name": "NCafe",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#03173d",
+  "background_color": "#fcf7f0",
+  "theme_color": "#f8f2e9",
   "prefer_related_applications": false,
   "icons": [
     {
