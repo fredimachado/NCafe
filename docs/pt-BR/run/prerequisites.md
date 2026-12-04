@@ -23,10 +23,15 @@ Você não precisa das cinco para todos os jeitos de rodar o NCafe:
 | [Com Aspire](/pt-BR/run/aspire), o jeito mais fácil | sim | sim | sim | sim | sim |
 | [Com Docker Compose](/pt-BR/run/docker) | sim | só para a variante Vite | sim | não | sim |
 | [Cada peça por conta própria](/pt-BR/run/standalone) | sim | sim | sim | não | sim |
+| [Num servidor, com o Berthy](/pt-BR/run/berthy) | não | não | não | não | sim |
 
 O Docker Compose ainda precisa do .NET SDK porque um script publica os serviços na sua máquina antes de o Docker
 empacotá-los em imagens. Ele não precisa do Node.js, porque a imagem da interface web instala e compila os pacotes dela
 dentro do Docker.
+
+Publicar com o Berthy só precisa do Git e do CLI do Berthy na sua máquina. As imagens vêm dos workflows do repositório,
+e o Berthy instala o Docker no servidor. [Publique com o Berthy](/pt-BR/run/berthy#before-you-start) lista o que o
+servidor precisa.
 
 Um editor é opcional. Visual Studio, Visual Studio Code e JetBrains Rider abrem a solution `NCafe.slnx`.
 

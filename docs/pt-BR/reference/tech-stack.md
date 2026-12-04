@@ -36,7 +36,7 @@ essas versões.
 | [ReflectionMagic](https://github.com/ReflectionMagic/ReflectionMagic) | 6.0.0 | Um helper para chamar métodos privados por meio de `dynamic`. | O `AggregateRoot` em `NCafe.Core` chama o método `Apply` certo para cada evento, tanto quando o agregado gera um evento novo quanto quando ele é reconstruído a partir dos eventos armazenados. |
 | [Swashbuckle.AspNetCore](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | 11.0.1 | Gera uma página Swagger que lista os endpoints de uma API e permite testá-los. | A Swagger UI de cada API, só no ambiente Development. |
 | [YARP](https://learn.microsoft.com/aspnet/core/fundamentals/servers/yarp/yarp-overview) (`Yarp.ReverseProxy`) | 2.3.0 | Uma biblioteca para construir um [proxy reverso](https://en.wikipedia.org/wiki/Reverse_proxy). | O [gateway](/pt-BR/services/gateway), que encaminha `/admin`, `/cashier` e `/barista` para as APIs. |
-| [Microsoft.Extensions.ServiceDiscovery.Yarp](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) | 11.0.1 | Permite que o YARP procure o endereço de um serviço pelo nome. | O gateway resolve `http://admin-api` e os outros dois nomes para endereços reais. |
+| [Microsoft.Extensions.ServiceDiscovery.Yarp](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) | 11.0.1 | Permite que o YARP procure o endereço de um serviço pelo nome. | O gateway resolve `http://admin-api:8080` e os outros dois nomes para endereços reais. |
 
 ## Dados e mensageria {#data-and-messaging}
 
@@ -66,6 +66,8 @@ repositório.
 | `mcr.microsoft.com/dotnet/aspnet` | `11.0-alpine` | A imagem oficial do runtime .NET, sobre Alpine Linux. | A base dos sete Dockerfiles .NET. |
 | `node` | `24-alpine` | A imagem oficial do Node.js. | Faz o build da web UI dentro do Dockerfile dela. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | Um servidor web pequeno e rápido. | Serve a web UI já compilada na imagem Docker dela. |
+| [Berthy](https://berthy.pages.dev/) | 1.0.0 ou mais nova, a `min_version` em `.berthy/berthy.yml` | Uma ferramenta que publica imagens nos seus próprios servidores, como serviços do Docker Swarm e apps do Compose. | Publica o NCafe num servidor. Veja [Publique com o Berthy](/pt-BR/run/berthy). |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | O conector de um Cloudflare Tunnel. | Traz o tráfego público para a web UI e o gateway quando o Berthy publica o NCafe. |
 
 ## Web UI {#web-ui}
 

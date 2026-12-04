@@ -38,6 +38,7 @@ export const structure = [
       { path: '/run/aspire' },
       { path: '/run/docker' },
       { path: '/run/standalone' },
+      { path: '/run/berthy' },
       { path: '/run/try-it' },
       { path: '/run/look-inside' },
     ],

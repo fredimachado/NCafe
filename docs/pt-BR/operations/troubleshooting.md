@@ -22,6 +22,12 @@ pedidos, mas nenhuma bebida sai. Então confira primeiro quais partes estão de 
 
 - Quando você [roda as partes por conta própria](/pt-BR/run/standalone), cada programa registra o log no seu próprio
   terminal.
+- No [Berthy](/pt-BR/run/berthy), liste os apps e leia o log de um deles:
+
+  ```sh
+  berthy ps -e dev
+  berthy logs cashier-worker -e dev --since 10m
+  ```
 
 [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica o que cada parte parada causa no café.
 
@@ -131,6 +137,7 @@ gateway está fora do ar, cada tela mostra seu próprio erro de carregamento.
   | Standalone | `http://localhost:5173` |
   | Docker Compose | `http://localhost:5000` e `http://localhost:5173` |
   | Aspire | O endpoint `web-ui`, definido pelo AppHost |
+  | Berthy | O endereço público da web UI, definido pelo overlay do ambiente |
 
   Jeitos comuns de ficar fora da lista:
   - Você abriu a web UI como `http://127.0.0.1:5173`. Para o navegador, essa é uma origem diferente de

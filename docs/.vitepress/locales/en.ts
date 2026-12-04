@@ -26,6 +26,7 @@ export default {
     '/run/aspire': 'Run with Aspire',
     '/run/docker': 'Run with Docker Compose',
     '/run/standalone': 'Run the pieces yourself',
+    '/run/berthy': 'Deploy with Berthy',
     '/run/try-it': 'Try it out',
     '/run/look-inside': 'Look inside',
 

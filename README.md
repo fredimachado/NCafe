@@ -38,7 +38,8 @@ web UI, and prints a link to its dashboard. Open the `web-ui` endpoint from ther
 
 [Run with Aspire](https://fredimachado.github.io/NCafe/run/aspire) explains what starts and in what order. To run with
 Docker Compose instead, or to start each piece yourself, begin at
-[What to install](https://fredimachado.github.io/NCafe/run/prerequisites).
+[What to install](https://fredimachado.github.io/NCafe/run/prerequisites). To deploy NCafe to your own server,
+see [Deploy with Berthy](https://fredimachado.github.io/NCafe/run/berthy).
 [Try it out](https://fredimachado.github.io/NCafe/run/try-it) is a guided tour of the screens.
 
 ![NCafe in action: create and edit a product, place and pay for Sam's order, start and complete it in Barista, hand it over at Pickup](images/ncafe-in-action.gif?raw=true)

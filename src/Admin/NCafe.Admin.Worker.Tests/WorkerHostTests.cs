@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NCafe.Admin.Domain.Messages;
@@ -29,5 +30,15 @@ public class WorkerHostTests(AdminWorkerFactory factory) : IClassFixture<AdminWo
         var relay = factory.Services.GetRequiredService<IOptions<OutboxRelaySettings>>().Value;
         (relay.Stream, relay.GroupName).ShouldBe(("$ce-product", "admin-outbox-relay"));
         factory.Services.GetRequiredService<IOptions<RabbitMqSettings>>().Value.ExchangeName.ShouldBe("admin");
+    }
+
+    // Container health checks call /healthz in Production, where /health and /alive are not mapped.
+    [Fact]
+    public async Task WorkerHost_AnswersHealthzOutsideDevelopment()
+    {
+        var response = await factory.CreateClient().GetAsync("/healthz");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe("OK");
     }
 }

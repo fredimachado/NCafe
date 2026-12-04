@@ -58,10 +58,13 @@ A conexão ao vivo do quadro do Barista também passa pelo gateway. A Web UI abr
 
 ## Como o gateway encontra os serviços {#how-the-gateway-finds-the-services}
 
-As rotas não têm endereços reais. Elas mandam as requisições para os nomes `http://admin-api`, `http://cashier-api` e
-`http://barista-api`. A [descoberta de serviços](https://learn.microsoft.com/dotnet/core/extensions/service-discovery)
-(service discovery) transforma cada nome em um endereço quando o gateway repassa uma requisição. Ela lê o endereço de
-uma configuração com o nome do serviço, como `services:cashier-api:http:0`.
+As rotas não têm endereços reais. Elas mandam as requisições para os nomes `http://admin-api:8080`,
+`http://cashier-api:8080` e `http://barista-api:8080`. A
+[descoberta de serviços](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) (service discovery)
+transforma cada nome em um endereço quando o gateway repassa uma requisição. Ela lê o endereço de uma configuração com
+o nome do serviço, como `services:cashier-api:http:0`. Quando essa configuração falta, ela pergunta o próprio nome ao
+[DNS](https://en.wikipedia.org/wiki/Domain_Name_System), a busca de nomes da rede, e mantém a porta da rota: `8080`, a
+porta em que cada API escuta dentro do seu contêiner.
 
 Cada forma de rodar o NCafe preenche essas configurações de um jeito:
 
@@ -70,9 +73,11 @@ Cada forma de rodar o NCafe preenche essas configurações de um jeito:
 | [Aspire](/pt-BR/run/aspire) | O AppHost, o projeto que diz ao Aspire o que subir, referencia as três APIs, e o Aspire passa os endereços delas | Escolhido pelo Aspire |
 | [Docker Compose](/pt-BR/run/docker) | O bloco `environment` do serviço `gateway` em `services-compose.yaml` | `http://cashier:8080` |
 | [Standalone](/pt-BR/run/standalone) | O perfil `NCafe.Gateway` no `launchSettings.json` do gateway | `http://localhost:5020` |
+| [Berthy](/pt-BR/run/berthy) | Nenhuma configuração. O DNS responde, porque o Berthy chama a API do Cashier de `cashier-api` na rede dele | `http://cashier-api:8080` |
 
 Variáveis de ambiente escrevem a configuração com `__` no lugar de `:`, como `services__cashier-api__http__0`, porque
-`:` não pode aparecer em nomes de variáveis de ambiente em todas as plataformas.
+`:` não pode aparecer em nomes de variáveis de ambiente em todas as plataformas. O Berthy só aceita letras, dígitos e
+`_` no nome de uma variável, então não consegue definir essa variável. O DNS não precisa de nenhuma.
 
 ## CORS: quais páginas podem chamar o gateway {#cors-which-pages-may-call-the-gateway}
 
@@ -98,6 +103,7 @@ na 5000 ou em uma porta que o Aspire escolhe, e o gateway roda na porta 5050. An
 | Aspire | O endpoint `web-ui`, qualquer que seja a porta escolhida pelo Aspire | O AppHost passa `Cors__AllowedOrigins__0` |
 | Docker Compose | `http://localhost:5000` e `http://localhost:5173` | `services-compose.yaml` |
 | Standalone | `http://localhost:5173` | O `launchSettings.json` do gateway |
+| Berthy | O endereço público da web UI, como `https://ncafe-dev.skynet.homes` | O overlay do ambiente, como `.berthy/berthy.dev.yml` |
 
 O gateway também remove qualquer cabeçalho `Access-Control-*` que uma API devolva, para que só a política do gateway
 chegue ao navegador. Um comentário no código diz que imagens antigas das APIs ainda podiam enviar cabeçalhos CORS com

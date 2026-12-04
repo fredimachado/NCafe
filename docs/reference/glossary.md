@@ -76,6 +76,11 @@ A shared channel that lets several copies of a SignalR server send live updates 
 Redis as the backplane for its two Barista copies. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane).
 See [Two Barista instances](/services/barista/replicas).
 
+### Berthy
+A tool that deploys apps to your own Linux servers: image apps as Docker Swarm services and data stores as Docker Compose
+apps, described in a manifest in the repository. NCafe's manifests are in `.berthy/`.
+[Berthy](https://berthy.pages.dev/). See [Deploy with Berthy](/run/berthy).
+
 ### Binding
 A RabbitMQ rule that connects a queue to an exchange for a routing key. Messages published to the exchange with that
 key are copied into the queue. [RabbitMQ tutorial](https://www.rabbitmq.com/tutorials/tutorial-four-dotnet). See
@@ -123,6 +128,12 @@ from there. NCafe stores it in Redis next to the read models, in a `$checkpoint`
 A way to arrange code in layers so that business rules depend on nothing technical, and technical code depends on the
 business rules. [Microsoft Learn](https://learn.microsoft.com/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures#clean-architecture).
 See [Clean Architecture](/concepts/clean-architecture).
+
+### Cloudflare Tunnel
+A connection that a program on your server, `cloudflared`, opens out to Cloudflare. Visitors reach your site through
+Cloudflare and the tunnel, so the server opens no public port. Berthy runs NCafe's.
+[Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). See
+[Deploy with Berthy](/run/berthy).
 
 ### Command
 A request to change something, such as `PlaceOrder` or `StartOrder`. A **command handler** loads the aggregate, asks it
@@ -200,6 +211,11 @@ See [Clean Architecture](/concepts/clean-architecture).
 ### Docker Compose
 A tool that starts several containers from one YAML file. NCafe has `infrastructure-compose.yaml` and
 `services-compose.yaml`. [Docker docs](https://docs.docker.com/compose/). See [Run with Docker Compose](/run/docker).
+
+### Docker Swarm
+Docker's mode for running **services**: a service keeps a number of copies of one container running, and replaces them
+one by one when its image changes. Berthy runs NCafe's APIs, workers, gateway and web UI as Swarm services.
+[Docker docs](https://docs.docker.com/engine/swarm/). See [Deploy with Berthy](/run/berthy).
 
 ### Dual-write problem
 Writing the same change to two systems, such as a database and a message broker, with nothing to make both succeed or
@@ -285,8 +301,8 @@ such as `cashier:order`, with one field per order id. [Redis: hashes](https://re
 See [Projections and read models](/concepts/projections).
 
 ### Health check
-An endpoint that says whether a service is alive. NCafe's APIs and gateway answer `/healthz`, and every .NET service
-answers `/health` and `/alive` in Development. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
+An endpoint that says whether a service is alive. Every NCafe .NET service answers `/healthz`, and also `/health`
+and `/alive` in Development. Container health checks under Berthy call `/healthz`. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
 See [Run with Aspire](/run/aspire).
 
 ### Hosted service
@@ -558,7 +574,7 @@ such as `order_placed_message`. [RabbitMQ tutorial](https://www.rabbitmq.com/tut
 
 ### Service discovery
 Finding another service's address by name instead of hard-coding it. Aspire supplies the addresses, and the gateway
-looks them up. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). See
+looks them up. With no address set, it asks DNS for the name, as under Berthy. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). See
 [Gateway](/services/gateway).
 
 ### SignalR

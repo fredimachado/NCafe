@@ -40,6 +40,7 @@ camelCase, which means they start with a small letter, as in `isDeleted`.
 
 `GET /health` and `GET /alive` are health checks, small endpoints that say whether the process works. They exist only
 in the Development environment. The worker has them too, and Aspire uses the worker's `/alive` to know when it is up.
+The worker also answers `GET /healthz` with `OK` in every environment, for container health checks.
 
 `POST /products` does not return the new product's id. The Admin page reloads the list to see it.
 

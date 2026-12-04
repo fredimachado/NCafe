@@ -91,11 +91,22 @@
 
   // Long names in inline code may break across lines, but only where a reader expects it: after a dot, slash,
   // underscore or hyphen, or before a capital letter in the middle of a name, as in OrderPreparation|Started.
+  // An option such as --volumes keeps its dashes with the word after them, so it never reads as -volumes.
   function addBreakPoints(chapter) {
     for (const code of chapter.querySelectorAll('code')) {
-      if (code.closest('pre') || code.textContent.length < 16 || code.children.length) continue
-      const parts = code.textContent.split(/(?<=[./_\-:])|(?<=[a-z0-9])(?=[A-Z])/)
-      code.replaceChildren(...parts.flatMap((part, index) => (index ? [document.createElement('wbr'), part] : [part])))
+      if (code.closest('pre') || code.children.length) continue
+      const text = code.textContent
+      if (text.length < 16 && !text.startsWith('-')) continue
+      const parts = text.length < 16 ? [text] : text.split(/(?<=[./_\-:])|(?<=[a-z0-9])(?=[A-Z])/)
+      while (parts.length > 1 && /^-+$/.test(parts[0])) parts.splice(0, 2, parts[0] + parts[1])
+      const nodes = parts.map((part, index) => {
+        if (index > 0 || !part.startsWith('-')) return part
+        const option = document.createElement('span')
+        option.className = 'nowrap'
+        option.textContent = part
+        return option
+      })
+      code.replaceChildren(...nodes.flatMap((node, index) => (index ? [document.createElement('wbr'), node] : [node])))
     }
   }
 

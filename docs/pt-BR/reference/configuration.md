@@ -228,6 +228,7 @@ bateria.
 | Rodando o gateway você mesmo | `http://localhost:5173` | O perfil de inicialização do gateway |
 | Docker Compose | `http://localhost:5000` e `http://localhost:5173` | `services-compose.yaml` |
 | Aspire | O endpoint `web-ui` | O AppHost, como `Cors__AllowedOrigins__0` |
+| Berthy | O endereço público do web UI, como `https://ncafe-dev.skynet.homes` | O overlay do ambiente, como `.berthy/berthy.dev.yml` |
 
 Um valor errado para o gateway com "Cors:AllowedOrigins must list one or more origins, each scheme://host[:port] with
 no path or trailing slash, for example http://localhost:5173."
@@ -242,8 +243,8 @@ O gateway mantém abertas suas conexões com as APIs e as reutiliza, o que se ch
 [connection pool](https://en.wikipedia.org/wiki/Connection_pool) (pool de conexões). Esta configuração limita por
 quanto tempo uma conexão pode ser reutilizada. O Aspire a define como `00:00:00`, então o gateway abre uma conexão nova
 para cada requisição. O proxy do próprio Aspire na frente das duas cópias do Barista escolhe uma cópia por conexão,
-então conexões novas espalham as requisições pelas duas cópias. O Compose e o perfil de inicialização a deixam sem
-valor.
+então conexões novas espalham as requisições pelas duas cópias. O manifesto do Berthy também a define, porque o Docker
+Swarm também escolhe uma cópia por conexão. O Compose e o perfil de inicialização a deixam sem valor.
 
 Um valor negativo para o gateway com "Upstream:PooledConnectionLifetime must be zero or positive, for example
 00:00:00." Veja
@@ -254,8 +255,8 @@ para saber o que o .NET faz com ela.
 
 As rotas do gateway ficam na seção `ReverseProxy` do seu
 [appsettings.json](https://github.com/fredimachado/NCafe/blob/main/src/Gateway/NCafe.Gateway/appsettings.json). Elas
-mandam `/admin/...`, `/cashier/...` e `/barista/...` para `http://admin-api`, `http://cashier-api` e
-`http://barista-api`. Esses nomes são resolvidos em tempo de execução a partir de três configurações:
+mandam `/admin/...`, `/cashier/...` e `/barista/...` para `http://admin-api:8080`, `http://cashier-api:8080` e
+`http://barista-api:8080`. Esses nomes são resolvidos em tempo de execução a partir de três configurações:
 
 | Chave | Rodando você mesmo | Docker Compose | Aspire |
 |---|---|---|---|
@@ -263,7 +264,9 @@ mandam `/admin/...`, `/cashier/...` e `/barista/...` para `http://admin-api`, `h
 | `services:cashier-api:http:0` | `http://localhost:5020` | `http://cashier:8080` | Definida por `WithReference` |
 | `services:barista-api:http:0` | `http://localhost:5030` | `http://barista:8080` | Definida por `WithReference` |
 
-Como variáveis de ambiente, elas se escrevem `services__admin-api__http__0` e assim por diante.
+Como variáveis de ambiente, elas se escrevem `services__admin-api__http__0` e assim por diante. Quando uma configuração
+falta, o gateway pergunta o nome ao DNS e usa a porta da rota, `8080`. O manifesto do Berthy não define nenhuma das três
+e conta com isso, porque a rede do Berthy já conhece as APIs como `admin-api`, `cashier-api` e `barista-api`.
 
 ## O config.json do web UI {#the-web-ui-s-config-json}
 
@@ -289,18 +292,18 @@ De onde vem o arquivo depende de como você roda o web UI:
   gateway que o Aspire passa em `services__gateway__https__0` ou `services__gateway__http__0`. Veja o
   [vite.config.ts](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/vite.config.ts).
 - **A imagem Docker.** Um script escreve o arquivo toda vez que o contêiner inicia, a partir das variáveis
-  `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` e `BARISTA_BASE_ADDRESS`. O Compose as define no `.env-local`. Se uma
-  delas faltar, o contêiner para com uma mensagem como "Set ADMIN_BASE_ADDRESS to the Admin API base address". O
-  script é o
+  `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` e `BARISTA_BASE_ADDRESS`. O Compose as define no `.env-local`, e o
+  Berthy no overlay do ambiente. Se uma delas faltar, o contêiner para com uma mensagem como "Set ADMIN_BASE_ADDRESS to
+  the Admin API base address". O script é o
   [40-write-config.sh](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/docker-entrypoint.d/40-write-config.sh).
 
 ## Outras configurações que você pode encontrar {#other-settings-you-may-meet}
 
 | Chave | Onde é definida | Efeito |
 |---|---|---|
-| `ASPNETCORE_ENVIRONMENT` | `Development` em todo perfil de inicialização e no `.env-local` | Em `Development`, as APIs mostram o Swagger, todo programa mapeia `/health` e `/alive`, e o `appsettings.Development.json` é lido. |
+| `ASPNETCORE_ENVIRONMENT` | `Development` em todo perfil de inicialização e no `.env-local`, `Production` no manifesto do Berthy | Em `Development`, as APIs mostram o Swagger, todo programa mapeia `/health` e `/alive`, e o `appsettings.Development.json` é lido. |
 | `Logging:LogLevel:NCafe.Infrastructure` | `Trace` em todo `appsettings.Development.json` | A infraestrutura compartilhada registra cada passo no log, o que ajuda quando você segue uma mensagem. |
-| `AllowedHosts` | `*` em todo `appsettings.json` | O [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) do ASP.NET Core. `*` aceita uma requisição para qualquer nome de host. |
+| `AllowedHosts` | `*` em todo `appsettings.json`. Os overlays do Berthy definem o do gateway como seu hostname público, seu nome na rede e `localhost`. | O [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) do ASP.NET Core. `*` aceita uma requisição para qualquer nome de host. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | O Aspire a define | Quando ela está definida, cada programa envia para lá seus logs, traces e métricas. Sem ela, nada é enviado. [Observabilidade](/pt-BR/concepts/observability) explica isso. |
 | `PORT` | O Aspire a define para o web UI | A porta em que o servidor de desenvolvimento do Vite escuta. Sem ela, o Vite usa a 5173. |
 

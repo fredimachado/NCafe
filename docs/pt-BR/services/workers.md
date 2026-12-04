@@ -146,19 +146,22 @@ lowercase letters, digits and '-'."
 ## Saúde e portas {#health-and-ports}
 
 Um **health check** é um endpoint que uma ferramenta pode chamar para perguntar "você está rodando?". Os workers têm
-dois, dos [health checks do ASP.NET Core](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks):
+dois, dos [health checks do ASP.NET Core](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks), além do
+`/healthz`:
 
 - `/alive` responde `Healthy` quando o processo está de pé.
 - `/health` roda todos os health checks registrados no programa.
 
 Os dois só existem quando o programa roda no ambiente `Development`. Os launch profiles e o arquivo `.env-local` do
-Compose definem isso. Diferente das APIs e do gateway, os workers não têm `/healthz`.
+Compose definem isso. Como as APIs e o gateway, cada worker também responde `OK` em `/healthz` em qualquer ambiente.
+O [Berthy](/pt-BR/run/berthy) roda os workers em `Production`, então as verificações de saúde dos contêineres dele chamam
+`/healthz`.
 
-| Worker | Rodando você mesmo | Aspire | Docker Compose |
-|---|---|---|---|
-| `admin-worker` | http://localhost:5015 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada |
-| `cashier-worker` | http://localhost:5025 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada |
-| `barista-worker` | http://localhost:5035 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada |
+| Worker | Rodando você mesmo | Aspire | Docker Compose | Berthy |
+|---|---|---|---|---|
+| `admin-worker` | http://localhost:5015 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada | Porta 8080 dentro do container, saúde por `/healthz` |
+| `cashier-worker` | http://localhost:5025 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada | Porta 8080 dentro do container, saúde por `/healthz` |
+| `barista-worker` | http://localhost:5035 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada | Porta 8080 dentro do container, saúde por `/healthz` |
 
 Quando você roda um worker por conta própria, verifique assim:
 

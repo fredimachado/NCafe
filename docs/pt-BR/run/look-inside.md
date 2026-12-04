@@ -94,6 +94,8 @@ Ele tem uma interface web na porta HTTP dele:
 
 - **Docker Compose e execuções por conta própria:** `http://localhost:2113`.
 - **Aspire:** o endpoint do resource `eventstore` no painel.
+- **Berthy:** `http://localhost:2113` por um túnel SSH até o servidor, como
+  [Publique com o Berthy](/pt-BR/run/berthy#look-inside) mostra.
 
 O KurrentDB 26.1 tem duas interfaces web. A página na raiz é a interface embutida mais nova. A interface antiga, em
 `/web` no mesmo endereço, tem as abas **Stream Browser** e **Persistent Subscriptions** que esta seção usa. O NCafe liga
@@ -135,6 +137,7 @@ A página de gerenciamento do RabbitMQ mostra como as mensagens andam entre os s
 |---|---|---|
 | Docker Compose e execuções por conta própria | `http://localhost:15672` | `myuser` / `mypassword` |
 | Aspire | O endpoint de gerenciamento do resource `rabbitmq` no painel | `guest` e a senha que o Aspire criou, veja [Dados e senhas](/pt-BR/run/aspire#data-and-passwords) |
+| Berthy | `http://localhost:15672` por um túnel SSH, veja [Publique com o Berthy](/pt-BR/run/berthy#look-inside) | `ncafe` e a senha que você guardou em `RABBITMQ_PASSWORD` |
 
 **Exchanges.** Uma exchange é para onde um publicador envia as mensagens. Cada serviço que publica tem uma topic
 exchange com o nome dele: `admin`, `cashier` e `barista`.
@@ -196,7 +199,8 @@ docker exec -it <container> redis-cli -a <password> HGETALL cashier:order
 ## Swagger {#swagger}
 
 Cada API serve o [Swagger](https://swagger.io/tools/swagger-ui/), uma página que lista os endpoints dela e deixa você
-enviar requisições à mão. O Swagger só fica ligado no ambiente `Development`, que todas as formas de rodar o NCafe usam.
+enviar requisições à mão. O Swagger só fica ligado no ambiente `Development`, que todas as formas de rodar na sua
+máquina usam. Uma publicação com o [Berthy](/pt-BR/run/berthy) roda em `Production`, então não tem Swagger.
 
 | Forma de rodar | Admin | Cashier | Barista |
 |---|---|---|---|
@@ -217,7 +221,7 @@ Você também pode abrir esses caminhos:
 |---|---|---|
 | `/health` | APIs, workers e o gateway | Só em `Development`. Roda todos os health checks. |
 | `/alive` | APIs, workers e o gateway | Só em `Development`. Responde enquanto o programa estiver respondendo. |
-| `/healthz` | As APIs e o gateway respondem `OK`, o nginx da interface web responde `Ok` | Sempre |
+| `/healthz` | As APIs, os workers e o gateway respondem `OK`, o nginx da interface web responde `Ok` | Sempre |
 
 <div class="deeper">
 

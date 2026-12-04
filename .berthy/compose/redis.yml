@@ -1,0 +1,41 @@
+# Redis, which holds the read models and the projections' checkpoints. Berthy deploys this file as the Compose app
+# "redis". Cashier's product catalog is built from Admin's messages and cannot be rebuilt from Cashier's own events,
+# so berthy.yml marks the app stateful.
+services:
+  redis:
+    image: redis:8.10
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    # An append-only file fsynced every second, which the read-model writer's WAITAOF needs, plus a snapshot every
+    # 60 seconds when a key changed. The same persistence as infrastructure-compose.yaml, with a password.
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --save 60 1 --appendonly yes --appendfsync everysec
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # The services reach it as redis:6379. No port is published: nothing outside the network needs it.
+    networks:
+      ncafe:
+        aliases: [redis]
+
+volumes:
+  data:
+
+# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+networks:
+  ncafe:
+    external: true
+    name: ${BERTHY_NETWORK}

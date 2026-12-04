@@ -57,10 +57,13 @@ The Barista board's live connection goes through the gateway too. The web UI ope
 
 ## How the gateway finds the services
 
-The routes do not contain real addresses. They send requests to the names `http://admin-api`, `http://cashier-api` and
-`http://barista-api`. [Service discovery](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) turns
-each name into an address when the gateway forwards a request. It reads the address from a setting named after the
-service, such as `services:cashier-api:http:0`.
+The routes do not contain real addresses. They send requests to the names `http://admin-api:8080`,
+`http://cashier-api:8080` and `http://barista-api:8080`.
+[Service discovery](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) turns each name into an
+address when the gateway forwards a request. It reads the address from a setting named after the service, such as
+`services:cashier-api:http:0`. When that setting is missing, it asks
+[DNS](https://en.wikipedia.org/wiki/Domain_Name_System), the network's name lookup, for the name itself, and keeps the
+port in the route: `8080`, the port each API listens on inside its container.
 
 Each way of running NCafe fills in those settings differently:
 
@@ -69,9 +72,11 @@ Each way of running NCafe fills in those settings differently:
 | [Aspire](/run/aspire) | The AppHost, the project that tells Aspire what to start, references the three APIs, and Aspire passes their addresses | Chosen by Aspire |
 | [Docker Compose](/run/docker) | The `environment` block of the `gateway` service in `services-compose.yaml` | `http://cashier:8080` |
 | [Standalone](/run/standalone) | The `NCafe.Gateway` profile in the gateway's `launchSettings.json` | `http://localhost:5020` |
+| [Berthy](/run/berthy) | No setting. DNS answers, because Berthy calls the Cashier API `cashier-api` on its network | `http://cashier-api:8080` |
 
 Environment variables write the setting with `__` in place of `:`, as `services__cashier-api__http__0`, because `:`
-cannot appear in environment variable names on every platform.
+cannot appear in environment variable names on every platform. Berthy accepts only letters, digits and `_` in a
+variable's name, so it cannot set that variable at all. The DNS fallback needs none.
 
 ## CORS: which pages may call the gateway
 
@@ -95,6 +100,7 @@ the browser first sends a **preflight** request, an `OPTIONS` request that asks 
 | Aspire | The `web-ui` endpoint, whatever port Aspire picks | The AppHost passes `Cors__AllowedOrigins__0` |
 | Docker Compose | `http://localhost:5000` and `http://localhost:5173` | `services-compose.yaml` |
 | Standalone | `http://localhost:5173` | The gateway's `launchSettings.json` |
+| Berthy | The web UI's public address, such as `https://ncafe-dev.skynet.homes` | The environment's overlay, such as `.berthy/berthy.dev.yml` |
 
 The gateway also removes any `Access-Control-*` header an API sends back, so only the gateway's policy reaches the
 browser. A code comment says older API images could still send wildcard CORS headers during a rollout.

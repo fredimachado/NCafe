@@ -1,0 +1,239 @@
+# NCafe on Berthy: the three data stores as Compose apps, the services as image apps (Swarm services).
+# This is the base manifest. berthy.dev.yml and berthy.prod.yml add each environment's public addresses.
+# Each environment gets its own network, ncafe-<environment>, where the apps reach each other by name: a Compose
+# service by the alias in its file (eventstore, rabbitmq, redis), an image app's role as <app>-<role>, such as
+# admin-api for the role api of the app admin.
+project: ncafe
+min_version: "1.0.0"
+
+# The images on ghcr.io are public, so there are no registry credentials.
+
+# Berthy generates this one at setup: only the services and the Redis container read it.
+# RABBITMQ_PASSWORD is not generated, because you log in to RabbitMQ's management UI with it: set it yourself with
+# berthy secret set RABBITMQ_PASSWORD -e ENV. Use letters and digits only, since it goes into a URL as it is.
+secrets:
+  REDIS_PASSWORD:
+    generate:
+      format: hex
+
+# Public traffic reaches the web UI and the gateway through a Cloudflare Tunnel that Berthy manages. The tunnel is
+# named ncafe-<environment>; the overlays name the hostnames.
+ingress:
+  cloudflare:
+    account_id: e003651d3848c0753fc89927214d5533
+    api_token_secret: CLOUDFLARE_API_TOKEN
+    image: cloudflare/cloudflared:2026.11.0
+
+apps:
+  # The data stores. `berthy deploy` without an app deploys them first, then each service after the apps it needs.
+  eventstore:
+    kind: compose
+    file: compose/eventstore.yml
+    stateful: true
+    env:
+      plain:
+        # The web UI's port on the server's loopback. Change it in an overlay when two environments share a server.
+        KURRENTDB_UI_PORT: "2113"
+
+  rabbitmq:
+    kind: compose
+    file: compose/rabbitmq.yml
+    stateful: true
+    env:
+      plain:
+        # The management UI's port on the server's loopback. Change it in an overlay when two environments share a
+        # server.
+        RABBITMQ_UI_PORT: "15672"
+      secret:
+        - RABBITMQ_PASSWORD
+
+  redis:
+    kind: compose
+    file: compose/redis.yml
+    stateful: true
+    env:
+      secret:
+        - REDIS_PASSWORD
+
+  # The APIs. Each runs as the role api, so the network knows it as admin-api, cashier-api or barista-api: the
+  # names in the gateway's appsettings.json. With no service discovery settings, the gateway finds them by DNS.
+  admin:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-admin-api
+    depends_on: [eventstore, redis]
+    roles:
+      api:
+        port: 8080
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  cashier:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-cashier-api
+    depends_on: [eventstore, rabbitmq, redis]
+    roles:
+      api:
+        port: 8080
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  # Two competing copies: one shared queue per message, one read model, hub messages through Redis.
+  barista:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-barista-api
+    depends_on: [eventstore, rabbitmq, redis]
+    roles:
+      api:
+        replicas: 2
+        port: 8080
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  # The workers: projections and outbox relays. Admin and Barista publish to queues that the Cashier API binds,
+  # and Cashier to queues that the Barista API binds, with mandatory routing. Each relay retries until its queues
+  # exist, and depends_on deploys the API that binds them first. Only the health check calls a worker, so no port.
+  admin-worker:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-admin-worker
+    depends_on: [eventstore, rabbitmq, redis, cashier]
+    roles:
+      worker:
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  cashier-worker:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-cashier-worker
+    depends_on: [eventstore, rabbitmq, redis, barista]
+    roles:
+      worker:
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  barista-worker:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-barista-worker
+    depends_on: [eventstore, rabbitmq, redis, cashier]
+    roles:
+      worker:
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+      template:
+        ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
+        ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+
+  # The gateway, public through the tunnel. The overlays add its hostname, AllowedHosts and the web UI's origin
+  # (Cors__AllowedOrigins__0), which it refuses to start without.
+  gateway:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-gateway
+    depends_on: [admin, cashier, barista]
+    roles:
+      web:
+        port: 8080
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+        resources:
+          memory: 512M
+    env:
+      plain:
+        ASPNETCORE_ENVIRONMENT: Production
+        # Swarm spreads the Barista API's copies per TCP connection. A new connection for every forwarded request
+        # lets each request pick a copy, as under Aspire.
+        Upstream__PooledConnectionLifetime: "00:00:00"
+
+  # The web UI: nginx serves the built React app. The overlays add its hostname and the gateway addresses that the
+  # container writes to config.json when it starts; it refuses to start without them.
+  web-ui:
+    kind: image
+    image: ghcr.io/fredimachado/ncafe-web-ui
+    depends_on: [gateway]
+    roles:
+      web:
+        port: 80
+        health:
+          test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+          interval: 10s
+          timeout: 5s
+          start_period: 10s
+          retries: 3
+        resources:
+          memory: 128M

@@ -44,6 +44,7 @@ seja, começam com letra minúscula, como em `orderId`.
 `GET /health` e `GET /alive` são health checks, pequenos endpoints que dizem se o processo está funcionando. Eles só
 existem no ambiente Development. O worker também os tem, e o Aspire usa o `/alive` do worker para saber quando ele
 está de pé.
+O worker também responde a `GET /healthz` com `OK` em qualquer ambiente, para as verificações de saúde dos contêineres.
 
 Código-fonte: [`Program.cs`](https://github.com/fredimachado/NCafe/blob/main/src/Barista/NCafe.Barista.Api/Program.cs).
 

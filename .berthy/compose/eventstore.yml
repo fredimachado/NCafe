@@ -1,0 +1,46 @@
+# KurrentDB, the event store. Berthy deploys this file as the Compose app "eventstore".
+# Every service keeps its events here, so berthy.yml marks the app stateful.
+services:
+  eventstore:
+    image: docker.kurrent.io/kurrent-latest/kurrentdb:26.1.1
+    restart: unless-stopped
+    environment:
+      KURRENTDB_CLUSTER_SIZE: "1"
+      KURRENTDB_RUN_PROJECTIONS: All
+      # The standard projections build the $ce- category streams that the workers read.
+      KURRENTDB_START_STANDARD_PROJECTIONS: "true"
+      # No TLS and no users. Only the environment's network and the server's loopback reach it.
+      KURRENTDB_INSECURE: "true"
+      # Keeps the web UI's stream browser working.
+      KURRENTDB_ENABLE_ATOM_PUB_OVER_HTTP: "true"
+    ports:
+      # The web UI, on the server's loopback only: open it through an SSH tunnel.
+      - "127.0.0.1:${KURRENTDB_UI_PORT}:2113"
+    volumes:
+      - data:/var/lib/kurrentdb
+      - logs:/var/log/kurrentdb
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:2113/health/live"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # The services reach it as eventstore:2113.
+    networks:
+      ncafe:
+        aliases: [eventstore]
+
+volumes:
+  data:
+  logs:
+
+# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+networks:
+  ncafe:
+    external: true
+    name: ${BERTHY_NETWORK}

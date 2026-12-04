@@ -70,13 +70,14 @@ Os três endereços apontam para o [gateway](/pt-BR/services/gateway), nas rotas
 
 ### De onde vem o config.json {#where-config-json-comes-from}
 
-O mesmo app roda de quatro formas, e cada uma gera o `config.json` do seu jeito.
+O mesmo app roda de cinco formas, e cada uma gera o `config.json` do seu jeito.
 
 | Como você roda | Quem escreve o `config.json` | Endereço do gateway |
 |---|---|---|
 | `npm run dev` sozinho | O Vite serve o arquivo `public/config.json` como ele está | `http://localhost:5050` |
 | [Aspire](/pt-BR/run/aspire) | Um pequeno plugin em `vite.config.ts` monta o arquivo a cada requisição | O endereço do gateway que o Aspire passa |
 | [Docker Compose](/pt-BR/run/docker) | Um script no contêiner o escreve na inicialização a partir de variáveis de ambiente | `http://localhost:5050`, vindo de `.env-local` |
+| [Berthy](/pt-BR/run/berthy) | O mesmo script, na mesma imagem | O endereço público do gateway, vindo do overlay do ambiente |
 | `npm run preview` | O Vite serve o arquivo `public/config.json` como ele está | `http://localhost:5050` |
 
 ::: details Para ir mais fundo: as versões do Aspire e do Docker

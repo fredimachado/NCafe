@@ -35,7 +35,7 @@ The web UI's `package.json` uses version ranges. `^19` means "any 19.x", and `~6
 | [ReflectionMagic](https://github.com/ReflectionMagic/ReflectionMagic) | 6.0.0 | A helper for calling private methods through `dynamic`. | `AggregateRoot` in `NCafe.Core` calls the right `Apply` method for each event, both when the aggregate raises a new event and when it is rebuilt from stored events. |
 | [Swashbuckle.AspNetCore](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | 11.0.1 | Generates a Swagger page that lists and tries out an API's endpoints. | The Swagger UI of each API, in the Development environment only. |
 | [YARP](https://learn.microsoft.com/aspnet/core/fundamentals/servers/yarp/yarp-overview) (`Yarp.ReverseProxy`) | 2.3.0 | A library for building a [reverse proxy](https://en.wikipedia.org/wiki/Reverse_proxy). | The [gateway](/services/gateway), which forwards `/admin`, `/cashier` and `/barista` to the APIs. |
-| [Microsoft.Extensions.ServiceDiscovery.Yarp](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) | 11.0.1 | Lets YARP look up a service's address by name. | The gateway resolves `http://admin-api` and the other two names to real addresses. |
+| [Microsoft.Extensions.ServiceDiscovery.Yarp](https://learn.microsoft.com/dotnet/core/extensions/service-discovery) | 11.0.1 | Lets YARP look up a service's address by name. | The gateway resolves `http://admin-api:8080` and the other two names to real addresses. |
 
 ## Data and messaging
 
@@ -64,6 +64,8 @@ Under Aspire, the Aspire hosting packages choose the KurrentDB, RabbitMQ and Red
 | `mcr.microsoft.com/dotnet/aspnet` | `11.0-alpine` | The official .NET runtime image, on Alpine Linux. | The base of all seven .NET Dockerfiles. |
 | `node` | `24-alpine` | The official Node.js image. | Builds the web UI inside its Dockerfile. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | A small, fast web server. | Serves the built web UI in its Docker image. |
+| [Berthy](https://berthy.pages.dev/) | 1.0.0 or later, the `min_version` in `.berthy/berthy.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Berthy](/run/berthy). |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI and the gateway when Berthy deploys NCafe. |
 
 ## Web UI
 

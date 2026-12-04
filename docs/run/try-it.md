@@ -8,13 +8,14 @@ you do the same order by hand through Swagger.
 
 ## Before you start
 
-Start NCafe in one of three ways, then open the web UI:
+Start NCafe in one of four ways, then open the web UI:
 
 | How you started it | Open the web UI at |
 |---|---|
 | [Aspire](/run/aspire) | The `web-ui` endpoint in the Aspire dashboard |
 | [Docker Compose](/run/docker) | `http://localhost:5000` |
 | [Each piece yourself](/run/standalone), or Docker Compose with Vite | `http://localhost:5173` |
+| [Berthy](/run/berthy), on a server | The environment's public address, such as `https://ncafe-dev.skynet.homes` |
 
 The tour assumes empty data. If you played before, [Reset and rebuild data](/operations/reset) shows how to start
 clean. The sidebar on the left lists the four stations, **Admin**, **Cashier**, **Barista** and **Pickup**.

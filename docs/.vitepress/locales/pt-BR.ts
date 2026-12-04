@@ -27,6 +27,7 @@ export default {
     '/run/aspire': 'Rode com o Aspire',
     '/run/docker': 'Rode com o Docker Compose',
     '/run/standalone': 'Rode cada parte por conta própria',
+    '/run/berthy': 'Publique com o Berthy',
     '/run/try-it': 'Experimente',
     '/run/look-inside': 'Olhe por dentro',
 

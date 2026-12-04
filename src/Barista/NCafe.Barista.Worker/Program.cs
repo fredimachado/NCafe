@@ -17,6 +17,8 @@ builder.AddEventStoreOutboxRelay<BaristaOutboxMapper>("eventstore");
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
+// For container health checks: /health and /alive exist only in Development.
+app.MapGet("/healthz", () => "OK");
 app.Run();
 
 public partial class Program;

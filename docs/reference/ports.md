@@ -81,10 +81,11 @@ sets the dashboard's own addresses. `aspire run` prints the dashboard link with 
 | `/swagger` | Admin, Cashier and Barista APIs | `Development` only |
 | `/health` | APIs, workers and the gateway | `Development` only. Runs every health check. |
 | `/alive` | APIs, workers and the gateway | `Development` only. Runs only the `live` check, which says the process is running. |
-| `/healthz` | APIs and the gateway (`OK`), the web UI container's nginx (`Ok`) | Always |
+| `/healthz` | APIs, workers and the gateway (`OK`), the web UI container's nginx (`Ok`) | Always |
 | `/config.json` | The web UI | Always. It tells the page the gateway's address for each service. |
 
-Every NCafe setup runs the services in `Development`. Open Swagger on each API's own address, not through the gateway.
+The setups on your machine run the services in `Development`. Open Swagger on each API's own address, not through the
+gateway. [Berthy](/run/berthy) runs them in `Production`, so its health checks call `/healthz`.
 
 ## Gateway paths
 
@@ -113,6 +114,10 @@ These logins are for running NCafe on your own machine. They are not secret, and
   [Data and passwords](/run/aspire#data-and-passwords) explains where Aspire keeps them.
 - KurrentDB runs in insecure mode (`KURRENTDB_INSECURE=true` in Compose), which turns off TLS, authentication and
   authorization. Its connection strings end in `tls=false` and carry no user.
+- A [Berthy](/run/berthy) deployment runs on a server, so it does not use these logins. RabbitMQ's user is `ncafe`, with
+  the password stored in `RABBITMQ_PASSWORD`, and Redis asks for `REDIS_PASSWORD`, which Berthy generates. Nothing has a
+  port on the server's public address: the web UI and the gateway have public hostnames, and the KurrentDB and RabbitMQ
+  UIs listen on the server's loopback.
 
 <div class="deeper">
 

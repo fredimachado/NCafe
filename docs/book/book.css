@@ -191,6 +191,10 @@ code {
   box-decoration-break: clone;
 }
 
+code .nowrap {
+  white-space: nowrap;
+}
+
 /* ---------- headings ---------- */
 
 h3,

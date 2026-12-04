@@ -50,7 +50,8 @@ verificação do próprio gateway, então use `/cashier/healthz` para verificar 
 
 `GET /health` e `GET /alive` são health checks, pequenos endpoints que dizem se o processo está funcionando. Eles só
 existem no ambiente Development. O Aspire espera o `/alive` antes de iniciar os workers do Admin e do Barista, porque
-esses workers publicam em filas que a API do Cashier cria quando inicia.
+esses workers publicam em filas que a API do Cashier cria quando inicia. O worker do Cashier responde a `GET /healthz`
+com `OK` em qualquer ambiente, para as verificações de saúde dos contêineres.
 
 Código-fonte: [`Program.cs`](https://github.com/fredimachado/NCafe/blob/main/src/Cashier/NCafe.Cashier.Api/Program.cs).
 

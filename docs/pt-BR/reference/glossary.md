@@ -76,6 +76,11 @@ Um canal compartilhado que permite que várias cópias de um servidor SignalR en
 umas das outras. O NCafe usa o Redis como backplane para as duas cópias do Barista. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane).
 Veja [Duas instâncias do Barista](/pt-BR/services/barista/replicas).
 
+### Berthy {#berthy}
+Uma ferramenta que publica apps nos seus próprios servidores Linux: apps de imagem como serviços do Docker Swarm e
+bancos de dados como apps do Docker Compose, descritos num manifesto no repositório. Os manifestos do NCafe ficam em
+`.berthy/`. [Berthy](https://berthy.pages.dev/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
+
 ### Binding {#binding}
 Uma regra do RabbitMQ que liga uma fila a uma exchange para uma routing key. As mensagens publicadas na exchange com
 essa key são copiadas para a fila. [RabbitMQ tutorial](https://www.rabbitmq.com/tutorials/tutorial-four-dotnet). Veja
@@ -124,6 +129,12 @@ reiniciar, ela continue dali. O NCafe guarda o checkpoint no Redis ao lado dos m
 Um jeito de organizar o código em camadas para que as regras de negócio não dependam de nada técnico, e o código
 técnico dependa das regras de negócio. [Microsoft Learn](https://learn.microsoft.com/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures#clean-architecture).
 Veja [Clean Architecture](/pt-BR/concepts/clean-architecture).
+
+### Cloudflare Tunnel {#cloudflare-tunnel}
+Uma conexão que um programa no seu servidor, o `cloudflared`, abre de dentro para fora até a Cloudflare. Os visitantes
+chegam ao seu site pela Cloudflare e pelo túnel, então o servidor não abre nenhuma porta pública. O Berthy roda o do
+NCafe. [Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). Veja
+[Publique com o Berthy](/pt-BR/run/berthy).
 
 ### Comando (Command) {#command}
 Uma requisição para mudar algo, como `PlaceOrder` ou `StartOrder`. Um **command handler** carrega o agregado, pede que
@@ -203,6 +214,11 @@ Veja [Clean Architecture](/pt-BR/concepts/clean-architecture).
 ### Docker Compose {#docker-compose}
 Uma ferramenta que sobe vários containers a partir de um arquivo YAML. O NCafe tem `infrastructure-compose.yaml` e
 `services-compose.yaml`. [Docker docs](https://docs.docker.com/compose/). Veja [Rode com o Docker Compose](/pt-BR/run/docker).
+
+### Docker Swarm {#docker-swarm}
+O modo do Docker para rodar **serviços**: um serviço mantém um número de cópias de um contêiner rodando e as troca uma
+por uma quando a imagem muda. O Berthy roda as APIs, os workers, o gateway e a web UI do NCafe como serviços do
+Swarm. [Docker docs](https://docs.docker.com/engine/swarm/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
 
 ### Problema da escrita dupla (Dual-write problem) {#dual-write-problem}
 Gravar a mesma mudança em dois sistemas, como um banco de dados e um message broker, sem nada que garanta que as duas
@@ -290,8 +306,8 @@ modelo de leitura em um hash, como `cashier:order`, com um campo por id de pedid
 Veja [Projeções e modelos de leitura](/pt-BR/concepts/projections).
 
 ### Health check {#health-check}
-Um endpoint que diz se um serviço está vivo. As APIs e o gateway do NCafe respondem em `/healthz`, e todo serviço .NET
-responde em `/health` e `/alive` no ambiente Development. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
+Um endpoint que diz se um serviço está vivo. Todo serviço .NET do NCafe responde em `/healthz`, e também em `/health` e
+`/alive` no ambiente Development. As verificações de saúde dos contêineres no Berthy chamam `/healthz`. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
 Veja [Rode com o Aspire](/pt-BR/run/aspire).
 
 ### Hosted service {#hosted-service}
@@ -575,7 +591,7 @@ Veja [Mensageria com RabbitMQ](/pt-BR/concepts/messaging).
 
 ### Descoberta de serviços (Service discovery) {#service-discovery}
 Encontrar o endereço de outro serviço pelo nome, em vez de deixá-lo fixo no código. O Aspire fornece os endereços, e o
-gateway os consulta. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). Veja
+gateway os consulta. Sem endereço definido, ele pergunta o nome ao DNS, como no Berthy. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). Veja
 [Gateway](/pt-BR/services/gateway).
 
 ### SignalR {#signalr}

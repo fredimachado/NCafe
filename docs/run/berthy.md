@@ -1,0 +1,295 @@
+# Deploy with Berthy
+
+::: tip In short
+[Berthy](https://berthy.pages.dev/) deploys NCafe to your own Linux server and publishes it on the internet. The data
+stores run as Docker Compose apps, the services as Docker Swarm services, and a Cloudflare Tunnel brings the public
+traffic in. The manifests live in the repository's `.berthy/` folder. This page shows what they describe, then how to
+set up a server, deploy, ship a new version and look inside.
+:::
+
+## What Berthy is
+
+The other pages run NCafe on your own machine. To let other people use it, it has to run on a server that is always on,
+with a public address. Someone has to start each program there, in the right order, with the right settings, and
+replace it when a new version comes out.
+
+[Berthy](https://github.com/fredimachado/berthy) does that job. It is one program with two halves. On the server it runs
+as the **agent**, next to Docker. On your machine, or in a CI job, it is the **CLI**, which talks to the agent over a
+private network. You describe what should run in a **manifest**, a YAML file in the repository, and Berthy makes the
+server match it.
+
+Berthy builds nothing. NCafe's GitHub Actions workflows already build an image of each service and push it to
+[GitHub Container Registry](https://docs.github.com/packages/working-with-a-github-packages-registry/working-with-the-container-registry),
+and Berthy deploys those images. Three words come up in every command:
+
+- The **project** is NCafe, `project: ncafe` in the manifest.
+- An **environment** is one place the project runs. NCafe has two, `dev` and `prod`, and every command names one with
+  `-e dev` or `-e prod`. Each environment has its own Docker network, `ncafe-dev` or `ncafe-prod`, and its own secrets.
+- An **app** is one thing Berthy runs. An **image app** runs an image as a
+  [Docker Swarm service](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), which can replace its
+  containers one by one without downtime. A **Compose app** runs a Docker Compose file, which suits the data stores.
+
+## The files in `.berthy/`
+
+| File | What it holds |
+|---|---|
+| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | The base manifest: the eleven apps, their settings, health checks and order |
+| [`berthy.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.dev.yml) | The `dev` environment: its public addresses |
+| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | The `prod` environment: its public addresses, and `protected: true` |
+| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store: `eventstore.yml`, `rabbitmq.yml` and `redis.yml` |
+
+A file like `berthy.dev.yml` is an **overlay**. Berthy reads `berthy.yml` and lays the overlay of the chosen environment
+on top of it. Berthy looks for `berthy.yml` in the current folder and then in `.berthy/`, so run its commands from the
+repository's root folder.
+
+The eleven apps are the same programs as in [Docker Compose](/run/docker):
+
+| App | Kind | What it runs | Its name on the network |
+|---|---|---|---|
+| `eventstore`, `rabbitmq`, `redis` | Compose | KurrentDB, RabbitMQ and Redis | `eventstore`, `rabbitmq`, `redis` |
+| `admin`, `cashier`, `barista` | Image | The three APIs, as the role `api`. Barista runs twice. | `admin-api`, `cashier-api`, `barista-api` |
+| `admin-worker`, `cashier-worker`, `barista-worker` | Image | The three workers, as the role `worker` | Nothing calls them |
+| `gateway` | Image | The gateway, as the role `web`. Public. | `gateway-web` |
+| `web-ui` | Image | The web UI, as the role `web`. Public. | `web-ui-web` |
+
+A **role** is one way to run an app's image, with its own replicas and health check. On the environment's network,
+Berthy names each role `<app>-<role>`, so the Admin API is `admin-api`. A Compose service gets the name its Compose file
+gives it.
+
+```mermaid
+flowchart LR
+  B["Browser"] --> CF["Cloudflare"]
+  CF -- "tunnel" --> C["cloudflared<br/>on the server"]
+  C --> UI["web-ui"]
+  C --> GW["gateway"]
+  GW --> API["admin-api<br/>cashier-api<br/>barista-api ×2"]
+  API --> S[("eventstore<br/>rabbitmq<br/>redis")]
+  W["three workers"] --> S
+```
+
+Nothing on the server listens on a public port. Berthy runs `cloudflared`, the connector of a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), which
+dials out to Cloudflare and carries the visitors' requests back in to the web UI and the gateway.
+
+::: details Deeper: how the manifest differs from Docker Compose
+- **Production settings.** Every .NET service runs with `ASPNETCORE_ENVIRONMENT=Production`. So the APIs show no
+  Swagger, `/health` and `/alive` are not mapped, and `appsettings.Development.json` is not read.
+- **Health checks.** Each image app's health check calls `/healthz` with `wget`, which the images contain. Every .NET
+  service and the web UI's nginx answer it in every environment. A new version takes traffic only once it is healthy.
+  The Compose files give each data store a health check too.
+- **Passwords.** Redis asks for a password, and RabbitMQ's user is `ncafe` with a password of its own. Berthy keeps both
+  in its agent, encrypted. The manifest names the secrets and builds the connection strings from them with
+  `env.template`: `amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672` and `redis:6379,password=${REDIS_PASSWORD}`.
+  KurrentDB runs without TLS or users, as in the other setups. Only the environment's network and the server's
+  loopback reach it.
+- **Data that stays.** The three data stores are `stateful: true`. Berthy never recreates their containers unless a
+  command names the app and passes `--allow-recreate`.
+- **Order.** `depends_on` decides the order of a full deploy: the data stores, then the APIs, then the workers, then
+  the gateway, then the web UI. The Admin and Barista workers come after the Cashier API, and the Cashier worker after
+  the Barista API, because each worker's relay publishes to queues that those APIs create.
+- **Finding the APIs.** The gateway has no service discovery settings here. Service discovery then asks the network for
+  the names in the gateway's configuration, such as `http://admin-api:8080`, and Berthy's role names match them.
+  [The gateway's page](/services/gateway#how-the-gateway-finds-the-services) explains why.
+- **Two Barista copies.** `replicas: 2` runs two copies of the Barista API. Swarm shares the connections between them,
+  and the gateway opens a new connection for every request (`Upstream__PooledConnectionLifetime: "00:00:00"`), so each
+  request can reach either copy, as under Aspire.
+- **Memory limits.** Each .NET service may use 512 MB and the web UI 128 MB, so one service cannot starve the others.
+- **The data stores' web pages.** The KurrentDB UI and RabbitMQ's management UI listen on the server's loopback only,
+  on ports 2113 and 15672.
+:::
+
+## The public addresses
+
+| Environment | Web UI | Gateway |
+|---|---|---|
+| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` |
+| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` |
+
+The web UI and the gateway have one hostname each, because a Cloudflare Tunnel sends each hostname to one service.
+Each overlay sets four things that must agree:
+
+- `hostnames` of the `web` roles of `web-ui` and `gateway`.
+- The gateway's `Cors__AllowedOrigins__0`, the web UI's address, so the browser lets the page call the gateway.
+- The gateway's `AllowedHosts`, the host names it answers to. It refuses any other with `400 Bad Request`.
+- The web UI's `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`, the gateway's address plus
+  `/admin`, `/cashier` and `/barista`. The container writes them to `config.json` when it starts.
+
+These hostnames belong to NCafe's author. To deploy your own copy, change them in both overlays to hostnames in your
+own Cloudflare zone, and change `account_id` under `ingress` in `berthy.yml` to your Cloudflare account.
+
+## Before you start
+
+You need:
+
+- **A Linux server** with systemd, on amd64 or arm64, with a private address that your machine reaches, for example
+  over [WireGuard](https://www.wireguard.com/) or [Tailscale](https://tailscale.com/). You log in with an SSH key, as
+  `root` or as a user with `sudo` that asks for no password. Berthy installs Docker there if it is missing.
+- **The Berthy CLI**, version 1.0.0 or later, on your machine. Download it from
+  [Berthy's releases](https://github.com/fredimachado/berthy/releases) and check it with `berthy version`.
+- **A Cloudflare account** that holds the zone of your hostnames, and an
+  [API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) that may edit the account's
+  tunnels and the zone's DNS records.
+
+You do not need .NET, Node.js or Docker on your machine. The images are public, so the server pulls them without a
+password.
+
+## Step 1: set up the server
+
+`berthy setup` turns a bare server into a Berthy server. It deploys nothing. Preview it first: `--dry-run` connects
+over SSH and reports what it would change, without changing anything. Use your own SSH login and private address.
+
+```sh
+berthy setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710 --dry-run
+berthy setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710
+```
+
+Setup installs Docker if it is missing, turns on Swarm mode, installs the agent as a service listening on
+`10.0.0.5:7710` and creates the network `ncafe-dev`. It saves an admin token on your machine and a copy of the agent's
+encryption key under `~/.berthy/keys`. Keep a second copy of that key in a password manager. Without it, the secrets
+are lost if the server is.
+
+Set up `prod` the same way with `-e prod`, on the same server or another one.
+
+## Step 2: set the secrets
+
+The manifest names three secrets. At a terminal, setup already offers to set them, so this step may be done.
+
+| Secret | What it is | Who chooses it |
+|---|---|---|
+| `REDIS_PASSWORD` | Redis's password | Berthy generates it. Nobody needs to know it. |
+| `RABBITMQ_PASSWORD` | The password of RabbitMQ's user `ncafe` | You, because you log in to RabbitMQ's management UI with it. Use letters and digits only: it goes into a URL as it is. |
+| `CLOUDFLARE_API_TOKEN` | The Cloudflare API token from [Before you start](#before-you-start) | You |
+
+Set the missing ones. Each `set` asks for the value at a hidden prompt, so it never lands in your shell's history:
+
+```sh
+berthy secret generate -e dev
+berthy secret set RABBITMQ_PASSWORD -e dev
+berthy secret set CLOUDFLARE_API_TOKEN -e dev
+berthy secret list -e dev
+```
+
+RabbitMQ creates its user only on its first start, while its data volume is empty. Setting a new `RABBITMQ_PASSWORD`
+later changes the services' connection strings but not the password RabbitMQ checks. Change both together, or
+[start over](#start-over-with-empty-data).
+
+## Step 3: deploy
+
+Check the manifest, start the tunnel, then deploy everything:
+
+::: code-group
+```sh [Bash]
+berthy config validate -e dev
+berthy ingress apply -e dev
+berthy deploy -e dev \
+  --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 \
+  --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 \
+  --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 \
+  --version gateway=0.0.0-alpha.280 --version web-ui=0.0.0-alpha.280
+```
+```powershell [PowerShell]
+berthy config validate -e dev
+berthy ingress apply -e dev
+berthy deploy -e dev `
+  --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 `
+  --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 `
+  --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 `
+  --version gateway=0.0.0-alpha.280 --version web-ui=0.0.0-alpha.280
+```
+:::
+
+`ingress apply` creates the tunnel `ncafe-dev`, starts its connector, and adds a route and a DNS record for each of the
+two hostnames. `deploy` with no app deploys all eleven, each after the apps it depends on, and waits for each one to be
+healthy.
+
+The versions above are examples. Each service's workflow tags its images with a version that
+[MinVer](https://github.com/adamralph/minver) computes from the Git history, and a service's API and worker share it.
+`berthy versions admin -e dev` lists the tags of the Admin images. The first deploy of an image app needs its version.
+After that, an app you leave out keeps the version it runs. The Compose apps take no version: their Compose files name
+their images.
+
+`prod` is protected. A deploy there names each image by its digest, such as `sha256:4f2a…`, which cannot move the way
+a tag can. At a terminal you may still give tags: the CLI resolves each one to its digest, shows the plan and asks
+before it deploys.
+
+## Step 4: check it
+
+```sh
+berthy ps -e dev
+berthy ingress status -e dev
+```
+
+`ps` lists the apps with their replicas, health and versions. Then open `https://ncafe-dev.skynet.homes` and follow
+[Try it out](/run/try-it).
+
+## Ship a new version
+
+When a change reaches `main`, the workflow of each service it touches publishes new images. Deploy the new version of
+an app by name:
+
+```sh
+berthy deploy cashier -e dev --version 0.1.1-alpha.140
+berthy deploy cashier-worker -e dev --version 0.1.1-alpha.140
+```
+
+Berthy starts the new version beside the old one and moves the traffic once the new one is healthy. If it never
+becomes healthy, Berthy puts the old version back by itself. `berthy history cashier -e dev` lists the releases, and
+`berthy rollback cashier -e dev` goes back to the one before.
+
+A change to a Compose file or to a data store's settings reaches the server with `berthy deploy <app> -e dev`. If it
+would recreate a data store's container, Berthy refuses until you add `--allow-recreate`. The data stays in the volume,
+but the store is down while its container is replaced.
+
+## Look inside
+
+```sh
+berthy logs cashier -e dev --since 10m
+berthy ui -e dev
+```
+
+`logs` shows what an app's containers wrote. `berthy ui` is a terminal dashboard with the apps, their logs and the
+server's CPU, memory and disk.
+
+The KurrentDB UI and RabbitMQ's management UI are on the server's loopback, so open an SSH tunnel to them:
+
+```sh
+ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
+```
+
+While it is open, the KurrentDB UI is on `http://localhost:2113`, and RabbitMQ's on `http://localhost:15672`, where you
+log in as `ncafe` with `RABBITMQ_PASSWORD`. If two environments share one server, their ports would collide: set
+`KURRENTDB_UI_PORT` and `RABBITMQ_UI_PORT` under the `eventstore` and `rabbitmq` apps in one overlay.
+
+`berthy exec` runs a command in an app's container. Use it where the operations pages use `docker compose exec`. For
+example, to list RabbitMQ's queues:
+
+```sh
+berthy exec rabbitmq -e dev --service rabbitmq -- rabbitmqctl list_queues
+```
+
+## Start over with empty data
+
+`berthy destroy` removes everything Berthy created in an environment, and with `--volumes` the data too. It keeps the
+secrets. The three stores must be reset together, as [Reset and rebuild data](/operations/reset) explains, and this
+resets all of them. Read the plan before you run it for real, because the data cannot come back:
+
+```sh
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --dry-run
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate
+```
+
+Then repeat [Step 3](#step-3-deploy), versions included. RabbitMQ creates its user again with the stored password.
+
+<div class="deeper">
+
+**Go deeper:** [Try it out](/run/try-it) takes you through an order. Berthy's
+[user guide](https://github.com/fredimachado/berthy/blob/main/docs/user-guide.md) explains every command and manifest
+key, and `berthy docs` prints the manifest reference.
+
+</div>
+
+## Learn more
+
+- Berthy, [website](https://berthy.pages.dev/) and [user guide](https://github.com/fredimachado/berthy/blob/main/docs/user-guide.md)
+- Docker, [Swarm mode overview](https://docs.docker.com/engine/swarm/)
+- Cloudflare, [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/)

@@ -44,6 +44,7 @@ flowchart LR
 | [`infrastructure-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/infrastructure-compose.yaml) | [Docker Compose](/run/docker) file for KurrentDB, RabbitMQ and Redis. |
 | [`services-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/services-compose.yaml) | Docker Compose file for the three APIs, three workers, the gateway and the web UI. |
 | [`.env-local`](https://github.com/fredimachado/NCafe/blob/main/.env-local) | Connection strings and gateway URLs for the Compose containers. |
+| [`.berthy/`](https://github.com/fredimachado/NCafe/tree/main/.berthy) | The [Berthy](/run/berthy) manifests and the data stores' Compose files, which deploy NCafe to a server. |
 | [`Build.ps1`](https://github.com/fredimachado/NCafe/blob/main/Build.ps1), [`build.sh`](https://github.com/fredimachado/NCafe/blob/main/build.sh) | Publish the APIs, workers and gateway into `output/` folders before a Compose build. |
 | [`.editorconfig`](https://github.com/fredimachado/NCafe/blob/main/.editorconfig) | C# code style for editors. |
 | [`.gitignore`](https://github.com/fredimachado/NCafe/blob/main/.gitignore) | Files Git ignores, such as build output and `node_modules/`. |

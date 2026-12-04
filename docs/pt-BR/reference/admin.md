@@ -41,6 +41,7 @@ JSON são camelCase, ou seja, começam com letra minúscula, como em `isDeleted`
 `GET /health` e `GET /alive` são verificações de saúde (health checks), pequenos endpoints que dizem se o processo
 está funcionando. Eles só existem no ambiente Development. O worker também os tem, e o Aspire usa o `/alive` do worker
 para saber quando ele está de pé.
+O worker também responde a `GET /healthz` com `OK` em qualquer ambiente, para as verificações de saúde dos contêineres.
 
 `POST /products` não devolve o id do produto novo. A página Admin recarrega a lista para vê-lo.
 

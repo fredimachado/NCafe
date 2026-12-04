@@ -59,7 +59,7 @@ a small shared project, so all services report the same way.
 | Metrics | ASP.NET Core request metrics, HTTP client metrics and .NET runtime metrics |
 | Traces | Spans for incoming ASP.NET Core requests and outgoing HTTP calls, plus NCafe's two own sources, described below |
 | Export | Sends everything over OTLP, but only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
-| Health checks | A `self` check, and the endpoints `/health` and `/alive` in the `Development` environment |
+| Health checks | A `self` check, and the endpoints `/health` and `/alive` in the `Development` environment. Each program maps `/healthz` itself, in every environment. |
 | Service discovery | Lets a service find another by name, which the [gateway](/services/gateway) uses |
 
 [Aspire](/run/aspire), the tool that starts all of NCafe on your machine, sets `OTEL_EXPORTER_OTLP_ENDPOINT` for

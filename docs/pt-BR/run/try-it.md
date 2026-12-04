@@ -8,13 +8,14 @@ um carrinho abandonado e um pedido refeito. No fim, você faz o mesmo pedido à 
 
 ## Antes de começar {#before-you-start}
 
-Suba o NCafe de um dos três jeitos e abra a interface web:
+Suba o NCafe de um dos quatro jeitos e abra a interface web:
 
 | Como você subiu | Abra a interface web em |
 |---|---|
 | [Aspire](/pt-BR/run/aspire) | O endpoint `web-ui` no painel do Aspire |
 | [Docker Compose](/pt-BR/run/docker) | `http://localhost:5000` |
 | [Cada peça por conta própria](/pt-BR/run/standalone), ou Docker Compose com Vite | `http://localhost:5173` |
+| [Berthy](/pt-BR/run/berthy), num servidor | O endereço público do ambiente, como `https://ncafe-dev.skynet.homes` |
 
 O passeio parte de dados vazios. Se você já brincou antes, [Apague e reconstrua os dados](/pt-BR/operations/reset)
 mostra como começar do zero. A barra lateral à esquerda lista as quatro estações: **Admin**, **Cashier**, **Barista** e
