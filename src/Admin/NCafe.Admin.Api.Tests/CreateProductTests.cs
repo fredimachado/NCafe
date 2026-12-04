@@ -35,4 +35,18 @@ public class CreateProductTests(AdminWebApplicationFactory<Program> factory) : I
         problem.ShouldNotBeNull();
         problem.Detail.ShouldBe("The product name must not be null or empty.");
     }
+
+    [Fact]
+    public async Task CreateProduct_TooLongName_ReturnsBadRequestProblem()
+    {
+        var name = new string('x', 101);
+
+        var response = await _client.PostAsJsonAsync("/products", new { Name = name, Price = 4.5m });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
+        var problem = (await response.Content.ReadFromJsonAsync<ProblemDetails>()).ShouldNotBeNull();
+        problem.Detail.ShouldBe("The product name must be at most 100 characters.");
+        A.CallTo(() => _factory.FakeRepository.Save(A<Product>.That.Matches(p => p.Name == name))).MustNotHaveHappened();
+    }
 }
