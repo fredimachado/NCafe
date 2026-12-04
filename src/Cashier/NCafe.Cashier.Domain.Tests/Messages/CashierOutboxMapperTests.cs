@@ -19,8 +19,8 @@ public class CashierOutboxMapperTests
         var latte = Guid.NewGuid();
         var mocha = Guid.NewGuid();
         var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
-        order.AddItem(new ValueObjects.OrderItem(latte, "Latte", 2, 4m));
-        order.AddItem(new ValueObjects.OrderItem(mocha, "Mocha", 1, 5m));
+        order.AddItem(new Domain.ValueObjects.OrderItem(latte, "Latte", 2, 4m));
+        order.AddItem(new Domain.ValueObjects.OrderItem(mocha, "Mocha", 1, 5m));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
         var placed = order.GetPendingEvents().Last().ShouldBeOfType<OrderPlaced>();
 
@@ -43,7 +43,7 @@ public class CashierOutboxMapperTests
     {
         // Arrange
         var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
-        order.AddItem(new ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
         var canceledAt = DateTimeOffset.Parse("2026-12-03T10:05:00+00:00");
         order.Cancel(canceledAt);
@@ -64,7 +64,7 @@ public class CashierOutboxMapperTests
     {
         // Arrange
         var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
-        order.AddItem(new ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
+        order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4m));
         order.PlaceOrder(new Customer("John Doe"), DateTimeOffset.UtcNow);
         order.Complete(DateTimeOffset.UtcNow, remake: 0);
         var requestedAt = DateTimeOffset.Parse("2026-12-03T10:10:00+02:00");

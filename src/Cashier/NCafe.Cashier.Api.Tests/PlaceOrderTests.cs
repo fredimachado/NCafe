@@ -108,6 +108,33 @@ public class PlaceOrderTests(CashierWebApplicationFactory<Program> factory) : IC
     }
 
     [Fact]
+    public async Task PlaceOrder_WhitespaceCustomerName_ReturnsBadRequestProblem()
+    {
+        var orderId = Guid.NewGuid();
+
+        var response = await _client.PostAsJsonAsync("/orders/place", new { OrderId = orderId, Customer = new { Name = "   " }, Version = 0 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await ReadProblem(response);
+        problem.Detail.ShouldBe("The customer name must have at least 2 characters.");
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, A<long>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task PlaceOrder_StoresTheCustomerNameWithoutSurroundingSpaces()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new Order(orderId, "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new Domain.ValueObjects.OrderItem(Guid.NewGuid(), "Latte", 1, 4));
+        A.CallTo(() => _factory.FakeRepository.GetById<Order>(orderId, 0)).Returns(order);
+
+        var response = await _client.PostAsJsonAsync("/orders/place", new { OrderId = orderId, Customer = new { Name = "  Ana " }, Version = 0 });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        order.Customer.Name.ShouldBe("Ana");
+    }
+
+    [Fact]
     public async Task PlaceOrder_WithoutCustomer_ReturnsBadRequestProblem()
     {
         var orderId = Guid.NewGuid();
