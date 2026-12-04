@@ -63,6 +63,17 @@ them in one place.
 Some diagrams are wider than the page and shrink to fit. Click one to see it full size, and click again or press
 Escape to close it.
 
+## Read it as a book
+
+Every page of this site is also in a PDF book, laid out for reading from start to end, with a contents list, page
+numbers and links between chapters. Download the latest version:
+
+- [NCafe, in English (PDF)](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-en.pdf)
+- [NCafe, in Brazilian Portuguese (PDF)](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-pt-BR.pdf)
+
+The site is always the newest. The book is published from it now and then, and its copyright page says which version
+you have.
+
 ## One order, from counter to pickup
 
 ![An order goes from the Cashier page through Cashier API, KurrentDB, the outbox relay and RabbitMQ to Barista, then back to Cashier and the Pickup page](/images/ncafe-order-to-pickup.svg)

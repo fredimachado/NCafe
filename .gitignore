@@ -460,3 +460,4 @@ $RECYCLE.BIN/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 docs/public/images/
+docs/book/dist/

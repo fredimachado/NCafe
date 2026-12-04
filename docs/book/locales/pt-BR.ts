@@ -1,0 +1,87 @@
+import type { BookLocale } from './types.ts'
+
+export default {
+  site: 'pt-BR',
+  file: 'pt-BR',
+  lang: 'pt-BR',
+
+  title: 'NCafe',
+  subtitle: 'Aprenda microsserviços acompanhando um pedido de café',
+  author: 'Fredi Machado',
+  description:
+    'Uma pequena cafeteria feita com .NET. Cada pedido vai do balcão ao barista e ao balcão de retirada, e cada etapa ' +
+    'mostra uma ideia que sistemas grandes usam.',
+  keywords: ['microsserviços', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotência'],
+
+  words: {
+    cover: 'Capa',
+    contents: 'Sumário',
+    part: 'Parte',
+    chapter: 'Capítulo',
+    figure: 'Figura',
+    version: 'Versão',
+    edition: (version, date) => `Versão ${version}, publicada em ${date}`,
+    builtFrom: (commit, dirty) =>
+      dirty
+        ? `Gerado a partir do commit ${commit}, com mudanças ainda não commitadas.`
+        : `Gerado a partir do commit ${commit}.`,
+    animated: 'Esta figura se move no site. Assista em',
+  },
+
+  colophon: [
+    'Este livro é o site de documentação do NCafe em forma de livro. Os dois são feitos das mesmas páginas, então dizem ' +
+      'a mesma coisa. O site é sempre o mais novo: {site}.',
+    'O código que ele descreve, e o código-fonte deste livro, estão no GitHub: {repo}. Achou um erro? Abra uma issue lá.',
+    'Algumas figuras são animações no site. O livro mostra um momento de cada uma e dá o link da página que a reproduz.',
+  ],
+
+  preface: {
+    title: 'Sobre este livro',
+    html: `
+<p>O NCafe é uma pequena cafeteria feita com .NET. Cada pedido vai do balcão ao barista e ao balcão de retirada, e
+cada etapa mostra uma ideia que sistemas grandes usam: microsserviços, event sourcing, CQRS, mensageria, o outbox e
+idempotência. Este livro acompanha esses pedidos pelo código.</p>
+
+<h2>Como este livro está organizado</h2>
+<p>O livro vai do simples ao detalhado. Você pode parar em qualquer nível.</p>
+<ol>
+<li><strong>Comece aqui</strong> explica o que o NCafe faz em palavras do dia a dia. Se você for ler só quatro
+capítulos, leia esses.</li>
+<li><strong>Rode o NCafe</strong> coloca a cafeteria para rodar no seu computador, para você testar cada ideia enquanto
+lê sobre ela.</li>
+<li><strong>Conceitos</strong> ensina uma ideia por capítulo. Cada capítulo começa pela ideia em geral e depois mostra
+como o NCafe a usa.</li>
+<li><strong>Os serviços</strong> e <strong>Referência</strong> descrevem o código de verdade: cada endpoint, evento,
+mensagem e configuração.</li>
+<li><strong>Quando algo dá errado</strong> mostra o que o NCafe faz quando uma parte falha e como você se recupera.
+<strong>Como contribuir</strong> mostra como rodar as verificações e alterar o NCafe ou a documentação.</li>
+</ol>
+
+<h2>Como ler</h2>
+<p>Palavras que talvez você não conheça têm um link na primeira vez que aparecem num capítulo, e o glossário, na parte
+Referência, reúne todas elas. Links para outros capítulos levam até eles, e as notas “Para ir mais fundo” no fim de
+uma seção dão a página para onde apontam. Links para o código abrem o arquivo no GitHub.</p>
+<p>O livro é o site de documentação, {site}, organizado para ser lido do começo ao fim. Onde o site mostra uma
+animação, o livro mostra um momento dela e dá o endereço da página que a reproduz.</p>
+`,
+  },
+
+  parts: {
+    start:
+      'O que é o NCafe, as partes que o compõem e um pedido acompanhado do balcão até o cliente. Ainda sem código.',
+    run: 'Instale as ferramentas, suba tudo com um comando, faça um pedido e veja ele andar.',
+    concepts:
+      'Event sourcing, CQRS, filas de mensagens, o outbox e idempotência, cada um explicado do zero e depois mostrado ' +
+      'no código do NCafe.',
+    services:
+      'Admin, Cashier, Barista, os workers, o gateway e a interface web. Cada endpoint, evento e mensagem, com links ' +
+      'para o código.',
+    operations:
+      'O que acontece quando o RabbitMQ ou o Redis param, como funcionam as novas tentativas e as filas de dead ' +
+      'letters, e como apagar os dados.',
+    reference:
+      'Endpoints da API, mensagens, configurações, portas, o mapa de pastas e um glossário com todos os termos deste livro.',
+    contributing:
+      'Como rodar as verificações, como funcionam os pipelines e como alterar os contratos, os diagramas e a documentação.',
+  },
+} satisfies BookLocale

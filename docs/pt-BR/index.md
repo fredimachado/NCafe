@@ -63,6 +63,17 @@ reúne todas elas num só lugar.
 Alguns diagramas são mais largos que a página e encolhem para caber. Clique em um para ver no tamanho real, e clique de
 novo ou aperte Escape para fechar.
 
+## Leia como livro {#read-it-as-a-book}
+
+Todas as páginas deste site também estão num livro em PDF, organizado para ser lido do começo ao fim, com sumário,
+números de página e links entre os capítulos. Baixe a versão mais recente:
+
+- [NCafe, em português do Brasil (PDF)](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-pt-BR.pdf)
+- [NCafe, em inglês (PDF)](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-en.pdf)
+
+O site é sempre o mais novo. O livro é publicado a partir dele de tempos em tempos, e a página de créditos diz qual
+versão você tem.
+
 ## Um pedido, do balcão à retirada {#one-order-from-counter-to-pickup}
 
 ![Um pedido vai da página Cashier, passando pela Cashier API, pelo KurrentDB, pelo relay do outbox e pelo RabbitMQ, até o Barista, e depois volta para o Cashier e para a página Pickup](/images/ncafe-order-to-pickup.svg)

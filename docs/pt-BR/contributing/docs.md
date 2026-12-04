@@ -47,6 +47,7 @@ nunca chega ao site publicado. Ele também falha quando falta uma página ou uma
 | `docs/.vitepress/structure.ts` | As páginas e os grupos da barra lateral e do menu do topo, na ordem de leitura |
 | `docs/.vitepress/locales/` | Um arquivo por idioma, com os nomes da barra lateral e os textos da interface |
 | `docs/.vitepress/theme/` | As cores, alguns estilos por cima do tema padrão e os menus de idioma com bandeiras |
+| `docs/book/` | Os livros em PDF feitos destas páginas: o script de build, o layout de impressão, o texto próprio do livro e a versão dele |
 | `images/` (raiz do repositório) | Diagramas, capturas de tela e o GIF de demonstração, compartilhados com o README |
 
 Para adicionar uma página, crie o arquivo Markdown, adicione o caminho dele em `docs/.vitepress/structure.ts` e dê a
@@ -110,6 +111,75 @@ de cada `npm run dev` e `npm run build`, o `docs/scripts/copy-images.mjs` copia 
 que o git ignora. Use uma imagem em qualquer página com um caminho que começa com `/images/`, por exemplo
 `![Remake](/images/ncafe-remake.svg)`. As imagens são as mesmas em todos os idiomas. Os SVGs animados são gerados por
 scripts; [Diagramas e o GIF de demonstração](/pt-BR/contributing/diagrams) explica como mudá-los.
+
+## Gere os livros em PDF {#make-the-pdf-books}
+
+As mesmas páginas também geram dois livros em PDF, um em inglês e um em português do Brasil. Cada grupo da barra
+lateral vira uma parte do livro e cada página um capítulo, na ordem da barra lateral. O livro acrescenta o que um livro
+impresso tem: uma capa, uma folha de rosto, um sumário com números de página, cabeçalhos no alto de cada página e
+figuras numeradas.
+
+O build usa um navegador de verdade, o [Chromium](https://www.chromium.org/), por meio do
+[Playwright](https://playwright.dev/). Instale uma vez e depois faça o build:
+
+```sh
+cd docs
+npm ci
+npx playwright install chromium
+npm run book
+```
+
+Os livros ficam em `docs/book/dist/`, que o git ignora, com a versão no nome: `NCafe-v1.0.0-en.pdf` e
+`NCafe-v1.0.0-pt-BR.pdf`. Cada um leva um ou dois minutos. Duas opções ajudam enquanto você mexe no layout:
+
+- `npm run book -- --lang pt-BR` gera um idioma só.
+- `npm run book -- --sample` gera um livro curto, com os dois primeiros capítulos de cada parte, em poucos segundos.
+
+### Como o livro é feito {#how-the-book-is-made}
+
+O `docs/book/build.ts` lê o `docs/.vitepress/structure.ts` para saber a ordem e transforma cada página em HTML com o
+próprio renderizador de Markdown do VitePress, então o código fica destacado do mesmo jeito que no site. Depois o
+Chromium diagrama as páginas com o [Paged.js](https://pagedjs.org/), uma biblioteca que divide uma página web em
+páginas de livro, e imprime tudo em PDF. O [pdf-lib](https://pdf-lib.js.org/) acrescenta o título, o autor e rótulos
+de página que batem com os números impressos.
+
+| Arquivo | O que faz |
+|---|---|
+| `docs/book/build.ts` | Junta as páginas, monta o HTML do livro, imprime o PDF e acrescenta os metadados |
+| `docs/book/client.js` | Roda no navegador: reescreve os links, monta as figuras, desenha os diagramas Mermaid |
+| `docs/book/book.css` | O layout de impressão: tamanho da página, margens, cabeçalhos e a aparência de cada bloco |
+| `docs/book/locales/` | O texto que só o livro tem, por idioma: título, prefácio, apresentação das partes |
+| `docs/book/edition.json` | A versão do livro e a data de publicação |
+| `docs/book/CHANGELOG.md` | O que mudou em cada versão do livro |
+
+Algumas coisas ficam diferentes no papel:
+
+- Um link para outra página leva ao capítulo dela no PDF, e uma nota "Para ir mais fundo" mostra o número da página.
+- Os blocos `::: details` saem abertos, e um grupo de abas de código mostra todas as abas.
+- Um SVG animado mostra o último passo, parado, com o endereço da página onde ele roda. O GIF de demonstração mostra um
+  quadro.
+- Um diagrama Mermaid encolhe até caber numa página.
+
+O build avisa quando um link sai do livro para o site ou quando algo é mais largo que a coluna de texto. Leia os avisos
+e depois abra o PDF e olhe as páginas que você mudou.
+
+### Publique uma nova versão {#release-a-new-book-version}
+
+A versão impressa na capa e na página de créditos vem do `docs/book/edition.json`. Aumente o último número para
+correções, o do meio quando páginas forem acrescentadas ou reescritas, e o primeiro quando a estrutura do livro mudar.
+
+1. Mude `version` e `date` no `docs/book/edition.json`.
+2. Acrescente uma seção para a versão no topo do `docs/book/CHANGELOG.md`.
+3. Faça o merge da mudança na `main`.
+4. Crie no commit a tag `book-v` mais a versão, como `book-v1.1.0`, e faça o push da tag.
+
+O [workflow Book](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/book.yml) então gera os dois
+livros, confere se a tag bate com o `edition.json` e publica os livros como uma release do GitHub, com a seção do
+changelog como notas. A release também traz cada livro com um nome sem a versão, como `NCafe-pt-BR.pdf`, e fica marcada
+como a release mais recente (latest) do repositório. Os links da página inicial e do README apontam para
+`releases/latest/download/NCafe-pt-BR.pdf`, então sempre levam ao livro mais novo. Outra release marcada como latest
+quebraria esses links, então nenhuma outra release deste repositório pode ser marcada como latest. Um pull request que muda `docs/book/` também gera os livros e os anexa à execução do workflow,
+para você baixar e conferir.
 
 ## Como o site é publicado {#how-the-site-is-published}
 

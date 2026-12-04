@@ -1,0 +1,92 @@
+name: Book
+
+# Builds the documentation as PDF books (docs/book/). A pull request that changes the book's build attaches the PDFs to
+# the run, to download and check. A tag such as book-v1.1.0 publishes them as a GitHub release; the tag must match the
+# version in docs/book/edition.json, and the release notes come from that version's section of docs/book/CHANGELOG.md.
+# Each release also carries the books under names without the version (NCafe-en.pdf), and is marked as the latest
+# release, so the README and the site can link to .../releases/latest/download/NCafe-en.pdf for the newest book.
+on:
+  push:
+    tags: [ "book-v*" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "docs/book/**"
+      - "docs/package.json"
+      - "docs/package-lock.json"
+      - ".github/workflows/book.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: docs/package-lock.json
+
+    - run: npm ci
+
+    - name: Check that the tag matches the book's version
+      if: startsWith(github.ref, 'refs/tags/book-v')
+      run: |
+        version=$(node -p "require('./book/edition.json').version")
+        if [ "book-v$version" != "$GITHUB_REF_NAME" ]; then
+          echo "::error::The tag is $GITHUB_REF_NAME but docs/book/edition.json says $version."
+          exit 1
+        fi
+
+    - run: npx playwright install --with-deps chromium
+    - run: npm run book
+
+    - name: Upload the books
+      uses: actions/upload-artifact@v4
+      with:
+        name: ncafe-book
+        path: docs/book/dist/*.pdf
+        if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/book-v')
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: ncafe-book
+        path: books
+
+    - name: Publish the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version="${GITHUB_REF_NAME#book-v}"
+        # The changelog section of this version: from its "## <version>" heading to the next "## ".
+        awk -v heading="## $version" '$0 == heading { found = 1; next } found && /^## / { exit } found' \
+          docs/book/CHANGELOG.md > notes.md
+        if [ ! -s notes.md ]; then
+          echo "::error::docs/book/CHANGELOG.md has no section \"## $version\"."
+          exit 1
+        fi
+        for book in books/NCafe-v"$version"-*.pdf; do
+          cp "$book" "books/NCafe-${book#books/NCafe-v$version-}"
+        done
+        gh release create "$GITHUB_REF_NAME" books/*.pdf --title "NCafe book $version" --notes-file notes.md \
+          --verify-tag --latest

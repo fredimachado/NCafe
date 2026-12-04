@@ -1,0 +1,79 @@
+import type { BookLocale } from './types.ts'
+
+export default {
+  site: 'root',
+  file: 'en',
+  lang: 'en',
+
+  title: 'NCafe',
+  subtitle: 'Learn microservices by following a coffee order',
+  author: 'Fredi Machado',
+  description:
+    'A small café built with .NET. Every order goes from the counter to the barista to the pickup shelf, and each step ' +
+    'shows one idea that large systems use.',
+  keywords: ['microservices', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotency'],
+
+  words: {
+    cover: 'Cover',
+    contents: 'Contents',
+    part: 'Part',
+    chapter: 'Chapter',
+    figure: 'Figure',
+    version: 'Version',
+    edition: (version, date) => `Version ${version}, published ${date}`,
+    builtFrom: (commit, dirty) =>
+      dirty ? `Built from commit ${commit}, with changes not yet committed.` : `Built from commit ${commit}.`,
+    animated: 'This figure moves on the website. Watch it at',
+  },
+
+  colophon: [
+    'This book is the NCafe documentation website in book form. Both are made from the same pages, so they say the same ' +
+      'thing. The website is always the newest: {site}.',
+    'The code it describes, and the source of this book, are on GitHub: {repo}. Found a mistake? Open an issue there.',
+    'Some figures are animations on the website. The book shows one moment of each and links to the page that plays it.',
+  ],
+
+  preface: {
+    title: 'About this book',
+    html: `
+<p>NCafe is a small café built with .NET. Every order goes from the counter to the barista to the pickup shelf, and
+each step shows one idea that large systems use: microservices, event sourcing, CQRS, messaging, the outbox and
+idempotency. This book follows those orders through the code.</p>
+
+<h2>How this book is organized</h2>
+<p>The book goes from simple to detailed. You can stop at any level.</p>
+<ol>
+<li><strong>Start here</strong> explains what NCafe does in everyday words. If you only read four chapters, read these.</li>
+<li><strong>Run it</strong> gets the café running on your computer, so you can try each idea as you read about it.</li>
+<li><strong>Concepts</strong> teaches one idea per chapter. Each chapter starts with the idea in general, then shows how
+NCafe uses it.</li>
+<li><strong>The services</strong> and <strong>Reference</strong> describe the real code: every endpoint, event, message
+and setting.</li>
+<li><strong>When things go wrong</strong> shows what NCafe does when a part fails and how you recover.
+<strong>Contributing</strong> shows how to run the checks and change NCafe or its documentation.</li>
+</ol>
+
+<h2>Reading it</h2>
+<p>Words you may not know are linked the first time a chapter uses them, and the glossary in the Reference part
+collects all of them. Links to other chapters take you there, and the “Go deeper” notes at the end of a section give
+the page they point to. Links to the source code open it on GitHub.</p>
+<p>The book is the documentation website, {site}, laid out for reading from start to end. Where the website shows an
+animation, the book shows one moment of it and gives the address of the page that plays it.</p>
+`,
+  },
+
+  parts: {
+    start: 'What NCafe is, the pieces it is made of, and one order followed from the counter to the customer. No code yet.',
+    run: 'Install the tools, start everything with one command, then place an order and watch it move.',
+    concepts:
+      'Event sourcing, CQRS, message queues, the outbox and idempotency, each explained from zero and then shown in ' +
+      'NCafe’s code.',
+    services:
+      'Admin, Cashier, Barista, the workers, the gateway and the web UI. Every endpoint, event and message, with links to ' +
+      'the source.',
+    operations:
+      'What happens when RabbitMQ or Redis stops, how retries and dead-letter queues work, and how to reset the data.',
+    reference: 'API endpoints, messages, settings, ports, the folder map and a glossary of every term in this book.',
+    contributing: 'How to run the checks, how the pipelines work, and how to change the contracts, the diagrams and the documentation.',
+  },
+} satisfies BookLocale

@@ -1,0 +1,867 @@
+/* The book's layout, for Paged.js (build.ts). A 7 × 9.25 inch page, the size of most technical books, with wider
+   inner margins for the binding, running heads at the top and the website's coffee colours. */
+
+:root {
+  --serif: 'Source Serif 4 Variable', Georgia, serif;
+  --sans: 'Source Sans 3 Variable', 'Segoe UI', Arial, sans-serif;
+  --mono: 'Source Code Pro Variable', Consolas, monospace;
+
+  --ink: #1f1a16;
+  --muted: #6d6158;
+  --brand: #8a4f1d;
+  --brand-light: #b4743f;
+  --espresso: #2b1a10;
+  --cream: #f7f0e6;
+  --rule: #ddd2c5;
+  --code-bg: #f8f5f1;
+}
+
+/* ---------- pages ---------- */
+
+@page {
+  size: 7in 9.25in;
+  margin: 0.85in 0.75in 0.8in 0.9in;
+}
+
+@page :right {
+  margin-left: 0.9in;
+  margin-right: 0.7in;
+
+  @top-right {
+    content: string(section) '\2003|\2003' var(--folio);
+    font: 500 7.8pt var(--sans);
+    letter-spacing: 0.03em;
+    color: var(--muted);
+    vertical-align: bottom;
+    padding-bottom: 0.18in;
+  }
+}
+
+@page :left {
+  margin-left: 0.7in;
+  margin-right: 0.9in;
+
+  @top-left {
+    content: var(--folio) '\2003|\2003' string(chapter-label) ': ' string(chapter);
+    font: 500 7.8pt var(--sans);
+    letter-spacing: 0.03em;
+    color: var(--muted);
+    vertical-align: bottom;
+    padding-bottom: 0.18in;
+  }
+}
+
+/* The first page of a chapter has no running head, only its number at the bottom. */
+@page chapter:first {
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-center {
+    content: var(--folio);
+    font: 500 7.8pt var(--sans);
+    color: var(--muted);
+  }
+}
+
+/* The contents and the preface count in roman numerals. */
+@page front:left {
+  @top-left { content: var(--folio) '\2003|\2003' string(front); }
+}
+
+@page front:right {
+  @top-right { content: string(front) '\2003|\2003' var(--folio); }
+}
+
+@page front:first {
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-center {
+    content: var(--folio);
+    font: 500 7.8pt var(--sans);
+    color: var(--muted);
+  }
+}
+
+@page cover {
+  margin: 0;
+  background: var(--espresso);
+}
+
+@page plain {
+  @top-left { content: none; }
+  @top-right { content: none; }
+}
+
+@page part {
+  background: var(--cream);
+
+  @top-left { content: none; }
+  @top-right { content: none; }
+}
+
+@page :blank {
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-center { content: none; }
+}
+
+/* ---------- text ---------- */
+
+html {
+  font-family: var(--serif);
+  font-size: 9.8pt;
+  line-height: 1.5;
+  color: var(--ink);
+  font-optical-sizing: auto;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body {
+  margin: 0;
+}
+
+p,
+li {
+  orphans: 2;
+  widows: 2;
+}
+
+p {
+  margin: 0 0 0.62em;
+  text-align: justify;
+  hyphens: auto;
+}
+
+ul,
+ol {
+  margin: 0 0 0.7em;
+  padding-left: 1.5em;
+}
+
+li {
+  margin: 0.18em 0;
+  text-align: left;
+}
+
+li > p {
+  margin-bottom: 0.3em;
+  text-align: left;
+}
+
+li::marker {
+  color: var(--brand);
+  font-family: var(--sans);
+  font-weight: 600;
+}
+
+strong {
+  font-weight: 650;
+}
+
+a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+hr {
+  border: none;
+  border-top: 0.6pt solid var(--rule);
+  margin: 1.2em 0;
+}
+
+blockquote {
+  margin: 0.8em 0;
+  padding-left: 1em;
+  border-left: 2pt solid var(--rule);
+  color: var(--muted);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.84em;
+  font-weight: 450;
+  background: #f2ebe2;
+  border-radius: 2pt;
+  padding: 0.04em 0.22em;
+  hyphens: none;
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* ---------- headings ---------- */
+
+h3,
+h4,
+h5,
+h6,
+.preface h2 {
+  font-family: var(--sans);
+  color: var(--espresso);
+  break-after: avoid;
+  break-inside: avoid;
+  hyphens: manual;
+}
+
+h3,
+.preface h2 {
+  font-size: 13.5pt;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 1.5em 0 0.5em;
+}
+
+/* The running head on right-hand pages: the chapter's title until its first section, then the section's. Paged.js
+   keeps one selector per string, so every element that sets it is listed here. */
+h3,
+.preface h2,
+.chapter-title {
+  string-set: section content(text);
+}
+
+h4 {
+  font-size: 11pt;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 1.3em 0 0.4em;
+  color: var(--brand);
+}
+
+h5,
+h6 {
+  font-size: 9.8pt;
+  font-weight: 650;
+  margin: 1.1em 0 0.3em;
+}
+
+h3 code,
+h4 code,
+h5 code {
+  font-size: 0.9em;
+  background: none;
+  padding: 0;
+}
+
+/* ---------- cover and front matter ---------- */
+
+.cover {
+  page: cover;
+  position: relative;
+  box-sizing: border-box;
+  height: 9.2in;
+  padding: 1.25in 0.85in 0.8in;
+  display: flex;
+  flex-direction: column;
+  color: var(--cream);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 85% 18%, rgb(180 116 63 / 0.28), transparent 45%),
+    linear-gradient(180deg, transparent 72%, rgb(0 0 0 / 0.25));
+}
+
+.cover::before {
+  content: '';
+  position: absolute;
+  left: 0.85in;
+  right: 0.85in;
+  top: 0.6in;
+  border-top: 1pt solid rgb(247 240 230 / 0.35);
+}
+
+.cover-logo {
+  width: 1.35in;
+  height: 1.35in;
+}
+
+.cover-text {
+  margin-top: 0.55in;
+}
+
+.cover-title {
+  margin: 0;
+  font: 700 66pt/1 var(--sans);
+  letter-spacing: -0.02em;
+  color: #fffaf3;
+  text-align: left;
+}
+
+.cover-subtitle {
+  text-wrap: balance;
+  margin: 0.22in 0 0;
+  max-width: 4.6in;
+  font: italic 300 20pt/1.3 var(--serif);
+  color: #e7c9a3;
+  text-align: left;
+  hyphens: none;
+}
+
+.cover-author {
+  margin: 0.6in 0 0;
+  padding-top: 0.16in;
+  border-top: 2pt solid var(--brand-light);
+  width: 2.4in;
+  font: 600 12pt var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.cover-description {
+  margin: auto 0 0.3in;
+  max-width: 4in;
+  font: 10.5pt/1.55 var(--serif);
+  color: #cbb39a;
+  text-align: left;
+  hyphens: none;
+}
+
+.cover-version {
+  margin: 0;
+  font: 500 9.5pt var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #cbb39a;
+  text-align: left;
+}
+
+.half-title,
+.title-page,
+.copyright {
+  page: plain;
+  break-before: right;
+}
+
+.half-title {
+  counter-reset: page 1;
+  padding-top: 2.3in;
+  text-align: center;
+}
+
+.half-title-text {
+  margin: 0;
+  font: 700 26pt var(--sans);
+  color: var(--espresso);
+  text-align: center;
+}
+
+.half-title-description {
+  text-wrap: balance;
+  margin: 0.25in auto 0;
+  max-width: 3.8in;
+  font: italic 11pt/1.55 var(--serif);
+  color: var(--muted);
+  text-align: center;
+  hyphens: none;
+}
+
+.title-page {
+  box-sizing: border-box;
+  height: 7.55in;
+  display: flex;
+  flex-direction: column;
+  padding-top: 1.2in;
+}
+
+.title-page p {
+  text-align: left;
+  hyphens: none;
+}
+
+.title-page-title {
+  margin: 0;
+  font: 700 46pt/1 var(--sans);
+  color: var(--espresso);
+}
+
+.title-page-subtitle {
+  text-wrap: balance;
+  margin: 0.2in 0 0 !important;
+  font: italic 17pt/1.35 var(--serif);
+  color: var(--brand);
+  max-width: 4.4in;
+}
+
+.title-page-author {
+  margin: 0.55in 0 0 !important;
+  padding-top: 0.14in;
+  border-top: 1.5pt solid var(--brand-light);
+  width: 2.2in;
+  font: 600 11pt var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--espresso);
+}
+
+.title-page-logo {
+  margin-top: auto;
+  width: 0.6in;
+  height: 0.6in;
+}
+
+.title-page-version {
+  margin: 0.12in 0 0 !important;
+  font: 500 8.5pt var(--sans);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The copyright page sits on the back of the title page, its text at the bottom. */
+.copyright {
+  break-before: left;
+  box-sizing: border-box;
+  height: 7.55in;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-size: 8.3pt;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.copyright p {
+  text-align: left;
+  hyphens: none;
+}
+
+.copyright-title {
+  font-weight: 650;
+  color: var(--ink);
+  margin-bottom: 0 !important;
+}
+
+.copyright-author {
+  margin-bottom: 1.2em !important;
+}
+
+.copyright-edition {
+  margin-top: 0.6em;
+  color: var(--ink);
+}
+
+.front-heading {
+  margin: 0.75in 0 0.4in;
+  padding-bottom: 0.16in;
+  border-bottom: 2pt solid var(--brand);
+  font: 700 24pt/1.15 var(--sans);
+  color: var(--espresso);
+  string-set: front content(text);
+}
+
+.toc,
+.preface {
+  page: front;
+  break-before: right;
+}
+
+/* ---------- contents ---------- */
+
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc li {
+  margin: 0;
+}
+
+.toc a {
+  display: flex;
+  align-items: baseline;
+  color: var(--ink);
+}
+
+.toc a::after {
+  content: target-counter(attr(href), page);
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.6em;
+  text-align: right;
+}
+
+.toc-front a::after {
+  content: target-counter(attr(href), page, lower-roman);
+}
+
+.toc-leader {
+  flex: 1;
+  margin: 0 0.4em;
+  border-bottom: 0.9pt dotted #b3a597;
+  transform: translateY(-0.28em);
+}
+
+.toc-number {
+  flex: none;
+}
+
+.toc-front {
+  font: 600 10pt var(--sans);
+  margin-bottom: 0.4em !important;
+}
+
+.toc-part {
+  margin-top: 0.95em !important;
+  margin-bottom: 0.25em !important;
+  break-after: avoid;
+  font: 700 10.5pt var(--sans);
+}
+
+.toc-part a {
+  color: var(--espresso);
+}
+
+.toc-part .toc-number {
+  width: 6.2em;
+  font-size: 7.6pt;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.toc-chapter {
+  font-size: 9.8pt;
+  line-height: 1.65;
+}
+
+.toc-chapter .toc-number {
+  width: 2em;
+  font: 500 8.8pt var(--sans);
+  color: var(--muted);
+}
+
+.toc-chapter.toc-child {
+  padding-left: 2em;
+  font-size: 9.3pt;
+}
+
+/* ---------- parts and chapters ---------- */
+
+.part {
+  page: part;
+  break-before: right;
+  padding-top: 1.9in;
+}
+
+.first-part {
+  counter-reset: page 1;
+}
+
+.part-heading {
+  margin: 0;
+  font-family: var(--sans);
+}
+
+.part-label {
+  display: block;
+  font-size: 10.5pt;
+  font-weight: 650;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+/* Only for the PDF's outline, which reads the heading's printed text: "Part I: Start here". */
+.part-separator {
+  display: block;
+  height: 0;
+  font-size: 1px;
+  line-height: 0;
+  color: transparent;
+}
+
+.part-title {
+  display: block;
+  margin-top: 0.14in;
+  font-size: 32pt;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--espresso);
+}
+
+.part-intro {
+  text-wrap: balance;
+  max-width: 4.2in;
+  margin-top: 0.3in;
+  padding-top: 0.18in;
+  border-top: 2pt solid var(--brand-light);
+  font: italic 12pt/1.55 var(--serif);
+  color: var(--muted);
+  text-align: left;
+  hyphens: none;
+}
+
+.chapter {
+  page: chapter;
+  break-before: page;
+}
+
+/* The first chapter of a part opens on a right-hand page, across from the part's blank back. */
+.part + .chapter {
+  break-before: right;
+}
+
+.chapter-head {
+  margin: 0.55in 0 0.35in;
+  padding-bottom: 0.16in;
+  border-bottom: 2pt solid var(--brand);
+}
+
+.chapter-label {
+  margin: 0 0 0.08in;
+  font: 650 9pt var(--sans);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--brand);
+  text-align: left;
+  string-set: chapter-label content(text);
+}
+
+.chapter-title {
+  margin: 0;
+  font: 700 23pt/1.15 var(--sans);
+  color: var(--espresso);
+  string-set: chapter content(text);
+}
+
+/* ---------- blocks ---------- */
+
+.custom-block {
+  margin: 0.9em 0 1.1em;
+  padding: 0.65em 0.95em 0.5em;
+  border-radius: 2pt;
+  font-size: 9.2pt;
+  line-height: 1.48;
+}
+
+.custom-block p {
+  text-align: left;
+}
+
+.custom-block > :last-child {
+  margin-bottom: 0.15em;
+}
+
+.custom-block-title {
+  margin: 0 0 0.3em !important;
+  font: 700 7.6pt var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.custom-block.tip {
+  background: var(--cream);
+  border-left: 3pt solid var(--brand-light);
+}
+
+.custom-block.info {
+  background: #f1f3f6;
+  border-left: 3pt solid #7d8ba0;
+}
+
+.custom-block.warning {
+  background: #fcf3dd;
+  border-left: 3pt solid #c88f1e;
+}
+
+.custom-block.warning .custom-block-title {
+  color: #87590a;
+}
+
+.custom-block.danger {
+  background: #fbeceb;
+  border-left: 3pt solid #c0453b;
+}
+
+.custom-block.danger .custom-block-title {
+  color: #9a2e25;
+}
+
+.custom-block.details {
+  background: #fff;
+  border: 0.7pt solid var(--rule);
+  border-left: 3pt solid #c9b49e;
+}
+
+.custom-block.details .custom-block-title {
+  font: 650 9.6pt var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--espresso);
+  break-after: avoid;
+}
+
+.deeper {
+  margin: 1.1em 0 1.2em;
+  padding: 0.15em 0 0.15em 0.9em;
+  border-left: 2pt solid var(--brand-light);
+  font-size: 9.1pt;
+  color: var(--muted);
+  break-inside: avoid;
+}
+
+.deeper p {
+  text-align: left;
+  margin-bottom: 0.3em;
+}
+
+.deeper strong {
+  color: var(--ink);
+}
+
+/* In a "Go deeper" note, a link to another chapter gives its page. */
+.deeper a.xref::after {
+  content: '\00a0(p.\00a0' target-counter(attr(href), page) ')';
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+/* ---------- code ---------- */
+
+div[class*='language-'] {
+  margin: 0.7em 0 1em;
+  padding: 0.55em 0.8em;
+  background: var(--code-bg);
+  border: 0.6pt solid #e6ddd2;
+  border-left: 2.5pt solid #d2b89c;
+  border-radius: 2pt;
+}
+
+.keep-together {
+  break-inside: avoid;
+}
+
+pre {
+  margin: 0;
+  font: 450 7.7pt/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+pre code {
+  font: inherit;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+.shiki span {
+  color: var(--shiki-light);
+}
+
+.code-group-item + .code-group-item {
+  margin-top: 0.4em;
+}
+
+.code-title {
+  margin: 0.6em 0 -0.4em !important;
+  font: 650 7.8pt var(--sans);
+  letter-spacing: 0.06em;
+  color: var(--brand);
+  break-after: avoid;
+}
+
+/* ---------- tables ---------- */
+
+table {
+  width: 100%;
+  margin: 0.8em 0 1.2em;
+  border-collapse: collapse;
+  border-top: 1.1pt solid var(--espresso);
+  border-bottom: 1.1pt solid var(--espresso);
+  font: 8.2pt/1.38 var(--sans);
+}
+
+thead {
+  display: table-header-group;
+}
+
+th {
+  padding: 0.42em 0.5em;
+  border-bottom: 0.7pt solid var(--espresso);
+  text-align: left;
+  font-weight: 700;
+  color: var(--espresso);
+  vertical-align: bottom;
+}
+
+td {
+  padding: 0.38em 0.5em;
+  border-bottom: 0.4pt solid var(--rule);
+  vertical-align: top;
+}
+
+tr:last-child td {
+  border-bottom: none;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+td code,
+th code {
+  font-size: 0.9em;
+}
+
+/* ---------- figures and diagrams ---------- */
+
+figure {
+  margin: 1em 0 1.3em;
+  break-inside: avoid;
+  text-align: center;
+}
+
+figure img,
+figure svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  max-height: 6.2in;
+  width: auto;
+  height: auto;
+}
+
+figure svg.animation {
+  width: 100%;
+  border-radius: 3pt;
+}
+
+figure img.screenshot {
+  border: 0.6pt solid var(--rule);
+}
+
+figcaption {
+  margin-top: 0.6em;
+  font: 8.2pt/1.4 var(--sans);
+  color: var(--muted);
+  text-align: left;
+}
+
+.figure-number {
+  margin-right: 0.3em;
+  font-weight: 700;
+  color: var(--espresso);
+}
+
+.figure-note {
+  display: block;
+  margin-top: 0.25em;
+  font-style: italic;
+}
+
+.mermaid {
+  margin: 1em 0 1.3em;
+  break-inside: avoid;
+  text-align: center;
+}
+
+.mermaid svg {
+  display: block;
+  margin: 0 auto;
+}

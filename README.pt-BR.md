@@ -11,6 +11,10 @@ RabbitMQ, o padrão outbox, handlers idempotentes e concorrência otimista.
 O site começa pela visão geral, em palavras simples, e vai tão fundo quanto você quiser: uma página por conceito, uma
 página por serviço e uma referência completa. Ele não exige que você já conheça essas ideias.
 
+As mesmas páginas também existem como um livro em PDF, para ler offline ou do começo ao fim:
+[baixe a versão mais recente do livro em português](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-pt-BR.pdf), ou
+[em inglês](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-en.pdf).
+
 ## Como um pedido flui
 
 ![Um pedido vai da página Cashier, passando pela API do Cashier, pelo KurrentDB, pelo relay do outbox e pelo RabbitMQ, até o Barista, e depois volta para o Cashier e para a página Pickup](images/ncafe-order-to-pickup.svg)

@@ -12,6 +12,10 @@ The site starts with the big picture in plain words, then goes as deep as you wa
 service, and a full reference. It assumes no prior knowledge of these ideas. It is also in Brazilian Portuguese:
 [fredimachado.github.io/NCafe/pt-BR](https://fredimachado.github.io/NCafe/pt-BR/).
 
+The same pages also come as a PDF book, to read offline or from start to end:
+[download the latest book in English](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-en.pdf), or
+[in Brazilian Portuguese](https://github.com/fredimachado/NCafe/releases/latest/download/NCafe-pt-BR.pdf).
+
 ## How an order flows
 
 ![An order goes from the Cashier page through Cashier API, KurrentDB, the outbox relay and RabbitMQ to Barista, then back to Cashier and the Pickup page](images/ncafe-order-to-pickup.svg)
