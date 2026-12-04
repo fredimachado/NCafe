@@ -58,17 +58,22 @@ jobs:
 
     - name: Test
       id: test
+      # Release, like the images. Every project runs, then the step fails if any failed, so one run shows every failure.
+      working-directory: ${{ github.workspace }}
       run: |
-        echo "## Test results" >> $GITHUB_STEP_SUMMARY
-        for project in ../*.Tests/*.csproj; do
-          dotnet build "$project" -c Release /p:CopyLocalLockFileAssemblies=true
-          dotnet test "$project" -c Release --no-build \
+        echo "## Test results" >> "$GITHUB_STEP_SUMMARY"
+        test_status=0
+        # Barista's tests and the shared tests in src/Common, because its images build from NCafe.Infrastructure and NCafe.Core.
+        for project in src/Barista/*.Tests/*.csproj src/Common/*.Tests/*.csproj; do
+          dotnet test "$project" -c Release \
             --results-directory "${{github.workspace}}/TestResults" --blame \
+            --collect "XPlat Code Coverage" \
             --logger console --logger trx --logger html \
             --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true" \
-            -- RunConfiguration.CollectSourceInformation=true
+            -- RunConfiguration.CollectSourceInformation=true || test_status=$?
         done
-    
+        exit "$test_status"
+
     - name: Upload Test Results
       if: (success() || steps.test.conclusion == 'failure')
       uses: actions/upload-artifact@v4

@@ -54,21 +54,26 @@ jobs:
         echo "VERSION: $MINVERVERSION"
 
     - name: Restore dependencies
-      run: dotnet restore ../../../NCafe.slnx
-
-    - name: Build
-      run: dotnet build ../../../NCafe.slnx -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
+      run: dotnet restore
 
     - name: Test
       id: test
-      run: >
-        dotnet test ../../../NCafe.slnx -c Release --no-build
-        --logger console --logger trx --logger html
-        --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true"
-        --results-directory ${{github.workspace}}/TestResults --blame
-        '/p:CollectCoverage=true;CoverletOutputFormat="json,lcov,cobertura";MergeWith=${{github.workspace}}/TestResults/coverage.json;CoverletOutput=${{github.workspace}}/TestResults/coverage'
-        -- RunConfiguration.CollectSourceInformation=true
-    
+      # Release, like the images. Every project runs, then the step fails if any failed, so one run shows every failure.
+      working-directory: ${{ github.workspace }}
+      run: |
+        echo "## Test results" >> "$GITHUB_STEP_SUMMARY"
+        test_status=0
+        # Cashier's tests and the shared tests in src/Common, because its images build from NCafe.Infrastructure and NCafe.Core.
+        for project in src/Cashier/*.Tests/*.csproj src/Common/*.Tests/*.csproj; do
+          dotnet test "$project" -c Release \
+            --results-directory "${{github.workspace}}/TestResults" --blame \
+            --collect "XPlat Code Coverage" \
+            --logger console --logger trx --logger html \
+            --logger "GitHubActions;summary.includePassedTests=true;summary.includeSkippedTests=true" \
+            -- RunConfiguration.CollectSourceInformation=true || test_status=$?
+        done
+        exit "$test_status"
+
     - name: Upload Test Results
       if: (success() || steps.test.conclusion == 'failure')
       uses: actions/upload-artifact@v4
@@ -76,12 +81,15 @@ jobs:
         name: TestResults
         path: ${{github.workspace}}/TestResults
 
+    - name: Build
+      run: dotnet build -c Release --no-restore /p:CopyLocalLockFileAssemblies=true
+
     - name: Publish
       run: dotnet publish -c Release --no-restore --no-build -o ./output
 
     - name: Publish worker
       working-directory: src/Cashier/NCafe.Cashier.Worker
-      run: dotnet publish -c Release --no-restore --no-build -o ./output
+      run: dotnet publish -c Release -o ./output /p:CopyLocalLockFileAssemblies=true
 
     - name: Log in to the Container registry
       uses: docker/login-action@v3
