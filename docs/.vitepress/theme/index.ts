@@ -1,6 +1,14 @@
 import { inBrowser } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
+import { locales } from '../locales'
 import './custom.css'
+
+// The theme's own text in the page's language, falling back to English.
+function strings() {
+  const lang = document.documentElement.lang
+  const locale = Object.values(locales).find((candidate) => candidate.lang === lang) ?? locales.root
+  return locale.diagrams
+}
 
 // Wide diagrams shrink to fit the text column, which can make their labels too small to read.
 // Clicking one opens it at full size in a dialog; a click anywhere or Escape closes it.
@@ -13,7 +21,7 @@ function enlarge(event: MouseEvent) {
 
   const dialog = document.createElement('dialog')
   dialog.className = 'enlarged'
-  dialog.setAttribute('aria-label', 'Enlarged diagram')
+  dialog.setAttribute('aria-label', strings().dialogLabel)
 
   if (diagram) {
     // The copy keeps the diagram's own styles, which Mermaid scopes to the svg's id.
@@ -55,7 +63,7 @@ function markIfShrunk(event: MouseEvent) {
   if (!shown || !marked) return
   const shrunk = isShrunk(shown)
   marked.classList.toggle('can-enlarge', shrunk)
-  if (shrunk) marked.setAttribute('title', 'Click to see it full size')
+  if (shrunk) marked.setAttribute('title', strings().enlargeHint)
   else marked.removeAttribute('title')
 }
 
