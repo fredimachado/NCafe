@@ -1,0 +1,403 @@
+// Runs in Chromium before and after Paged.js lays the book out (build.ts loads it). It turns the website's HTML into
+// book HTML: links between pages become links inside the PDF, images become numbered figures, animations become one
+// still moment with the address of the page that plays them, and Mermaid draws the diagrams.
+// When it is done it sets window.bookResult, which build.ts waits for.
+;(() => {
+  const settings = window.bookSettings
+  // Mermaid would draw on its own as the page loads, before the fonts are ready. drawDiagrams() does it instead.
+  mermaid.initialize({ startOnLoad: false })
+  const warnings = []
+
+  // Mermaid and the browser's own APIs don't always throw Error objects.
+  function describe(error) {
+    return error?.stack || error?.message || JSON.stringify(error, Object.getOwnPropertyNames(error ?? {}))
+  }
+
+  // ---------- before Paged.js ----------
+
+  const chapters = [...document.querySelectorAll('section.chapter')]
+  const chapterByPath = new Map(chapters.map((chapter) => [chapter.dataset.path, chapter]))
+
+  function chapterFor(path) {
+    const clean = path.replace(/\.(md|html)$/, '').replace(/\/index$/, '/')
+    return chapterByPath.get(clean) ?? chapterByPath.get(clean + '/') ?? chapterByPath.get(clean.replace(/\/$/, ''))
+  }
+
+  // Every page used its own ids. In one book they could clash, so each id gets its chapter's id in front.
+  function prefixIds(chapter) {
+    for (const element of chapter.querySelectorAll('[id]')) element.id = `${chapter.id}--${element.id}`
+  }
+
+  function rewriteLinks(chapter) {
+    const base = new URL(`https://site${settings.sitePrefix}${chapter.dataset.path}`)
+    for (const anchor of chapter.querySelectorAll('a[href]')) {
+      const href = anchor.getAttribute('href')
+      anchor.removeAttribute('target')
+      anchor.removeAttribute('rel')
+
+      if (/^[a-z]+:/i.test(href)) {
+        anchor.classList.add('external')
+        continue
+      }
+
+      const url = new URL(href, base)
+      if (url.host !== 'site') continue
+      let path = url.pathname
+      if (settings.sitePrefix && path.startsWith(settings.sitePrefix + '/')) path = path.slice(settings.sitePrefix.length)
+      const target = chapterFor(path)
+      const hash = decodeURIComponent(url.hash.slice(1))
+
+      if (!target) {
+        // A page that is not in the book: send the reader to the website.
+        anchor.href = `${chapter.dataset.url.slice(0, -chapter.dataset.path.length)}${path}${url.hash}`
+        anchor.classList.add('external')
+        if (!settings.sample) warnings.push(`${chapter.dataset.path}: "${href}" is not a page of the book, so it links to the website.`)
+        continue
+      }
+
+      const id = hash ? `${target.id}--${hash}` : target.id
+      anchor.setAttribute('href', `#${id}`)
+      anchor.classList.add('xref')
+      if (!document.getElementById(id)) warnings.push(`${chapter.dataset.path}: "${href}" points at a heading that does not exist.`)
+    }
+  }
+
+  // Code blocks lose the site's copy button and language label. Short ones stay on one page.
+  function tidyCode(chapter) {
+    chapter.querySelectorAll('div[class*="language-"] > button.copy, div[class*="language-"] > span.lang').forEach((e) => e.remove())
+    for (const block of chapter.querySelectorAll('div[class*="language-"]')) {
+      const lines = block.querySelectorAll('.line').length
+      if (lines <= 20) block.classList.add('keep-together')
+    }
+
+    // A group of tabs shows every block, each under its tab's name.
+    for (const group of chapter.querySelectorAll('.vp-code-group')) {
+      const labels = [...group.querySelectorAll('.tabs label')].map((label) => label.textContent.trim())
+      const blocks = [...group.querySelectorAll('.blocks > div')]
+      const list = document.createElement('div')
+      list.className = 'code-group'
+      blocks.forEach((block, index) => {
+        const title = document.createElement('p')
+        title.className = 'code-title'
+        title.textContent = labels[index] ?? ''
+        const item = document.createElement('div')
+        item.className = 'code-group-item'
+        item.append(title, block)
+        list.append(item)
+      })
+      group.replaceWith(list)
+    }
+  }
+
+  // Long names in inline code may break across lines, but only where a reader expects it: after a dot, slash,
+  // underscore or hyphen, or before a capital letter in the middle of a name, as in OrderPreparation|Started.
+  function addBreakPoints(chapter) {
+    for (const code of chapter.querySelectorAll('code')) {
+      if (code.closest('pre') || code.textContent.length < 16 || code.children.length) continue
+      const parts = code.textContent.split(/(?<=[./_\-:])|(?<=[a-z0-9])(?=[A-Z])/)
+      code.replaceChildren(...parts.flatMap((part, index) => (index ? [document.createElement('wbr'), part] : [part])))
+    }
+  }
+
+  // A "details" block that the reader opens on the website is always open in print.
+  function openDetails(chapter) {
+    for (const details of chapter.querySelectorAll('details')) {
+      const block = document.createElement('div')
+      block.className = details.className || 'details custom-block'
+      const summary = details.querySelector(':scope > summary')
+      if (summary) {
+        const title = document.createElement('p')
+        title.className = 'custom-block-title'
+        title.innerHTML = summary.innerHTML
+        summary.remove()
+        block.append(title)
+      }
+      block.append(...details.childNodes)
+      details.replaceWith(block)
+    }
+  }
+
+  // Paged.js may leave a heading or a block's title alone at the foot of a page. Each one goes together with what
+  // follows it, so no page break comes between them, as long as that is short enough to move to the next page whole
+  // (measured here at the width of the text column).
+  function keepHeadingsWithText() {
+    const column = document.createElement('style')
+    column.textContent = 'section.chapter { width: 5.4in; }'
+    document.head.append(column)
+    const maxHeight = 1.2 * 96
+    const pairs = []
+    for (const heading of document.querySelectorAll('section.chapter :is(h3, h4, h5, .custom-block-title, .code-title)')) {
+      const next = heading.nextElementSibling
+      if (next && next.getBoundingClientRect().height <= maxHeight) pairs.push([heading, next])
+    }
+    // A table short enough to fit stays on one page, since Paged.js does not repeat a table's header row.
+    const short = [...document.querySelectorAll('section.chapter table')].filter(
+      (table) => table.getBoundingClientRect().height <= 3 * 96,
+    )
+    column.remove()
+    for (const table of short) table.classList.add('keep-together')
+    for (const [heading, next] of pairs) {
+      const pair = document.createElement('div')
+      pair.className = 'keep-together'
+      heading.before(pair)
+      pair.append(heading, next)
+    }
+  }
+
+  async function fetchText(src) {
+    const response = await fetch(src)
+    if (!response.ok) throw new Error(`${src}: HTTP ${response.status}`)
+    return response.text()
+  }
+
+  // An animated SVG goes inline, so that after layout it can be stopped at one moment (freezeAnimations).
+  async function inlineAnimation(image, svgText) {
+    const holder = document.createElement('div')
+    holder.innerHTML = svgText.replace(/<\?xml[^>]*\?>/, '')
+    const svg = holder.querySelector('svg')
+    svg.querySelectorAll(':scope > title, :scope > desc').forEach((e) => e.remove())
+    svg.removeAttribute('aria-labelledby')
+    svg.removeAttribute('width')
+    svg.removeAttribute('height')
+    svg.setAttribute('aria-label', image.alt)
+    svg.classList.add('animation')
+    return svg
+  }
+
+  // A GIF prints as one frame. ImageDecoder picks the same frame every time, the one at this share of the recording.
+  async function stillFromGif(image, share) {
+    const response = await fetch(image.src)
+    const decoder = new ImageDecoder({ data: response.body, type: 'image/gif' })
+    await decoder.tracks.ready
+    const count = decoder.tracks.selectedTrack.frameCount
+    const { image: frame } = await decoder.decode({ frameIndex: Math.min(count - 1, Math.floor(count * share)) })
+    const canvas = document.createElement('canvas')
+    canvas.width = frame.displayWidth
+    canvas.height = frame.displayHeight
+    canvas.getContext('2d').drawImage(frame, 0, 0)
+    frame.close()
+    decoder.close()
+    const still = document.createElement('img')
+    still.src = canvas.toDataURL('image/png')
+    still.alt = image.alt
+    await still.decode()
+    return still
+  }
+
+  // An image alone in its paragraph becomes a numbered figure with its alt text as the caption.
+  async function makeFigures(chapter) {
+    let count = 0
+    for (const image of chapter.querySelectorAll('img')) {
+      const paragraph = image.parentElement
+      const alone = paragraph.tagName === 'P' && paragraph.childNodes.length === 1
+      if (!alone) continue
+
+      count += 1
+      const figure = document.createElement('figure')
+      let shown = image
+      let animated = false
+
+      if (image.src.endsWith('.gif')) {
+        // The site has one GIF, the app in use. At this point the cashier has three drinks in the cart.
+        shown = await stillFromGif(image, 0.43)
+        animated = true
+      } else if (image.src.endsWith('.svg')) {
+        const text = await fetchText(image.src)
+        if (/<animate/.test(text)) {
+          shown = await inlineAnimation(image, text)
+          animated = true
+        }
+      }
+      if (!animated && /\.(png|jpe?g)$/.test(image.src)) shown.classList.add('screenshot')
+
+      const caption = document.createElement('figcaption')
+      const number = document.createElement('span')
+      number.className = 'figure-number'
+      number.textContent = `${settings.figure} ${chapter.dataset.number}.${count}`
+      caption.append(number, ' ', image.alt)
+      if (animated) {
+        const note = document.createElement('span')
+        note.className = 'figure-note'
+        const link = document.createElement('a')
+        link.href = chapter.dataset.url
+        link.className = 'external'
+        link.textContent = chapter.dataset.url.replace(/^https:\/\//, '')
+        note.append(settings.animated, ' ', link, '.')
+        caption.append(note)
+      }
+      figure.append(shown, caption)
+      paragraph.replaceWith(figure)
+    }
+  }
+
+  async function drawDiagrams() {
+    await Promise.all(
+      ['Source Sans 3 Variable', 'Source Code Pro Variable'].map((family) => document.fonts.load(`12px "${family}"`)),
+    )
+    for (const pre of document.querySelectorAll('pre.mermaid-source')) {
+      const diagram = document.createElement('div')
+      diagram.className = 'mermaid'
+      diagram.textContent = pre.textContent
+      pre.replaceWith(diagram)
+    }
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      fontFamily: '"Source Sans 3 Variable", sans-serif',
+      themeVariables: {
+        fontFamily: '"Source Sans 3 Variable", sans-serif',
+        fontSize: '15px',
+        primaryColor: '#f7efe5',
+        primaryBorderColor: '#a9764b',
+        primaryTextColor: '#2b1a10',
+        secondaryColor: '#eef2f6',
+        tertiaryColor: '#fbf8f4',
+        lineColor: '#6b5442',
+        noteBkgColor: '#fff6d8',
+        noteBorderColor: '#c8a64b',
+        actorBkg: '#f7efe5',
+        actorBorder: '#a9764b',
+        signalColor: '#4a3626',
+        signalTextColor: '#2b1a10',
+        labelBoxBkgColor: '#f7efe5',
+        clusterBkg: '#fbf8f4',
+        clusterBorder: '#cdb9a5',
+        edgeLabelBackground: '#ffffff',
+      },
+    })
+    await mermaid.run({ querySelector: 'div.mermaid' })
+    for (const svg of document.querySelectorAll('div.mermaid > svg')) fitDiagram(svg)
+  }
+
+  // Mermaid draws at the size of its text. In the book a diagram's labels print at 9 pt, smaller than the text around
+  // it, and a diagram too wide or too tall for the page shrinks until it fits, keeping its shape.
+  function fitDiagram(svg) {
+    const inch = 96
+    const column = 5.4 * inch
+    const height = 6.9 * inch
+    const { width: naturalWidth, height: naturalHeight } = svg.viewBox.baseVal
+    const scale = Math.min(0.8, column / naturalWidth, height / naturalHeight)
+    svg.removeAttribute('style')
+    svg.setAttribute('width', String(naturalWidth * scale))
+    svg.setAttribute('height', String(naturalHeight * scale))
+  }
+
+  async function prepare() {
+    try {
+      await document.fonts.ready
+      for (const chapter of chapters) {
+        prefixIds(chapter)
+      }
+      for (const chapter of chapters) {
+        rewriteLinks(chapter)
+        tidyCode(chapter)
+        addBreakPoints(chapter)
+        openDetails(chapter)
+        await makeFigures(chapter)
+      }
+      await drawDiagrams()
+      keepHeadingsWithText()
+    } catch (error) {
+      window.bookResult = { error: describe(error) }
+      throw error
+    }
+  }
+
+  // ---------- after Paged.js ----------
+
+  // Every animation loops back to its start a moment before its end. Stopping just before that shows the story's last
+  // step with everything it has done.
+  function freezeAnimations() {
+    for (const svg of document.querySelectorAll('svg.animation')) {
+      const durations = [...svg.querySelectorAll('animate, animateMotion')].map((e) => parseFloat(e.getAttribute('dur')))
+      const loop = Math.max(...durations.filter((value) => value > 0))
+      svg.pauseAnimations()
+      svg.setCurrentTime(loop - 1)
+    }
+  }
+
+  // Paged.js 0.4.3 writes each running head's text as a CSS string without its closing quote, which swallows
+  // whatever the margin box shows after it. This closes them.
+  function closeRunningHeads(pages) {
+    for (const page of pages) {
+      for (const property of [...page.style]) {
+        if (!property.startsWith('--pagedjs-string-')) continue
+        const value = page.style.getPropertyValue(property)
+        const closed = value.length > 1 && value.endsWith('"') && !value.endsWith('\\"')
+        if (!closed) page.style.setProperty(property, value + '"')
+      }
+    }
+  }
+
+  // The number printed on each page. Chromium does not apply the page-counter resets Paged.js sets for book.css, so
+  // the pages are numbered here instead: none on the cover, roman from the half-title, arabic from the first part.
+  // Paged.js's own counting, which places the numbers in the contents, does follow the resets and gives the same numbers.
+  function numberPages(pages) {
+    let style = 'none'
+    let number = 0
+    for (const page of pages) {
+      if (page.querySelector('.half-title:not([data-split-from])')) [style, number] = ['roman', 0]
+      if (page.querySelector('.first-part:not([data-split-from])')) [style, number] = ['arabic', 0]
+      number += 1
+      const folio = style === 'roman' ? toRoman(number) : style === 'arabic' ? String(number) : ''
+      page.style.setProperty('--folio', `"${folio}"`)
+    }
+  }
+
+  function toRoman(value) {
+    const numerals = [[10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]
+    let result = ''
+    for (const [amount, numeral] of numerals) {
+      while (value >= amount) {
+        result += numeral
+        value -= amount
+      }
+    }
+    return result
+  }
+
+  // Two layout problems worth a look in the PDF: something wider than the text column, and a heading or block title
+  // left as the last thing on a page, away from the text it introduces.
+  function checkLayout(pages) {
+    const snippet = (element) => element.textContent.trim().replace(/\s+/g, ' ').slice(0, 60)
+    pages.forEach((page, index) => {
+      const area = page.querySelector('.pagedjs_page_content')
+      for (const element of area.querySelectorAll('pre, table, figure, .mermaid, p, li')) {
+        if (element.scrollWidth > element.clientWidth + 3) {
+          warnings.push(`PDF page ${index + 1}: wider than the text column: "${snippet(element)}"`)
+        }
+      }
+      const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT, (node) =>
+        node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+      )
+      let last = null
+      while (walker.nextNode()) last = walker.currentNode
+      const stranded = last?.parentElement.closest('h3, h4, h5, .custom-block-title, .code-title')
+      if (stranded && index + 1 < pages.length) {
+        warnings.push(`PDF page ${index + 1}: ends with the heading "${snippet(stranded)}"`)
+      }
+    })
+  }
+
+  function finish() {
+    try {
+      freezeAnimations()
+      const pages = [...document.querySelectorAll('.pagedjs_page')]
+      const indexOf = (selector) => pages.findIndex((page) => page.querySelector(selector))
+      closeRunningHeads(pages)
+      numberPages(pages)
+      checkLayout(pages)
+      window.bookResult = {
+        pages: pages.length,
+        frontStart: indexOf('.half-title'),
+        bodyStart: indexOf('.part'),
+        warnings: [...new Set(warnings)],
+      }
+    } catch (error) {
+      window.bookResult = { error: describe(error) }
+    }
+  }
+
+  window.PagedConfig = { auto: true, before: prepare, after: finish }
+})()

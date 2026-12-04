@@ -75,6 +75,8 @@ export default withMermaid(
     title: 'NCafe',
     base: '/NCafe/',
     cleanUrls: true,
+    // docs/book/ holds the PDF book's build, not pages of the site.
+    srcExclude: ['book/**'],
     lastUpdated: true,
     // Pages link to the running app on localhost (dashboards, Swagger). Every other dead link fails the build.
     ignoreDeadLinks: 'localhostLinks',
