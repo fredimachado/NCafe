@@ -25,6 +25,9 @@ Três arquivos ligam os idiomas:
   lateral e do menu do topo, e o texto que o próprio VitePress mostra, como "Nesta página" e "Próxima página".
 - `docs/.vitepress/locales/index.ts` lista os idiomas. A chave de cada um é o nome da pasta e o começo do endereço.
 
+O README do repositório também tem traduções, ao lado dele: `README.pt-BR.md`. Uma linha no topo de cada README leva aos
+outros. Quando você mudar o `README.md`, faça a mesma mudança nas traduções. O build não confere os READMEs.
+
 ## Quando você muda uma página em inglês {#when-you-change-an-english-page}
 
 Faça a mesma mudança em cada tradução daquela página, no mesmo pull request. Se você não escreve em um idioma, copie o
@@ -127,6 +130,8 @@ Escolha uma tradução para cada termo e use a mesma em todas as páginas. Muito
 4. **Traduza as páginas** em `docs/es/`, um arquivo para cada página em inglês, seguindo
    [Como traduzir uma página](#how-to-translate-a-page). Adicione as palavras do idioma à tabela acima.
 5. **Gere o site** com `npm run build`. A verificação lista cada página e cada título que ainda faltam.
+6. **Traduza o README** em `README.es.md`, na raiz do repositório, com links para as páginas em `/NCafe/es/`, e
+   adicione o idioma à linha no topo de cada README.
 
 <div class="deeper">
 

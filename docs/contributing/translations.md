@@ -26,6 +26,9 @@ Three files tie the languages together:
 - `docs/.vitepress/locales/index.ts` lists the languages. Its key for each one is the folder name and the start of
   the address.
 
+The repository's README has translations too, next to it: `README.pt-BR.md`. A line at the top of each README links to
+the others. When you change `README.md`, change its translations the same way. The build does not check them.
+
 ## When you change an English page
 
 Make the same change in every translation of that page in the same pull request. If you can't write a language, copy
@@ -123,6 +126,8 @@ developers who speak the language say them. Brazilian Portuguese uses these:
 4. **Translate the pages** into `docs/es/`, one file for each English page, following
    [How to translate a page](#how-to-translate-a-page). Add the language's words to the table above.
 5. **Build the site** with `npm run build`. The check lists every page and heading that is still missing.
+6. **Translate the README** into `README.es.md` at the repository root, with links to the pages under `/NCafe/es/`,
+   and add the language to the line at the top of every README.
 
 <div class="deeper">
 
