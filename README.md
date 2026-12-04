@@ -1,5 +1,7 @@
 # <img src="images/logo.svg?raw=true" alt="Logo" width="28" /> NCafe
 
+**English** | [Português (Brasil)](README.pt-BR.md)
+
 A small café built as .NET microservices, for learning. Orders go from the cashier to the barista to the pickup
 counter, and each step shows an idea that large systems use: event sourcing, CQRS, messaging with RabbitMQ, the outbox
 pattern, idempotent handlers and optimistic concurrency.
@@ -7,7 +9,8 @@ pattern, idempotent handlers and optimistic concurrency.
 **Read the documentation: [fredimachado.github.io/NCafe](https://fredimachado.github.io/NCafe/)**
 
 The site starts with the big picture in plain words, then goes as deep as you want: one page per concept, one page per
-service, and a full reference. It assumes no prior knowledge of these ideas.
+service, and a full reference. It assumes no prior knowledge of these ideas. It is also in Brazilian Portuguese:
+[fredimachado.github.io/NCafe/pt-BR](https://fredimachado.github.io/NCafe/pt-BR/).
 
 ## How an order flows
 

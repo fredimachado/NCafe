@@ -25,8 +25,9 @@ Before you open a pull request, build the site once:
 npm run build
 ```
 
-The build fails if any page links to a page that does not exist, so a broken link never reaches the published site.
-`npm run preview` serves the built site so you can check it.
+The build fails if any page links to a page or a heading that does not exist, so a broken link never reaches the
+published site. It also fails when a translation is missing a page or a section; see
+[Translate this site](/contributing/translations). `npm run preview` serves the built site so you can check it.
 
 ## Where things live
 
@@ -40,12 +41,16 @@ The build fails if any page links to a page that does not exist, so a broken lin
 | `docs/operations/` | Failures, dead letters, parked events, resets and troubleshooting |
 | `docs/reference/` | Endpoints, messages, settings, ports, the project map, the tech stack and the glossary |
 | `docs/contributing/` | Pages for people changing NCafe, like this one |
-| `docs/.vitepress/config.mts` | Site settings, the top menu and the sidebar |
+| `docs/pt-BR/` | The Brazilian Portuguese copy of every page, at the same paths |
+| `docs/.vitepress/config.mts` | Site settings |
+| `docs/.vitepress/structure.ts` | The pages and groups of the sidebar and the top menu, in reading order |
+| `docs/.vitepress/locales/` | One file per language, with its sidebar names and interface text |
 | `docs/.vitepress/theme/` | The colors and a few styles on top of the default theme |
 | `images/` (repository root) | Diagrams, screenshots and the demo GIF, shared with the README |
 
-To add a page, create the Markdown file and add it to the `sidebar` list in `docs/.vitepress/config.mts`. The sidebar
-order is the reading order, from the overview down to the reference.
+To add a page, create the Markdown file, add its path to `docs/.vitepress/structure.ts` and give it a sidebar name in
+every file in `docs/.vitepress/locales/`. Then add its translation at the same path in each language folder, such as
+`docs/pt-BR/`. The order in `structure.ts` is the reading order, from the overview down to the reference.
 
 ## How a page is written
 
