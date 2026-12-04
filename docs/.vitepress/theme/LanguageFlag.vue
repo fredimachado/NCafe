@@ -17,6 +17,9 @@ const flag = computed(() => Object.values(locales).find((locale) => locale.label
   display: inline-block;
   width: 21px;
   height: 15px;
+  /* VitePress gives every image max-width: 100%, and a percentage makes the browser count the flag as zero wide when
+     it sizes the menu, so the last language name spilled out of a menu one flag too narrow. */
+  max-width: none;
   margin-right: 8px;
   border-radius: 2px;
   object-fit: cover;
