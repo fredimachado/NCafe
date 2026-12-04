@@ -55,6 +55,26 @@ public class ProductTests
     }
 
     [Fact]
+    public void Create_WithANameOf100Characters_Succeeds()
+    {
+        var name = new string('x', 100);
+
+        var product = new Product(Guid.NewGuid(), name, "", 3m);
+
+        product.GetPendingEvents().ShouldHaveSingleItem().ShouldBeOfType<ProductCreated>().Name.ShouldBe(name);
+    }
+
+    // The Admin form's limit (product-dialog.tsx): a direct API call cannot store a longer name than the form allows.
+    [Fact]
+    public void Create_WithANameLongerThan100_ThrowsInvalidProductName()
+    {
+        var create = () => new Product(Guid.NewGuid(), new string('x', 101), "", 3m);
+
+        create.ShouldThrow<InvalidProductNameException>().Message
+              .ShouldBe("The product name must be at most 100 characters.");
+    }
+
+    [Fact]
     public void Change_RaisesProductChangedWithTheWholeNewState_AtTheNextRevision()
     {
         var id = Guid.NewGuid();
@@ -71,6 +91,7 @@ public class ProductTests
     public static TheoryData<string, string, decimal, Type> InvalidChanges => new()
     {
         { "", "Velvet milk", 4m, typeof(InvalidProductNameException) },
+        { new string('x', 101), "Velvet milk", 4m, typeof(InvalidProductNameException) },
         { "Flat white", "Velvet milk", 0m, typeof(InvalidProductPriceException) },
         { "Flat white", new string('x', 201), 4m, typeof(InvalidProductDescriptionException) },
     };

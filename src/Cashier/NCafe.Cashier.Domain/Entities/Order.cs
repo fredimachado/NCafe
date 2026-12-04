@@ -82,6 +82,9 @@ internal sealed class Order : AggregateRoot
 
     public void RemoveItem(Guid productId, int quantity)
     {
+        // OrderItemRemoved subtracts its quantity: a negative one would add units.
+        Guard.Against.NegativeOrZero(quantity, exceptionCreator: () => new InvalidOrderItemQuantityException(quantity));
+
         if (Status != OrderStatus.New)
         {
             throw new CannotRemoveItemFromOrderException(Id, productId);

@@ -45,6 +45,24 @@ public class OrderTests
         (line.Name, line.Price, line.Quantity).ShouldBe(("Latte", 4m, 2));
     }
 
+    // OrderItemRemoved subtracts its quantity, so a negative one would add units and zero would store an empty change.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void RemoveItem_WithQuantityBelowOne_Throws_AndRaisesNothing(int quantity)
+    {
+        var latte = Guid.NewGuid();
+        var order = new Order(Guid.NewGuid(), "cashier-1", DateTimeOffset.UtcNow);
+        order.AddItem(new OrderItem(latte, "Latte", 2, 4m));
+        var before = order.GetPendingEvents().Count;
+
+        Should.Throw<InvalidOrderItemQuantityException>(() => order.RemoveItem(latte, quantity)).Message
+              .ShouldBe($"The quantity '{quantity}' must be greater than zero.");
+
+        order.GetPendingEvents().Count.ShouldBe(before);
+        (order.Items.ShouldHaveSingleItem().Quantity, order.Total).ShouldBe((2, 8m));
+    }
+
     [Fact]
     public void PlaceOrder_RaisesOrderPlacedWithItemSnapshot()
     {

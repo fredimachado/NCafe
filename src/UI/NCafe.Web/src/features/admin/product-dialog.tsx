@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import type { Product } from './products'
 
 const productForm = z.object({
+  // Product.MaxNameLength in NCafe.Admin.Domain.
   name: z.string().trim().min(1, 'Enter a product name.').max(100, 'Use 100 characters or fewer.'),
   // Product.MaxDescriptionLength in NCafe.Admin.Domain.
   description: z.string().trim().max(200, 'Use 200 characters or fewer.'),

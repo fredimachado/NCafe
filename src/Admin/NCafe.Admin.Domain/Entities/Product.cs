@@ -7,6 +7,8 @@ namespace NCafe.Admin.Domain.Entities;
 
 public sealed class Product : AggregateRoot
 {
+    // The Admin form (product-dialog.tsx in NCafe.Web) caps both fields the same way.
+    public const int MaxNameLength = 100;
     public const int MaxDescriptionLength = 200;
 
     private Product()
@@ -54,6 +56,11 @@ public sealed class Product : AggregateRoot
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new InvalidProductNameException();
+        }
+
+        if (name.Length > MaxNameLength)
+        {
+            throw new InvalidProductNameException(MaxNameLength);
         }
 
         if (price <= 0)

@@ -66,6 +66,7 @@ The page sends `POST /admin/products` through the [gateway](/services/gateway), 
 | Field | Rule | Answer when it breaks the rule |
 |---|---|---|
 | `name` | Must not be empty or only spaces | 400, "The product name must not be null or empty." |
+| `name` | At most 100 characters, the same limit as the Admin form | 400, "The product name must be at most 100 characters." |
 | `price` | Must be greater than zero | 400, "The price '0' must be greater than zero." (with the price sent) |
 | `description` | Optional. At most 200 characters. A missing description is stored as empty text. | 400, "The product description must be at most 200 characters." |
 
