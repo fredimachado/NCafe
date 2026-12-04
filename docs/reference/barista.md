@@ -283,9 +283,9 @@ delete it, only after the handler succeeds.
 
 - A passing failure, such as a version conflict or Redis being down, is tried again. With the defaults, the consumer
   makes up to 4 attempts, waiting 200, 400 and 800 ms between them, and then dead-letters the message.
-- A permanent failure goes to the dead-letter queue at once. That covers a body that cannot be read, a remake without
-  `Remake` or with a number of 0 or less, a remake for an unknown order, and an order with an empty item list, no
-  customer, an item without a name, or a quantity or price of 0 or less.
+- A permanent failure goes to the dead-letter queue at once. That covers a body that cannot be read, an order without
+  `OrderItems`, a remake without `Remake` or with a number of 0 or less, a remake for an unknown order, and an order
+  with an empty item list, no customer, an item without a name, or a quantity or price of 0 or less.
 
 [Dead-lettered messages](/operations/dead-letters) explains how to look at them and send them again.
 :::

@@ -87,8 +87,8 @@ of these texts:
 | Status | `detail` | Raised by |
 |---|---|---|
 | 400 | `The order creator must not be null or empty.` | create |
-| 400 | `The quantity '{quantity}' must be greater than zero.` | add item |
-| 400 | `The customer name must have at least 2 characters.` | place |
+| 400 | `The quantity '{quantity}' must be greater than zero.` | add item, remove item |
+| 400 | `The customer name must have at least 2 characters.` | place. Spaces around the name don't count, so a name of only spaces gets this too. |
 | 400 | `A payment token of at most 100 characters is required.` | pay |
 | 404 | `Order '{id}' was not found.` | any write |
 | 404 | `Product '{id}' was not found.` | add item, also for a deleted product |
@@ -153,7 +153,8 @@ from when it was first added.
 
 ### Remove an item
 
-`quantity` is how many units to take off, at most the line's quantity. Removing all of them removes the line.
+`quantity` is how many units to take off: at least 1 and at most the line's quantity. Removing all of them removes
+the line.
 
 ```http
 POST /orders/remove-item

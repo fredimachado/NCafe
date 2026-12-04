@@ -75,6 +75,7 @@ The `detail` texts Admin writes itself:
 | Status | `detail` | Raised by |
 |---|---|---|
 | 400 | `The product name must not be null or empty.` | create, edit. Also for a name of only spaces. |
+| 400 | `The product name must be at most 100 characters.` | create, edit |
 | 400 | `The price '{price}' must be greater than zero.` | create, edit |
 | 400 | `The product description must be at most 200 characters.` | create, edit |
 | 404 | `Product with id '{id}' was not found.` | edit, delete |

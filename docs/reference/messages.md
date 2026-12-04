@@ -219,8 +219,10 @@ Some fields must be present, or the body counts as invalid and goes straight to 
 | Cashier | `ProductCreatedMessage`, `ProductChangedMessage`, `ProductDeletedMessage` | `Version` |
 | Cashier | `OrderPreparationStartedMessage`, `OrderPreparedMessage` | `Remake` |
 | Barista | `OrderRemakeRequestedMessage` | `Remake` |
+| Barista | `OrderPlacedMessage` | `OrderItems` |
 
 Without the check, a missing number would be read as 0, which looks like a real first revision or a real first drink.
+A missing `OrderItems` would reach the handler as no list at all, so the check turns it away before the handler runs.
 
 ::: details Deeper: duplicates and the order of messages
 RabbitMQ delivers a message at least once, so a receiver can get the same message twice. Messages on different queues

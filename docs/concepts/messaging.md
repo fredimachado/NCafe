@@ -74,7 +74,7 @@ a label in square brackets on the class:
 
 ```csharp
 [Message("cashier")]
-public sealed record OrderPlacedMessage(Guid Id, OrderItem[] OrderItems, string CustomerName) : IBusMessage;
+public sealed record OrderPlacedMessage(Guid Id, [property: JsonRequired] OrderItem[] OrderItems, string CustomerName) : IBusMessage;
 ```
 
 [Source](https://github.com/fredimachado/NCafe/blob/main/src/Barista/NCafe.Barista.Domain/Messages/OrderPlacedMessage.cs)

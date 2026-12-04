@@ -99,10 +99,11 @@ The cart is an order in status New. The Cashier page builds it with four request
 2. `POST /orders/add-item` adds a product. Cashier looks the product up in its own copy of the menu, so the product
    must exist there and must not be deleted. The quantity must be at least 1. Cashier stores `OrderItemAdded` with the
    product's name and price, and answers with the new version and the line's name and unit price.
-3. `POST /orders/remove-item` takes units off a line. The product must be on the order, and you cannot remove more
-   units than the line holds. Cashier stores `OrderItemRemoved`.
-4. `POST /orders/place` places the order for a customer. The name needs at least 2 characters, and the order needs at
-   least one item. Cashier stores `OrderPlaced` with a copy of every line and the total.
+3. `POST /orders/remove-item` takes units off a line. The quantity must be at least 1, the product must be on the
+   order, and you cannot remove more units than the line holds. Cashier stores `OrderItemRemoved`.
+4. `POST /orders/place` places the order for a customer. Cashier trims spaces from both ends of the name, which then
+   needs at least 2 characters. The order needs at least one item. Cashier stores `OrderPlaced` with a copy of every
+   line and the total.
 
 Items can be added or removed only while the order is New. Once it is placed, the lines are fixed.
 
