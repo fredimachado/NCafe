@@ -44,44 +44,6 @@
     {
       "contents": {
         "content": {
-          "CanceledAt": "2026-12-03T10:05:00+00:00",
-          "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff"
-        },
-        "contentType": "application/json",
-        "encoded": false
-      },
-      "description": "an order canceled message",
-      "matchingRules": {
-        "body": {
-          "$": {
-            "combine": "AND",
-            "matchers": [
-              {
-                "match": "type"
-              }
-            ]
-          },
-          "$.Id": {
-            "combine": "AND",
-            "matchers": [
-              {
-                "match": "regex",
-                "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-              }
-            ]
-          }
-        }
-      },
-      "metadata": {
-        "exchange": "cashier",
-        "routingKey": "order_canceled_message"
-      },
-      "pending": false,
-      "type": "Asynchronous/Messages"
-    },
-    {
-      "contents": {
-        "content": {
           "CustomerName": "Ada",
           "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff",
           "OrderItems": [

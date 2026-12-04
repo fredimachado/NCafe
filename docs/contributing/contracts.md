@@ -110,11 +110,13 @@ Say Cashier wants to send Barista a new message. The steps are the same for any 
 5. Update the pact with `NCAFE_UPDATE_CONTRACTS=true` on the consumer, run the provider tests, and commit.
 
 ::: details Deeper: declare interactions in description order
-Cashier's consumer tests declare their interactions in alphabetical order of description. The comment in
-`AdminContractTests.cs` explains why. When the test declared them as created, changed, deleted, PactNet 5.0.1 wrote
-"a product changed message" into the pact twice. Barista's consumer test declares placed, canceled, remake, and the committed
-`Barista-Cashier.json` does list "an order canceled message" twice. A duplicate is verified twice and does no harm,
-but alphabetical order keeps the file clean.
+Every consumer test declares its interactions in alphabetical order of description. PactNet 5.0.1 writes the pact
+file after each interaction, merging it into the file it wrote before, and its merge expects both lists sorted by
+description. Out of order, it can write an interaction twice. Declared as placed, canceled, remake, Barista's test wrote
+"an order canceled message" into `Barista-Cashier.json` twice. `PactFiles.MatchCommitted` now fails when a generated
+pact lists an interaction twice, and says to fix the order. The bug is
+[pact-reference#550](https://github.com/pact-foundation/pact-reference/issues/550), fixed in a later pact_models than
+the one PactNet 5.0.1 ships.
 :::
 
 ## Add a new pair of services
