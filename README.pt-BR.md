@@ -1,6 +1,6 @@
 # <img src="images/logo.svg?raw=true" alt="Logo" width="28" /> NCafe
 
-[English](README.md) | **Português (Brasil)**
+<img src="docs/public/flags/us.svg" alt="" width="21" height="15" /> [English](README.md) | <img src="docs/public/flags/br.svg" alt="" width="21" height="15" /> **Português (Brasil)**
 
 Uma pequena cafeteria feita com microsserviços em .NET, para aprender. Os pedidos vão do caixa para o barista e depois
 para o balcão de retirada, e cada etapa mostra uma ideia que sistemas grandes usam: event sourcing, CQRS, mensageria com

@@ -45,7 +45,7 @@ published site. It also fails when a translation is missing a page or a section;
 | `docs/.vitepress/config.mts` | Site settings |
 | `docs/.vitepress/structure.ts` | The pages and groups of the sidebar and the top menu, in reading order |
 | `docs/.vitepress/locales/` | One file per language, with its sidebar names and interface text |
-| `docs/.vitepress/theme/` | The colors and a few styles on top of the default theme |
+| `docs/.vitepress/theme/` | The colors, a few styles on top of the default theme, and the language menus with flags |
 | `images/` (repository root) | Diagrams, screenshots and the demo GIF, shared with the README |
 
 To add a page, create the Markdown file, add its path to `docs/.vitepress/structure.ts` and give it a sidebar name in

@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export default {
   label: 'Português (Brasil)',
+  flag: '/flags/br.svg',
   lang: 'pt-BR',
   description:
     'Aprenda microsserviços, CQRS e event sourcing em .NET acompanhando pedidos em um pequeno café.',

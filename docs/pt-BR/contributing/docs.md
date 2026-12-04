@@ -46,7 +46,7 @@ nunca chega ao site publicado. Ele também falha quando falta uma página ou uma
 | `docs/.vitepress/config.mts` | As configurações do site |
 | `docs/.vitepress/structure.ts` | As páginas e os grupos da barra lateral e do menu do topo, na ordem de leitura |
 | `docs/.vitepress/locales/` | Um arquivo por idioma, com os nomes da barra lateral e os textos da interface |
-| `docs/.vitepress/theme/` | As cores e alguns estilos por cima do tema padrão |
+| `docs/.vitepress/theme/` | As cores, alguns estilos por cima do tema padrão e os menus de idioma com bandeiras |
 | `images/` (raiz do repositório) | Diagramas, capturas de tela e o GIF de demonstração, compartilhados com o README |
 
 Para adicionar uma página, crie o arquivo Markdown, adicione o caminho dele em `docs/.vitepress/structure.ts` e dê a

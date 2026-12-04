@@ -4,6 +4,8 @@ import type { DefaultTheme } from 'vitepress'
 export interface Locale {
   // The name in the language menu, written in the language itself.
   label: string
+  // The flag shown next to the name in the language menu and in the README, a file in docs/public/flags/.
+  flag: string
   // The BCP 47 language tag, set as <html lang> and used to format dates.
   lang: string
   // The site description for search engines and link previews.

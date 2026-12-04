@@ -21,8 +21,8 @@ Três arquivos ligam os idiomas:
 
 - `docs/.vitepress/structure.ts` lista as páginas e os grupos na ordem de leitura. Todos os idiomas usam esse arquivo,
   então a barra lateral e o menu do topo têm a mesma forma em todos eles.
-- `docs/.vitepress/locales/<idioma>.ts` dá a um idioma os seus textos: o nome do idioma no menu, os nomes da barra
-  lateral e do menu do topo, e o texto que o próprio VitePress mostra, como "Nesta página" e "Próxima página".
+- `docs/.vitepress/locales/<idioma>.ts` dá a um idioma os seus textos: o nome e a bandeira do idioma no menu, os nomes
+  da barra lateral e do menu do topo, e o texto que o próprio VitePress mostra, como "Nesta página" e "Próxima página".
 - `docs/.vitepress/locales/index.ts` lista os idiomas. A chave de cada um é o nome da pasta e o começo do endereço.
 
 O README do repositório também tem traduções, ao lado dele: `README.pt-BR.md`. Uma linha no topo de cada README leva aos
@@ -114,7 +114,8 @@ Escolha uma tradução para cada termo e use a mesma em todas as páginas. Muito
    para francês. Ela vira o nome da pasta e o começo do endereço.
 2. **Escreva o texto da interface.** Copie `docs/.vitepress/locales/pt-BR.ts` para `docs/.vitepress/locales/es.ts` e
    traduza cada texto. Comece pelo arquivo em português, e não pelo em inglês, porque ele lista todo o texto da
-   interface do VitePress, enquanto o arquivo em inglês deixa de fora o que o VitePress já mostra em inglês.
+   interface do VitePress, enquanto o arquivo em inglês deixa de fora o que o VitePress já mostra em inglês. Coloque a
+   bandeira que o menu mostra ao lado do nome do idioma como um SVG em `docs/public/flags/` e aponte `flag` para ela.
 3. **Liste o idioma** em `docs/.vitepress/locales/index.ts`:
 
    ```ts
@@ -131,7 +132,7 @@ Escolha uma tradução para cada termo e use a mesma em todas as páginas. Muito
    [Como traduzir uma página](#how-to-translate-a-page). Adicione as palavras do idioma à tabela acima.
 5. **Gere o site** com `npm run build`. A verificação lista cada página e cada título que ainda faltam.
 6. **Traduza o README** em `README.es.md`, na raiz do repositório, com links para as páginas em `/NCafe/es/`, e
-   adicione o idioma à linha no topo de cada README.
+   adicione o idioma, com a bandeira, à linha no topo de cada README.
 
 <div class="deeper">
 

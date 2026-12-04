@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type DefaultTheme, type LocaleConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 import { checkTranslations } from './check-translations'
@@ -40,6 +41,10 @@ function nav(key: string, locale: Locale): DefaultTheme.NavItem[] {
         ]
       : [],
   )
+}
+
+function themeFile(name: string) {
+  return fileURLToPath(new URL(`./theme/${name}`, import.meta.url))
 }
 
 const siteLocales: LocaleConfig<DefaultTheme.Config> = Object.fromEntries(
@@ -85,6 +90,13 @@ export default withMermaid(
     },
 
     vite: {
+      resolve: {
+        // VitePress's language menus show only the language's name. These show its flag next to it.
+        alias: [
+          { find: /^.*\/VPNavBarTranslations\.vue$/, replacement: themeFile('LanguageMenu.vue') },
+          { find: /^.*\/VPNavScreenTranslations\.vue$/, replacement: themeFile('LanguageMenuScreen.vue') },
+        ],
+      },
       // Mermaid 11 pulls in CommonJS packages (fastdom among them) that the dev server must pre-bundle.
       optimizeDeps: { include: ['mermaid'] },
     },

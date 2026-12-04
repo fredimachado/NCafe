@@ -1,6 +1,6 @@
 # <img src="images/logo.svg?raw=true" alt="Logo" width="28" /> NCafe
 
-**English** | [Português (Brasil)](README.pt-BR.md)
+<img src="docs/public/flags/us.svg" alt="" width="21" height="15" /> **English** | <img src="docs/public/flags/br.svg" alt="" width="21" height="15" /> [Português (Brasil)](README.pt-BR.md)
 
 A small café built as .NET microservices, for learning. Orders go from the cashier to the barista to the pickup
 counter, and each step shows an idea that large systems use: event sourcing, CQRS, messaging with RabbitMQ, the outbox

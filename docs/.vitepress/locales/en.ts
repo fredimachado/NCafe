@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export default {
   label: 'English',
+  flag: '/flags/us.svg',
   lang: 'en',
   description: 'Learn microservices, CQRS and event sourcing in .NET by following orders through a small café.',
 

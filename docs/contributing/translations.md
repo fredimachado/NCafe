@@ -21,8 +21,8 @@ Three files tie the languages together:
 
 - `docs/.vitepress/structure.ts` lists the pages and groups in reading order. Every language shares it, so the sidebar
   and the top menu have the same shape in every language.
-- `docs/.vitepress/locales/<language>.ts` gives one language its text: the language's name in the menu, the sidebar
-  and top menu names, and the text VitePress itself shows, such as "On this page" and "Next page".
+- `docs/.vitepress/locales/<language>.ts` gives one language its text: the language's name and flag in the menu, the
+  sidebar and top menu names, and the text VitePress itself shows, such as "On this page" and "Next page".
 - `docs/.vitepress/locales/index.ts` lists the languages. Its key for each one is the folder name and the start of
   the address.
 
@@ -110,7 +110,8 @@ developers who speak the language say them. Brazilian Portuguese uses these:
    such as `es` for Spanish or `fr` for French. It becomes the folder name and the start of the address.
 2. **Write the interface text.** Copy `docs/.vitepress/locales/pt-BR.ts` to `docs/.vitepress/locales/es.ts` and
    translate every string. Start from the Portuguese file, not the English one, because it lists all of VitePress's
-   interface text, while the English file leaves out what VitePress already shows in English.
+   interface text, while the English file leaves out what VitePress already shows in English. Add the flag the menu
+   shows next to the language's name as an SVG in `docs/public/flags/`, and point `flag` at it.
 3. **List the language** in `docs/.vitepress/locales/index.ts`:
 
    ```ts
@@ -127,7 +128,7 @@ developers who speak the language say them. Brazilian Portuguese uses these:
    [How to translate a page](#how-to-translate-a-page). Add the language's words to the table above.
 5. **Build the site** with `npm run build`. The check lists every page and heading that is still missing.
 6. **Translate the README** into `README.es.md` at the repository root, with links to the pages under `/NCafe/es/`,
-   and add the language to the line at the top of every README.
+   and add the language, with its flag, to the line at the top of every README.
 
 <div class="deeper">
 
