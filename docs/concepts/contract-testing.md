@@ -54,7 +54,7 @@ example, and matching rules that say how strictly to compare.
 
 Pact started with HTTP calls. A [message pact](https://docs.pact.io/getting_started/how_pact_works#non-http-testing-message-pact)
 does the same for messages that travel through a broker, where nobody waits for an answer. NCafe uses
-[PactNet](https://github.com/pact-foundation/pact-net) 5.0.1, the .NET version, and writes pacts in the Pact V4
+[PactNet](https://github.com/pact-foundation/pact-net) 5.1.0, the .NET version, and writes pacts in the Pact V4
 format. Here is one interaction from `Cashier-Admin.json`, cut down to its parts:
 
 ```json
@@ -185,16 +185,13 @@ NCafe also needs no Pact Broker. The pact files are committed next to the code, 
 repository.
 
 ::: details Deeper: the port PactNet picks, and the mutex
-The small HTTP server needs a free port. PactNet 5.0.1 scans for a free port starting at 49152 and only then binds it.
-When the Admin, Barista and Cashier test projects run in parallel, two of them could pick the same port, and one
-failed to bind. `PactFiles.VerifyExclusively` fixes this with a named
+The small HTTP server needs a free port. PactNet 5.1.0 scans for one starting at 49152 and moves to the next port
+when the one it chose is taken. On Windows, though, a start that races another process can still fail with "Access is
+denied", which PactNet does not retry. When the Admin, Barista and Cashier test projects run at the same time, their
+provider tests could start servers together. `PactFiles.VerifyExclusively` prevents this with a named
 [mutex](https://learn.microsoft.com/dotnet/standard/threading/mutexes), `Global\NCafe.PactMessageVerifier`, that the
 three provider tests take in turn. A regression test, `PactMessageVerifierTests`, checks that the mutex is held while
 PactNet picks its port.
-
-PactNet 5.0.1 also needs `WithHttpEndpoint` before `WithMessages` to verify messages
-([pact-net issue 530](https://github.com/pact-foundation/pact-net/issues/530)), so each provider test passes a dummy
-`http://localhost` endpoint first.
 :::
 
 <div class="deeper">

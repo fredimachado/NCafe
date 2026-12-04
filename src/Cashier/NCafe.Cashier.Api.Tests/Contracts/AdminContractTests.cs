@@ -30,10 +30,8 @@ public sealed class AdminContractTests(ITestOutputHelper output)
             var mediator = A.Fake<IMediator>();
             var subscriber = new ProductMessagesSubscriber(mediator);
 
-            // Declared in description order. Declared as created, changed, deleted, PactNet 5.0.1 wrote "a product changed
-            // message" into the pact twice.
-            await MessageExpectations.Expect<ProductChangedMessage>(pact, ProductChanged, new ProductChangedMessage(ProductId, "Latte", "Double shot", 4m, 1), subscriber.Handle);
             await MessageExpectations.Expect<ProductCreatedMessage>(pact, ProductCreated, new ProductCreatedMessage(ProductId, "Latte", "Espresso and steamed milk", 3.5m, 0), subscriber.Handle);
+            await MessageExpectations.Expect<ProductChangedMessage>(pact, ProductChanged, new ProductChangedMessage(ProductId, "Latte", "Double shot", 4m, 1), subscriber.Handle);
             await MessageExpectations.Expect<ProductDeletedMessage>(pact, ProductDeleted, new ProductDeletedMessage(ProductId, 2), subscriber.Handle);
 
             A.CallTo(() => mediator.Send(new RecordProductInCatalog(ProductId, "Latte", "Espresso and steamed milk", 3.5m, 0), A<CancellationToken>._))
