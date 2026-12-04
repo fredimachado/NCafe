@@ -30,9 +30,9 @@ NCafe's CI runs on [GitHub Actions](https://docs.github.com/actions). A few word
 | File | Name on GitHub | Starts on | What it does |
 |---|---|---|---|
 | [`pr.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/pr.yml) | PRs | A pull request to `main` | Builds and tests all .NET projects, lints, tests and builds the web UI |
-| [`admin-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/admin-api.yml) | Admin API | A push to `main` that touches Admin | Tests Admin, pushes the Admin API and worker images |
-| [`cashier-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/cashier-api.yml) | Cashier API | A push to `main` that touches Cashier | Tests the whole solution, pushes the Cashier API and worker images |
-| [`barista-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/barista-api.yml) | Barista API | A push to `main` that touches Barista | Tests Barista, pushes the Barista API and worker images |
+| [`admin-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/admin-api.yml) | Admin API | A push to `main` that touches Admin | Tests Admin and the shared code in `src/Common`, pushes the Admin API and worker images |
+| [`cashier-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/cashier-api.yml) | Cashier API | A push to `main` that touches Cashier | Tests Cashier and the shared code in `src/Common`, pushes the Cashier API and worker images |
+| [`barista-api.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/barista-api.yml) | Barista API | A push to `main` that touches Barista | Tests Barista and the shared code in `src/Common`, pushes the Barista API and worker images |
 | [`gateway.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/gateway.yml) | Gateway | A push to `main` that touches the gateway | Tests the gateway, pushes its image |
 | [`web-ui.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/web-ui.yml) | Web UI | A push to `main` that touches the web UI | Tests the web UI, pushes its image |
 | [`docs.yml`](https://github.com/fredimachado/NCafe/blob/main/.github/workflows/docs.yml) | Docs | A pull request or a push to `main` that touches the docs | Builds this site, and publishes it from `main` |
@@ -83,11 +83,12 @@ paths are:
 | Admin API | `src/Admin/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `adm-` | `ghcr.io/fredimachado/ncafe-admin-api`, `ghcr.io/fredimachado/ncafe-admin-worker` |
 | Cashier API | `src/Cashier/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `cas-` | `ghcr.io/fredimachado/ncafe-cashier-api`, `ghcr.io/fredimachado/ncafe-cashier-worker` |
 | Barista API | `src/Barista/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `bar-` | `ghcr.io/fredimachado/ncafe-barista-api`, `ghcr.io/fredimachado/ncafe-barista-worker` |
-| Gateway | `src/Gateway/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**` | `gw-` | `ghcr.io/fredimachado/ncafe-gateway` |
+| Gateway | `src/Gateway/**`, `src/Aspire/NCafe.ServiceDefaults/**` | `gw-` | `ghcr.io/fredimachado/ncafe-gateway` |
 | Web UI | `src/UI/**` | `ui-` | `ghcr.io/fredimachado/ncafe-web-ui` |
 
-So a change in `src/Common` runs four workflows, and a change to a pact in `contracts/` runs the three that send or
-receive messages. [Change a message contract](/contributing/contracts) explains why.
+So a change in `src/Common` runs the three API workflows but not the gateway's, which uses no Common project. A change
+to a pact in `contracts/` runs the same three, because each of them sends or receives messages.
+[Change a message contract](/contributing/contracts) explains why.
 
 ### The steps of a .NET service workflow
 
@@ -96,7 +97,7 @@ Admin API, Cashier API, Barista API and Gateway follow the same steps:
 1. Check out the full git history (`fetch-depth: 0`), so the tags are there.
 2. Install the .NET SDK from `global.json`, and the `minver-cli` tool, version 5.0.0.
 3. Work out the version from the latest tag with the workflow's prefix. See [Versions and tags](#versions-and-tags).
-4. Restore the packages and run the tests. Cashier API builds the solution in Release before it tests.
+4. Restore the packages and run the tests in Release. See [the test step](#the-test-step) below.
 5. Upload the test results as the `TestResults` artifact, even when a test failed.
 6. Build in Release, then `dotnet publish` each project that becomes an image into an `output` folder inside it. For
    a service that is the API and the worker. For the gateway it is the gateway alone.
@@ -106,19 +107,22 @@ Admin API, Cashier API, Barista API and Gateway follow the same steps:
 The .NET Dockerfiles do not compile anything. They start from `mcr.microsoft.com/dotnet/aspnet:11.0-alpine` and copy
 the `output` folder in. That is why the workflow publishes before it builds the images.
 
-::: details Deeper: how the test step differs between workflows
-- Admin API and Gateway run `dotnet test` on each test project in their own folder, `src/Admin/*.Tests` and
-  `src/Gateway/*.Tests`. They keep going after a failing project and fail the step at the end, so you see every
-  failure in one run.
-- Barista API builds and tests each project in `src/Barista/*.Tests` in Release mode, and stops at the first project
-  that fails.
-- Cashier API restores, builds and tests the whole solution, `NCafe.slnx`. It also asks
-  [coverlet](https://github.com/coverlet-coverage/coverlet) for
-  [code coverage](https://en.wikipedia.org/wiki/Code_coverage) in JSON, lcov and Cobertura formats. Only the three
-  Domain test projects reference `coverlet.msbuild`, so the coverage files come from them.
+### The test step
 
-So `NCafe.Infrastructure.Tests` and `NCafe.Common.Tests` run on pushes to `main` only in the Cashier API workflow.
-Every pull request runs them through `pr.yml`.
+The four workflows run the same test script from the repository root. It runs `dotnet test -c Release` on each test
+project of the service, `src/<Service>/*.Tests/*.csproj`. A failing project does not stop the others: the step fails
+at the end, so one run shows every failure.
+
+Admin API, Cashier API and Barista API also test the shared code, `src/Common/*.Tests/*.csproj`, because their images
+contain `NCafe.Infrastructure` and `NCafe.Core`. So `NCafe.Infrastructure.Tests` and `NCafe.Common.Tests` run whenever
+one of those images is built. The gateway uses no Common project, so its workflow tests only `src/Gateway/*.Tests`.
+Every pull request runs all of them through `pr.yml`.
+
+::: details Deeper: code coverage
+Each `dotnet test` also asks [coverlet](https://github.com/coverlet-coverage/coverlet) for
+[code coverage](https://en.wikipedia.org/wiki/Code_coverage) with `--collect "XPlat Code Coverage"`. Every test
+project references `coverlet.collector`, which writes one Cobertura file per project into the `TestResults` artifact.
+Nothing reads the files yet. Download the artifact to look at them.
 :::
 
 ### The web UI workflow

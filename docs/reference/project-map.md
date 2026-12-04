@@ -226,7 +226,7 @@ above, so change the scripts, not the files.
 | File | Role |
 |---|---|
 | `pr.yml` | Builds and tests the .NET solution and the web UI on pull requests to `main`. |
-| `admin-api.yml`, `cashier-api.yml`, `barista-api.yml` | On a push to `main`, test the service and publish its API and worker images. The Cashier workflow tests the whole solution. |
+| `admin-api.yml`, `cashier-api.yml`, `barista-api.yml` | On a push to `main`, test the service and the shared code in `src/Common`, and publish its API and worker images. |
 | `gateway.yml` | On a push to `main`, tests and publishes the gateway image. |
 | `web-ui.yml` | On a push to `main`, tests and publishes the web UI image. |
 | `docs.yml` | Builds this site on pull requests and publishes it to GitHub Pages from `main`. |
