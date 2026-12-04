@@ -61,19 +61,6 @@ public sealed class CashierContractTests(ITestOutputHelper output)
             A.CallTo(() => hub.Clients.All).Returns(A.Fake<IOrderHubClient>());
             var subscriber = new CashierMessagesSubscriber(mediator, hub);
 
-            // Declared in description order, which PactNet 5.0.1 needs to write each interaction once. See
-            // PactFiles.RequireEachInteractionOnce.
-            await pact.ExpectsToReceive(OrderCanceled)
-                .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderCanceledMessage), configuredExchange: null))
-                .WithMetadata("routingKey", RabbitMqWireFormat.RoutingKey(typeof(OrderCanceledMessage)))
-                .WithJsonContent(PactFiles.BodyExpectation(canceledBody))
-                .VerifyAsync<JsonElement>(async body =>
-                {
-                    var message = (OrderCanceledMessage)RabbitMqWireFormat.Deserialize(
-                        Encoding.UTF8.GetBytes(body.GetRawText()), typeof(OrderCanceledMessage));
-                    await subscriber.Handle(message);
-                });
-
             await pact.ExpectsToReceive(OrderPlaced)
                 .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderPlacedMessage), configuredExchange: null))
                 .WithMetadata("routingKey", RabbitMqWireFormat.RoutingKey(typeof(OrderPlacedMessage)))
@@ -82,6 +69,17 @@ public sealed class CashierContractTests(ITestOutputHelper output)
                 {
                     var message = (OrderPlacedMessage)RabbitMqWireFormat.Deserialize(
                         Encoding.UTF8.GetBytes(body.GetRawText()), typeof(OrderPlacedMessage));
+                    await subscriber.Handle(message);
+                });
+
+            await pact.ExpectsToReceive(OrderCanceled)
+                .WithMetadata("exchange", RabbitMqWireFormat.SubscribeExchange(typeof(OrderCanceledMessage), configuredExchange: null))
+                .WithMetadata("routingKey", RabbitMqWireFormat.RoutingKey(typeof(OrderCanceledMessage)))
+                .WithJsonContent(PactFiles.BodyExpectation(canceledBody))
+                .VerifyAsync<JsonElement>(async body =>
+                {
+                    var message = (OrderCanceledMessage)RabbitMqWireFormat.Deserialize(
+                        Encoding.UTF8.GetBytes(body.GetRawText()), typeof(OrderCanceledMessage));
                     await subscriber.Handle(message);
                 });
 
@@ -142,8 +140,6 @@ public sealed class CashierContractTests(ITestOutputHelper output)
         {
             using var verifier = new PactVerifier("Barista", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
             verifier
-                // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
-                .WithHttpEndpoint(new Uri("http://localhost"))
                 .WithMessages(scenarios => scenarios
                     .Add("an order preparation started message", builder => Scenario(builder, publishedStarted))
                     .Add("an order prepared message", builder => Scenario(builder, publishedPrepared)))

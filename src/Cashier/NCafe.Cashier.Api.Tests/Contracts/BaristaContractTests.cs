@@ -90,8 +90,6 @@ public sealed class BaristaContractTests(ITestOutputHelper output)
         {
             using var verifier = new PactVerifier("Cashier", new PactVerifierConfig { Outputters = [new XunitPactOutput(output)] });
             verifier
-                // PactNet 5.0.1 needs an HTTP endpoint before message scenarios. See https://github.com/pact-foundation/pact-net/issues/530.
-                .WithHttpEndpoint(new Uri("http://localhost"))
                 .WithMessages(scenarios => scenarios
                     .Add("an order placed message", builder => Scenario(builder, publishedPlaced))
                     .Add("an order canceled message", builder => Scenario(builder, publishedCanceled))

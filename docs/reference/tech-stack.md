@@ -102,7 +102,7 @@ All versions come from [`src/UI/NCafe.Web/package.json`](https://github.com/fred
 | `Microsoft.AspNetCore.SignalR.Client` | 11.0.0 | The SignalR client for .NET. | Tests that connect to the Barista hub and the Redis backplane. |
 | [Microsoft.Extensions.TimeProvider.Testing](https://learn.microsoft.com/dotnet/standard/datetime/timeprovider-overview) | 11.0.1 | `FakeTimeProvider`, a clock a test controls. | Cashier's domain tests. |
 | [Testcontainers](https://dotnet.testcontainers.org/) (`Testcontainers.RabbitMq`, `Testcontainers.Redis`) | 4.17.0 | Starts real services in Docker containers for a test and removes them after. | `NCafe.Infrastructure.Tests`, against real KurrentDB, Redis and RabbitMQ. |
-| [PactNet](https://github.com/pact-foundation/pact-net) | 5.0.1 | The .NET library for [Pact](https://docs.pact.io/) contract tests. | The message [contract tests](/concepts/contract-testing). |
+| [PactNet](https://github.com/pact-foundation/pact-net) | 5.1.0 | The .NET library for [Pact](https://docs.pact.io/) contract tests. | The message [contract tests](/concepts/contract-testing). |
 | [ArchUnitNET](https://archunitnet.readthedocs.io/) (`TngTech.ArchUnitNET.xUnit`) | 0.13.5 | Tests rules about code structure. | Checks that every `NCafe.Infrastructure` type except `DependencyRegistration` is internal. |
 | [coverlet](https://github.com/coverlet-coverage/coverlet) (`coverlet.collector`, `coverlet.msbuild`) | 10.1.1 | Measures which lines the tests ran. | `coverlet.collector` writes the coverage files of the service workflows. The Domain test projects also reference `coverlet.msbuild`, which no workflow uses. |
 | [Vitest](https://vitest.dev/guide/) | `^5.1.2` | A test runner for code built with Vite. | `npm test` in the web UI. |

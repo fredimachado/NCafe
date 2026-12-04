@@ -28,12 +28,12 @@ public sealed class PactMessageVerifierTests
         var verification = Task.Run(() => PactFiles.VerifyExclusively(() =>
         {
             using var verifier = new PactVerifier("Cashier", new PactVerifierConfig { Outputters = [output] });
-            verifier.WithHttpEndpoint(new Uri("http://localhost"))
+            verifier
                 .WithMessages(scenarios => scenarios.Add(description, builder => builder
                     .WithMetadata(metadata)
                     .WithContent(() => content)))
                 .WithFileSource(pact)
-                // The pact has two interactions; this test registers only interactions[0].
+                // The pact has three interactions; this test registers only interactions[0].
                 .WithFilter(description)
                 .Verify();
         }));

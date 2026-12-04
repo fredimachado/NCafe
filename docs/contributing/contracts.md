@@ -102,22 +102,14 @@ Say Cashier wants to send Barista a new message. The steps are the same for any 
    `Program.cs`, next to the other `Subscribe<...>` calls.
 3. In the pair's consumer test, add one expectation for the new message with a new description,
    such as `"an order ... message"`. Cashier's tests use `MessageExpectations.Expect<T>(...)`. Barista's test writes
-   the `pact.ExpectsToReceive(...)` block in full. Check that the handler sent the right command.
+   the `pact.ExpectsToReceive(...)` block in full. Check that the handler sent the right command. Do not reuse a
+   description in the same test: PactNet keeps only the last expectation with that description, so the earlier one
+   drops out of the pact without an error.
 4. In the pair's provider test, publish an example through `PublishCapture.PublishAsync` and add a
    scenario with exactly the same description:
    `.Add("an order ... message", builder => Scenario(builder, published))`. The description is what links the two
    sides.
 5. Update the pact with `NCAFE_UPDATE_CONTRACTS=true` on the consumer, run the provider tests, and commit.
-
-::: details Deeper: declare interactions in description order
-Every consumer test declares its interactions in alphabetical order of description. PactNet 5.0.1 writes the pact
-file after each interaction, merging it into the file it wrote before, and its merge expects both lists sorted by
-description. Out of order, it can write an interaction twice. Declared as placed, canceled, remake, Barista's test wrote
-"an order canceled message" into `Barista-Cashier.json` twice. `PactFiles.MatchCommitted` now fails when a generated
-pact lists an interaction twice, and says to fix the order. The bug is
-[pact-reference#550](https://github.com/pact-foundation/pact-reference/issues/550), fixed in a later pact_models than
-the one PactNet 5.0.1 ships.
-:::
 
 ## Add a new pair of services
 
@@ -152,8 +144,8 @@ When two services start talking for the first time, set up both test projects, t
    and end with `PactFiles.MatchCommitted(...)` against `PactFiles.Committed("<Consumer>", "<Provider>")`.
 4. Write the provider test in the provider's `Contracts` folder. Capture each message with
    `PublishCapture.PublishAsync(RepositoryFiles.WorkerSettings("<Provider>"), ...)`, so the exchange comes from the
-   provider worker's `appsettings.json`. Verify inside `PactFiles.VerifyExclusively(...)`, call `WithHttpEndpoint`
-   before `WithMessages`, and read the pact with `WithFileSource(PactFiles.Committed(...))`.
+   provider worker's `appsettings.json`. Verify inside `PactFiles.VerifyExclusively(...)`, declare the scenarios
+   with `WithMessages`, and read the pact with `WithFileSource(PactFiles.Committed(...))`.
 5. Run the consumer's tests with `NCAFE_UPDATE_CONTRACTS=true` to create the file. Without the flag, the first run
    fails with "No committed contract at ...".
 6. Make sure the workflows of both services list `contracts/**` in their `paths`, as
@@ -195,9 +187,10 @@ Fix it by adding the `RunSettingsFilePath` line to the test project.
 
 ## The verifier mutex
 
-A provider verification starts a small HTTP server inside the test, and PactNet 5.0.1 picks its port before it binds
-it. When the three API test projects run at the same time, two could pick the same port. So every provider
-verification runs inside `PactFiles.VerifyExclusively`, which holds a named
+A provider verification starts a small HTTP server inside the test. PactNet 5.1.0 moves to the next port when the one
+it chose is taken, but on Windows a start that races another process can still fail with "Access is denied", and
+PactNet does not retry that. When the three API test projects run at the same time, their verifications could start
+servers together. So every provider verification runs inside `PactFiles.VerifyExclusively`, which holds a named
 [mutex](https://learn.microsoft.com/dotnet/standard/threading/mutexes), `Global\NCafe.PactMessageVerifier`. A mutex
 is a lock that only one process can hold at a time, so the verifications take turns.
 

@@ -27,7 +27,9 @@ internal static class PactFiles
         => Assert.True(Environment.GetEnvironmentVariable("PACT_DO_NOT_TRACK") == "true",
             "Set PACT_DO_NOT_TRACK=true in the test host with contracts/contracts.runsettings before calling PactNet.");
 
-    // PactNet chooses a port before binding in WithMessages and closes the listener on disposal.
+    // WithMessages starts an HttpListener on a free port and closes it on disposal. PactNet 5.1.0 moves to the next port
+    // when one is taken, but on Windows a start that races another process can fail with "Access is denied"
+    // (HttpListenerException 5), which it does not retry. The provider tests of all three API test projects take turns.
     public static void VerifyExclusively(Action verify)
     {
         using var mutex = new Mutex(false, MessageVerifierMutexName);
@@ -53,9 +55,6 @@ internal static class PactFiles
 
     public static void MatchCommitted(FileInfo generated, FileInfo committed)
     {
-        var generatedJson = JsonNode.Parse(File.ReadAllText(generated.FullName))!;
-        RequireEachInteractionOnce(generatedJson);
-
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "true")
         {
             committed.Directory!.Create();
@@ -69,28 +68,11 @@ internal static class PactFiles
             Assert.Fail($"No committed contract at {committed.FullName}. {update}");
         }
 
+        var generatedJson = JsonNode.Parse(File.ReadAllText(generated.FullName));
         var committedJson = JsonNode.Parse(File.ReadAllText(committed.FullName));
         if (!JsonNode.DeepEquals(generatedJson, committedJson))
         {
             Assert.Fail($"The consumer's expectations changed: {committed.FullName} no longer matches. {update}");
-        }
-    }
-
-    // PactNet 5.0.1 writes the pact after each verified interaction, merging it into the file it wrote before. Its
-    // pact_models 1.2.8 joins the file's interactions, sorted by description, with the builder's, in declaration order,
-    // as if both were sorted. Declared out of description order, an interaction can be written twice
-    // (pact-foundation/pact-reference#550, fixed in pact_models 1.3.15).
-    private static void RequireEachInteractionOnce(JsonNode pact)
-    {
-        var repeated = pact["interactions"]!.AsArray()
-            .GroupBy(interaction => (string)interaction!["description"]! + interaction["providerStates"]?.ToJsonString())
-            .Where(copies => copies.Count() > 1)
-            .Select(copies => $"\"{copies.First()!["description"]}\"")
-            .ToList();
-        if (repeated.Count > 0)
-        {
-            Assert.Fail($"The generated pact lists {string.Join(", ", repeated)} more than once. " +
-                "Declare the consumer's interactions in description order.");
         }
     }
 

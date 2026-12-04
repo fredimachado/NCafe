@@ -311,17 +311,17 @@ append-only file.
 ### Pact tests fight over a port
 
 - **Symptom.** A provider contract test fails. That is a [Pact](/concepts/contract-testing) test that checks the
-  messages a service sends, and its name starts with `PublishedMessages_Satisfy`. The error says that the Pact message
-  server could not listen on its address. On Windows it reads "Failed to listen on prefix ...
-  conflicts with an existing registration". Or it fails with:
+  messages a service sends, and its name starts with `PublishedMessages_Satisfy`. The error says "Unable to start the
+  internal messaging server", and on Windows the exception inside it reads "Access is denied". Or it fails with:
 
   ```text
   Timed out after 00:02:00 waiting for the Pact message verifier mutex.
   ```
 
-- **Cause.** During a provider test, PactNet 5.0.1 starts a small HTTP server. It picks a free port by scanning up from
-  49152, then binds it a moment later. When the Admin, Barista and Cashier test projects run at the same time, two of
-  them could pick the same port. NCafe prevents this with a named
+- **Cause.** During a provider test, PactNet 5.1.0 starts a small HTTP server. It picks a free port by scanning up from
+  49152 and moves on when that port is taken. On Windows, a start that races another process can still fail with
+  "Access is denied", which PactNet does not retry. The Admin, Barista and Cashier test projects can run at the same
+  time. NCafe prevents this with a named
   [mutex](https://learn.microsoft.com/dotnet/standard/threading/mutexes), `Global\NCafe.PactMessageVerifier`, a lock
   that one process holds at a time. `PactFiles.VerifyExclusively` takes it around every provider verification, so the
   three take turns. It waits up to two minutes for it.
