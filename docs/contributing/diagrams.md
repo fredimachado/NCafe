@@ -174,11 +174,26 @@ change the script too.
 If Playwright says the browser executable does not exist, run `npx playwright install chromium` again.
 :::
 
+## Redraw the web UI's icons
+
+[`tools/icons/render.mjs`](https://github.com/fredimachado/NCafe/blob/main/tools/icons/render.mjs) draws the browser
+tab icon and the two icons the [web app manifest](https://developer.mozilla.org/docs/Web/Progressive_web_apps/Manifest)
+names, from the coffee mark at the top of the sidebar and the theme's colours. It writes `favicon.ico`, `icon-192.png`
+and `icon-512.png` into `src/UI/NCafe.Web/public`. Like the GIF recorder, it uses Playwright's Chromium. From
+`tools/icons`:
+
+```sh
+npm ci
+npx playwright install chromium
+npm run render
+```
+
 <div class="deeper">
 
 **Go deeper:** [Edit this site](/contributing/docs) explains how pages use these images. The scripts are in
-[`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/main/tools/diagrams) and
-[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif).
+[`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/main/tools/diagrams),
+[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif) and
+[`tools/icons`](https://github.com/fredimachado/NCafe/tree/main/tools/icons).
 
 </div>
 

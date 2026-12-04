@@ -15,7 +15,7 @@ keeps its pins in a few places:
 |---|---|
 | .NET SDK | [`global.json`](https://github.com/fredimachado/NCafe/blob/main/global.json) |
 | [NuGet](https://www.nuget.org/) packages for .NET | [`Directory.Packages.props`](https://github.com/fredimachado/NCafe/blob/main/Directory.Packages.props), using [central package management](https://learn.microsoft.com/nuget/consume-packages/central-package-management). Each `.csproj` names a package without a version. |
-| npm packages for JavaScript | `package.json` in [`src/UI/NCafe.Web`](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/package.json), [`docs`](https://github.com/fredimachado/NCafe/blob/main/docs/package.json) and [`tools/demo-gif`](https://github.com/fredimachado/NCafe/blob/main/tools/demo-gif/package.json) |
+| npm packages for JavaScript | `package.json` in [`src/UI/NCafe.Web`](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/package.json), [`docs`](https://github.com/fredimachado/NCafe/blob/main/docs/package.json), [`tools/demo-gif`](https://github.com/fredimachado/NCafe/blob/main/tools/demo-gif/package.json) and [`tools/icons`](https://github.com/fredimachado/NCafe/blob/main/tools/icons/package.json) |
 | Docker images | The `FROM` line of each `Dockerfile`, the `image:` lines of [`infrastructure-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/infrastructure-compose.yaml), and the test fixtures in `NCafe.Infrastructure.Tests` |
 | Node.js | The `node-version` in the workflows and the `node:24-alpine` image |
 
@@ -123,20 +123,10 @@ All versions come from [`src/UI/NCafe.Web/package.json`](https://github.com/fred
 | [EditorConfig](https://editorconfig.org/) | Not applicable | A file that tells editors how to format code. | C# style in `.editorconfig`, such as spaces, braces on their own line and file-scoped namespaces. |
 | [VitePress](https://vitepress.dev/) | 1.6.4 | A site generator that turns Markdown into a website. | This site. |
 | [Mermaid](https://mermaid.js.org/) and [vitepress-plugin-mermaid](https://github.com/emersonbottero/vitepress-plugin-mermaid) | 11.17.2 and 2.0.17 | Draws diagrams from text. | The diagrams on this site. |
-| [Playwright](https://playwright.dev/) | 1.65.2 | Drives a real browser from code. | Records the demo GIF in `tools/demo-gif`. |
+| [Playwright](https://playwright.dev/) | 1.65.2 | Drives a real browser from code. | Records the demo GIF in `tools/demo-gif` and draws the web UI's icons in `tools/icons`. |
 | [ffmpeg](https://ffmpeg.org/) | Not pinned | A command-line tool that converts video. | Turns the recorded video into `images/ncafe-in-action.gif`. |
 
 The diagram scripts in `tools/diagrams` use only Node.js itself, with no packages.
-
-::: details Deeper: packages pinned but not used by the code
-`Directory.Packages.props` pins a few packages that no code uses today:
-
-- `AspNetCore.HealthChecks.EventStore.gRPC` 6.0.1, `AspNetCore.HealthChecks.Rabbitmq` 8.0.2, `NetArchTest.Rules` 1.3.2
-  and `Scrutor` 4.2.2. No project references them.
-- `FluentAssertions` 7.2.2 and `FluentAssertions.Analyzers` 0.34.1. `NCafe.Common.Tests` references them, but its one
-  test uses ArchUnitNET.
-- `Newtonsoft.Json` 13.0.4. `NCafe.Infrastructure` references it, but the code serializes with `System.Text.Json`.
-:::
 
 ## Learn more
 

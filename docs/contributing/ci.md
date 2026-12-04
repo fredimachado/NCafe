@@ -83,11 +83,12 @@ paths are:
 | Admin API | `src/Admin/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `adm-` | `ghcr.io/fredimachado/ncafe-admin-api`, `ghcr.io/fredimachado/ncafe-admin-worker` |
 | Cashier API | `src/Cashier/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `cas-` | `ghcr.io/fredimachado/ncafe-cashier-api`, `ghcr.io/fredimachado/ncafe-cashier-worker` |
 | Barista API | `src/Barista/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**`, `contracts/**` | `bar-` | `ghcr.io/fredimachado/ncafe-barista-api`, `ghcr.io/fredimachado/ncafe-barista-worker` |
-| Gateway | `src/Gateway/**`, `src/Common/**`, `src/Aspire/NCafe.ServiceDefaults/**` | `gw-` | `ghcr.io/fredimachado/ncafe-gateway` |
+| Gateway | `src/Gateway/**`, `src/Aspire/NCafe.ServiceDefaults/**` | `gw-` | `ghcr.io/fredimachado/ncafe-gateway` |
 | Web UI | `src/UI/**` | `ui-` | `ghcr.io/fredimachado/ncafe-web-ui` |
 
-So a change in `src/Common` runs four workflows, and a change to a pact in `contracts/` runs the three that send or
-receive messages. [Change a message contract](/contributing/contracts) explains why.
+So a change in `src/Common` runs the three API workflows but not the gateway's, which uses no Common project. A change
+to a pact in `contracts/` runs the same three, because each of them sends or receives messages.
+[Change a message contract](/contributing/contracts) explains why.
 
 ### The steps of a .NET service workflow
 

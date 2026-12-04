@@ -194,7 +194,7 @@ Each main queue is declared with these arguments:
 | `x-dead-letter-exchange` | `""` | Rejected messages go through the default exchange, which routes by queue name |
 | `x-dead-letter-routing-key` | the dead-letter queue's name | So they land in this queue's dead-letter twin |
 | `x-dead-letter-strategy` | `at-least-once` | RabbitMQ keeps a message until the dead-letter queue has confirmed it |
-| `x-overflow` | `reject-publish` | A full queue refuses new messages instead of dropping old ones. RabbitMQ requires this for `at-least-once` |
+| `x-overflow` | `reject-publish` | RabbitMQ applies `at-least-once` only with this setting; with the default `drop-head` it falls back to at-most-once. The queues set no length limit, so no publish is refused |
 
 The dead-letter queue is a plain quorum queue with no other arguments.
 ([source](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Infrastructure/MessageBrokers/RabbitMQ/RabbitMqConsumerService.cs))
