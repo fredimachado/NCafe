@@ -57,6 +57,20 @@ public sealed class CashierMessagesSubscriberTests
         }
     }
 
+    // JsonRequired refuses a body without OrderItems, but an explicit null still binds. It must fail as an
+    // ArgumentException, which the consumer dead-letters at once, as BaristaOrder does an empty list; a
+    // NullReferenceException would be retried as transient.
+    [Fact]
+    public async Task Placed_WithNullOrderItems_ThrowsArgumentException_AndSendsNothing()
+    {
+        var message = NewMessage() with { OrderItems = null };
+
+        var exception = await Record.ExceptionAsync(() => _subscriber.Handle(message));
+
+        exception.ShouldBeAssignableTo<ArgumentException>();
+        A.CallTo(_mediator).MustNotHaveHappened();
+    }
+
     [Fact]
     public async Task PlacementIgnored_AnnouncesNothing()
     {

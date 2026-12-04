@@ -38,6 +38,22 @@ public class PlaceOrderTests
             .MustHaveHappenedOnceExactly();
     }
 
+    // The consumer dead-letters an ArgumentException at once; a NullReferenceException would be retried as transient.
+    // Null and empty fail the same way.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task WithoutOrderItems_ThrowsArgumentException_AndSavesNothing(int? count)
+    {
+        OrderItem[] items = count is null ? null : [];
+        var command = new PlaceOrder(Guid.NewGuid(), items, "John Doe");
+
+        var exception = await Record.ExceptionAsync(() => _sut.Handle(command, CancellationToken.None));
+
+        exception.ShouldBeAssignableTo<ArgumentException>();
+        A.CallTo(() => _repository.Save(A<BaristaOrder>._)).MustNotHaveHappened();
+    }
+
     [Fact]
     public async Task FirstDelivery_ReturnsTheTicketAtRevisionZeroWithTheStoredPlacementTime()
     {
