@@ -1,4 +1,4 @@
-// Generates looping, script-free animated SVGs (SMIL) of NCafe's flows, for the README.
+// Generates looping, script-free animated SVGs (SMIL) of NCafe's flows, for the README and the docs site.
 // Run: node tools/diagrams/animations.mjs   → rewrites one SVG per scenario in images/
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

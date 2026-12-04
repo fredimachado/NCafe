@@ -38,7 +38,7 @@ public class AdminWebApplicationFactory<TProgram> : WebApplicationFactory<TProgr
                                || d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition() == typeof(IProjectionService<>)))
             {
                 throw new InvalidOperationException(
-                    "The API registered a projection or the outbox relay; they run in the worker (README, \"Workers\").");
+                    "The API registered a projection or the outbox relay; they run in the worker (see https://fredimachado.github.io/NCafe/services/workers).");
             }
         });
     }

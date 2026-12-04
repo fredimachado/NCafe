@@ -4,7 +4,7 @@
 //   npm ci
 //   npx playwright install chromium
 //   npm run record -- <web UI URL> <gateway URL>
-// for example `npm run record -- http://localhost:5173 http://localhost:5000`. Under Aspire, take both URLs from
+// for example `npm run record -- http://localhost:5173 http://localhost:5050`. Under Aspire, take both URLs from
 // the dashboard or `aspire describe` (resources `web-ui` and `gateway`). Needs ffmpeg on the PATH for the GIF.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -25,7 +25,7 @@ const W = 1280, H = 720;
 const products = await getJson('/admin/products');
 const orders = await getJson('/cashier/orders');
 if (products.some(p => p.name === 'Flat white') || orders.length > 0) {
-  console.error('Start from empty data: reset KurrentDB, RabbitMQ and Redis together (see the README), then run again.');
+  console.error('Start from empty data: reset KurrentDB, RabbitMQ and Redis together (see https://fredimachado.github.io/NCafe/operations/reset), then run again.');
   process.exit(1);
 }
 for (const p of [

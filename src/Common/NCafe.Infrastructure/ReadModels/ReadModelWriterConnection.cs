@@ -40,7 +40,8 @@ internal sealed class ReadModelWriterConnection(string connectionString) : IDisp
     // from one seed), keyed writes and keyless CLIENT ID/WAITAOF can go to different servers. Checked at both marks:
     // it is a local read, and it sees endpoints discovered after connect. ArgumentException is permanent in
     // MessageFailureClassifier, so the message is dead-lettered at once with this reason in the log; after fixing the
-    // connection string, move it back with the README shovel. A disconnected or never-connected standalone server
+    // connection string, move it back with the shovel in
+    // https://fredimachado.github.io/NCafe/operations/dead-letters. A disconnected or never-connected standalone server
     // still reports Standalone, so a Redis outage stays a transient failure.
     private void EnsureOneStandaloneEndpoint()
     {

@@ -455,3 +455,8 @@ $RECYCLE.BIN/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+# Documentation site (VitePress)
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/public/images/

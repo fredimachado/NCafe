@@ -122,7 +122,7 @@ internal sealed class EventStoreOutboxRelay(
         {
             _logger.LogError("Group {GroupName} on {Stream} has ResolveLinkTos {Stored}, but the relay needs it enabled so "
                 + "category links resolve to their events. The relay does not consume the group until ResolveLinkTos is "
-                + "enabled; update the existing group in place rather than deleting it. See README, \"Outbox relay\".",
+                + "enabled; update the existing group in place rather than deleting it. See https://fredimachado.github.io/NCafe/operations/parked-events#update-the-group-in-place",
                 _settings.GroupName, _settings.Stream, settings.ResolveLinkTos);
             return null;
         }
@@ -135,7 +135,7 @@ internal sealed class EventStoreOutboxRelay(
             _logger.LogError("Group {GroupName} on {Stream} has MessageTimeout {Stored}, but the relay needs at least {Required} "
                 + "(publish timeout, EventStore:OutboxRelay:MaxRetryDelay and settlement margin). The relay does not consume "
                 + "the group until its message timeout is raised to at least that value; update the existing group in place "
-                + "rather than deleting it. See README, \"Outbox relay\".",
+                + "rather than deleting it. See https://fredimachado.github.io/NCafe/operations/parked-events#update-the-group-in-place",
                 _settings.GroupName, _settings.Stream, settings.MessageTimeout, required);
             return null;
         }
@@ -145,7 +145,7 @@ internal sealed class EventStoreOutboxRelay(
         {
             _logger.LogWarning("Group {GroupName} on {Stream} has MaxRetryCount {Stored}, but EventStore:OutboxRelay:MaxRetryCount is "
                 + "{Configured}. Group settings apply only when the group is created; the relay uses the stored value. "
-                + "See README, \"Outbox relay\".",
+                + "See https://fredimachado.github.io/NCafe/operations/parked-events#update-the-group-in-place",
                 _settings.GroupName, _settings.Stream, stored, _settings.MaxRetryCount);
         }
 
@@ -226,7 +226,7 @@ internal sealed class EventStoreOutboxRelay(
                     if (retryCount >= maxRetryCount)
                     {
                         _logger.LogError(ex, "Parking {EventType} {EventId} for {CorrelationId} after {Attempts} failed publish attempts. "
-                            + "Replay it as described in README, \"Parked events\".",
+                            + "Replay it as described at https://fredimachado.github.io/NCafe/operations/parked-events",
                             eventType, eventId, identity.CorrelationId, retryCount + 1);
                         await subscription.Nack(PersistentSubscriptionNakEventAction.Park, ex.Message, resolved);
                         return;

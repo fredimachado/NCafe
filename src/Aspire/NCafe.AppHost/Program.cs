@@ -27,7 +27,7 @@ var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Ca
     .WaitFor(redis)
     .WithHttpHealthCheck("/alive");
 
-// Two competing instances: one shared queue, one read model, hub messages through Redis (README, 'Several Barista instances').
+// Two competing instances: one shared queue, one read model, hub messages through Redis (see https://fredimachado.github.io/NCafe/services/barista/replicas).
 var baristaApi = builder.AddDotnetProject("barista-api", "../../Barista/NCafe.Barista.Api/NCafe.Barista.Api.csproj")
     .WithReplicas(2)
     .WithReference(eventStore)
