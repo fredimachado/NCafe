@@ -3,6 +3,21 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.2.3
+
+Published 5 December 2026.
+
+- "Deploy with Berthy" says that you need a domain of your own on Cloudflare. A new section, "Make the manifests
+  yours", shows what to change in the manifests, which name the author's domain, Cloudflare account and server. "What
+  Berthy is" explains what the Cloudflare Tunnel gives you: an HTTPS address on your own subdomain, with no port open
+  on the server.
+- A new section, "Deploy without a domain", runs NCafe in a `private` environment with no domain and no Cloudflare
+  account. A small proxy puts the web UI, the gateway and the Aspire dashboard on the server's loopback, and an SSH
+  tunnel brings them to your machine.
+- "Look inside" has new parts on reading the apps' logs with `berthy logs`, and on Berthy's terminal UI, with pictures
+  of its tabs.
+- A new section, "Stop and start again", stops every app and keeps the data, and says how to bring them back.
+
 ## 1.2.2
 
 Published 5 December 2026.
