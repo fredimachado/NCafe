@@ -285,9 +285,12 @@ All paths go to the Cashier base address.
 | **Remake** on a row, then **Remake order** | `POST /orders/remake` | `{orderId, version}` | `{version, remake}` |
 :::
 
-The **Take payment** dialog has four buttons. **Charge** shows the total, for example **Charge $4.50**, and sends the
+The **Take payment** dialog has five buttons. **Charge** shows the total, for example **Charge $4.50**, and sends the
 token `tok_approve`. **Use declining test card** sends `tok_decline`.
-**Use refund-failing test card** sends `tok_refund_fail`. **Pay later** closes the dialog. No real money moves.
+**Use refund-failing test card** sends `tok_refund_fail`. **Use unreachable test card** sends `tok_unreachable`.
+**Pay later** closes the dialog. No real money moves. When the payment fails with a server error or a lost connection,
+the dialog closes and the Orders list reloads: Cashier may have stored the charge request, which moved the order's
+version on.
 [Payment](/services/cashier/payment) explains the fake card gateway.
 
 The Orders list shows buttons by state. **Take payment** appears for an Unpaid or Declined order that is not canceled.

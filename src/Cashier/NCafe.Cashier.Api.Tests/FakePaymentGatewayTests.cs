@@ -98,6 +98,31 @@ public class FakePaymentGatewayTests
         elsewhere.ShouldBe(first);
     }
 
+    [Fact]
+    public async Task UnreachableToken_ThrowsTheFirstTimeAndApprovesWhenSentAgain()
+    {
+        var request = Request(FakePaymentGateway.UnreachableToken, $"{Guid.NewGuid():N}-1");
+        var gateway = new FakePaymentGateway();
+
+        var exception = await Should.ThrowAsync<HttpRequestException>(() => gateway.Charge(request, CancellationToken.None));
+        var again = await gateway.Charge(request, CancellationToken.None);
+
+        exception.Message.ShouldBe("Payment gateway unreachable (test card).");
+        again.ShouldBe(new PaymentResult.Approved($"fake-{request.IdempotencyKey}"));
+    }
+
+    [Fact]
+    public async Task UnreachableToken_FailsOncePerKey()
+    {
+        var gateway = new FakePaymentGateway();
+        var first = Request(FakePaymentGateway.UnreachableToken, $"{Guid.NewGuid():N}-1");
+        var second = Request(FakePaymentGateway.UnreachableToken, $"{Guid.NewGuid():N}-1");
+
+        await Should.ThrowAsync<HttpRequestException>(() => gateway.Charge(first, CancellationToken.None));
+
+        await Should.ThrowAsync<HttpRequestException>(() => gateway.Charge(second, CancellationToken.None));
+    }
+
     private static PaymentRequest Request(string token, string key = Key) => new(key, 9m, new PaymentToken(token));
 
     private static RefundRequest Refund(string chargeReference, int attempt) =>

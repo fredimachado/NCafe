@@ -104,6 +104,9 @@ Funcionava, mas quebrava a regra. O NCafe passou a usar mensagens por estes moti
 - Cashier e Barista já conversam pelo RabbitMQ, então todo o tráfego entre serviços usa um só transporte.
 :::
 
+Hoje só a revisão de código garante essa regra. [Segurança num sistema de verdade](/pt-BR/beyond/security) mostra como
+o broker e o Redis também poderiam garanti-la.
+
 ## Conversar sem esperar {#talking-without-waiting}
 
 Os serviços do NCafe nunca chamam as APIs uns dos outros. Eles mandam mensagens pelo
@@ -113,6 +116,10 @@ nem quer saber se o Barista está rodando. A mensagem espera na fila do Barista 
 É o que faz a cafeteria de Gregor Hohpe. O caixa escreve o pedido no copo e segue em frente. Isso também significa que
 cada serviço pode ser parado, reiniciado ou escalado sem que os outros percebam, tirando as mensagens que chegam um
 pouco depois.
+
+[Sagas](/pt-BR/concepts/sagas) explica como um processo que atravessa serviços funciona sem uma transação
+compartilhada. [Chamar outro serviço diretamente](/pt-BR/beyond/calling-services) mostra o que acrescentar quando um
+serviço precisa esperar uma resposta.
 
 ## Quanto custa {#what-it-costs}
 
@@ -131,6 +138,9 @@ Microsserviços não são de graça. O NCafe mostra os custos com a mesma clarez
 
 Para um café de verdade desse tamanho, um monolito seria mais simples. O NCafe é dividido de propósito, para você ver
 esses problemas e as soluções deles numa base de código pequena.
+
+[Onde dividir os serviços](/pt-BR/beyond/boundaries) mostra como escolher as linhas entre os serviços e os sinais de
+que elas foram traçadas no lugar errado.
 
 ## Para saber mais {#learn-more}
 

@@ -196,6 +196,9 @@ projection code is
 
 </div>
 
+A broker that keeps messages after they are read would let Cashier replay the menu instead.
+[Queues and logs](/beyond/log-brokers) compares the two kinds of broker.
+
 ## Learn more
 
 - Docker, [docker compose down](https://docs.docker.com/reference/cli/docker/compose/down/)

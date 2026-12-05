@@ -392,6 +392,9 @@ A change to a Compose file or to a data store's settings reaches the server with
 would recreate a data store's container, Berthy refuses until you add `--allow-recreate`. The data stays in the volume,
 but the store is down while its container is replaced.
 
+[Deploying without downtime](/beyond/deploying) explains what runs side by side during a deploy, and what a real
+system does so old and new versions get along.
+
 ## Look inside
 
 Berthy shows the apps' logs and the server's numbers, at the command line or in its terminal UI. The Aspire dashboard

@@ -53,9 +53,12 @@ e a resposta dele depende só do token que você envia:
 | `tok_approve`, ou qualquer outro token | **Charge**, que mostra o total | Approved | Refunded |
 | `tok_decline` | **Use declining test card** | Declined, `Card declined (test card).` | Não chega a acontecer, nada foi pago |
 | `tok_refund_fail` | **Use refund-failing test card** | Approved | O primeiro reembolso falha com `Refund failed (test card).`, os seguintes funcionam |
+| `tok_unreachable` | **Use unreachable test card** | A primeira chamada falha como se o gateway estivesse fora de alcance. Enviada de novo, Approved | Refunded |
 
-O falso não guarda memória. Enviada duas vezes, a mesma requisição recebe a mesma resposta, em qualquer cópia da API e
-depois de um reinício. Isso faz ele se comportar como um gateway que respeita chaves de idempotência. **Pay later**
+O falso não guarda memória, com uma exceção. Enviada duas vezes, a mesma requisição recebe a mesma resposta, em qualquer
+cópia da API e depois de um reinício. Isso faz ele se comportar como um gateway que respeita chaves de idempotência. O
+cartão inalcançável é a exceção: o falso lembra, até parar, de cada chave de cobrança que já fez falhar uma vez, então a
+próxima chamada com essa chave passa. Assim você vê uma [cobrança sem resposta](#unresolved-charges) ser resolvida. **Pay later**
 fecha o diálogo, e **Take payment** na linha do pedido o abre de novo.
 
 ## Uma chamada de pagamento {#one-pay-call}
@@ -141,6 +144,10 @@ receber.
 Enquanto uma cobrança está sem resposta, um token novo enviado com **Take payment** é ignorado. O Cashier repete a
 requisição exatamente como foi guardada, porque o gateway só promete a primeira resposta para a mesma chave e o mesmo
 token.
+
+Você pode criar uma com **Use unreachable test card**. O caixa vê "Couldn't take payment from {nome}", o diálogo fecha e
+a linha continua **Unpaid**. Clique em **Take payment** de novo e aperte qualquer botão: o Cashier reenvia a requisição
+guardada, com o token do cartão inalcançável, e desta vez o falso aprova.
 
 ::: details Para ir mais fundo: a história da resposta perdida, passo a passo
 1. O caixa clica em **Charge** para o latte do Sam. O Cashier guarda `OrderChargeRequested`, tentativa 1, com o token

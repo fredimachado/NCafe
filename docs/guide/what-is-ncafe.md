@@ -72,9 +72,11 @@ NCafe is sample code. Its author built it as a sandbox to practice these ideas, 
 
 - **There is no login.** Anyone who can open the pages can use every screen. Authentication is left out on purpose,
   because it would add a lot of code without teaching anything about the ideas above.
+  [Security in a real system](/beyond/security) says what a real system would add.
 - **Payment is fake.** A payment gateway is the outside service that charges a card. Cashier uses a built-in fake one
   instead. It approves every card except one test card that it declines on purpose. A second test card is approved,
-  but its first refund fails. No real money moves.
+  but its first refund fails. With a third, the first charge fails as if the gateway could not be reached. No real
+  money moves.
 - **Data can be thrown away.** NCafe does not upgrade old data. When the data format changes, you delete everything
   and start again. [Reset and rebuild data](/operations/reset) shows how.
 

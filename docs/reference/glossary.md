@@ -64,17 +64,29 @@ idempotent. Both NCafe's outbox relays and its RabbitMQ consumers work this way.
 [RabbitMQ: reliability](https://www.rabbitmq.com/docs/reliability). See
 [Duplicates and idempotency](/concepts/idempotency).
 
+### Audit trail
+A record of who changed what and when. NCafe's events already record every change and when it happened, and nothing
+edits them. Without login, they cannot say who made the change. [Wikipedia](https://en.wikipedia.org/wiki/Audit_trail).
+See [Security in a real system](/beyond/security#an-audit-trail-for-free).
+
 ## B
 
 ### Backoff
 Waiting a little longer after each failed try before trying again, often doubling the wait each time (exponential
-backoff). The outbox relay waits 1, 2, 4, 8 and 16 seconds, then 30 seconds. [Wikipedia](https://en.wikipedia.org/wiki/Exponential_backoff).
-See [The outbox](/concepts/outbox).
+backoff). The outbox relay waits 1, 2, 4, 8 and 16 seconds, then 30 seconds. Retries between services usually add
+[jitter](#jitter) to the wait. [Wikipedia](https://en.wikipedia.org/wiki/Exponential_backoff). See
+[The outbox](/concepts/outbox) and [Calling another service directly](/beyond/calling-services).
 
 ### Backplane
 A shared channel that lets several copies of a SignalR server send live updates to each other's clients. NCafe uses
 Redis as the backplane for its two Barista copies. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane).
 See [Two Barista instances](/services/barista/replicas).
+
+### Backpressure
+A signal that flows from a slow consumer back to the producer feeding it, saying "slow down". RabbitMQ does it with
+alarms and flow control, which block publishers. In NCafe it reaches only the outbox relays, so the cashier keeps
+placing orders. [RabbitMQ: flow control](https://www.rabbitmq.com/docs/flow-control). See
+[Load and backpressure](/beyond/load).
 
 ### Berthy
 A tool that deploys apps to your own Linux servers: image apps as Docker Swarm services and data stores as Docker Compose
@@ -90,6 +102,12 @@ key are copied into the queue. [RabbitMQ tutorial](https://www.rabbitmq.com/tuto
 The part of a business one service is responsible for, inside which each word has one exact meaning. Cashier's "order"
 and Barista's "order" are different things. [Martin Fowler](https://martinfowler.com/bliki/BoundedContext.html). See
 [Microservices](/concepts/microservices).
+
+### Bulkhead
+Giving each dependency its own limited pool of connections or concurrent calls, like the watertight compartments in a
+ship. If one dependency hangs, it uses up only its own pool, and other requests keep working.
+[Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/bulkhead). See
+[Calling another service directly](/beyond/calling-services).
 
 ## C
 
@@ -108,12 +126,24 @@ the late placement is then ignored. See [Barista](/services/barista/).
 A placed order the cashier canceled. Cashier stores `OrderCanceled`, refunds the payment if there was one, and tells
 Barista. A cancel is final. See [Cancel and refund](/services/cashier/cancel-and-refund).
 
+### Cascading failure
+A failure that spreads from one service to the ones that call it. A hung dependency holds every request that waits on
+it, the caller runs out of connections or threads, and then its own callers wait too.
+[Google SRE book: addressing cascading failures](https://sre.google/sre-book/addressing-cascading-failures/). See
+[Calling another service directly](/beyond/calling-services).
+
 ### Category stream
 A KurrentDB stream that links every event from all streams of one kind, named `$ce-` plus the kind. `$ce-order` holds
 the events of every `order-{id}` stream. A [system projection](#system-projection) builds it. Projections and outbox
 relays read category streams.
 [KurrentDB: system projections](https://docs.kurrent.io/server/v26.0/features/projections/system.html). See
 [Event sourcing](/concepts/event-sourcing).
+
+### Change data capture
+Reading every change a database makes from its own log and turning each one into a message. Tools such as Debezium do
+this, which makes them a ready-made outbox relay. NCafe does not need one, because its relay subscribes to the events
+themselves. Often shortened to CDC. [Wikipedia](https://en.wikipedia.org/wiki/Change_data_capture). See
+[Queues and logs](/beyond/log-brokers).
 
 ### Charge request
 The `OrderChargeRequested` event Cashier stores before it asks the payment gateway to charge a card. If the answer is
@@ -123,6 +153,18 @@ lost, the stored request lets Cashier ask again with the same key. See [Payment]
 A projection's bookmark. It is the position of the last event the projection applied, so after a restart it carries on
 from there. NCafe stores it in Redis next to the read models, in a `$checkpoint` field, and writes both together. See
 [Projections and read models](/concepts/projections).
+
+### Choreography
+A way to run a saga with no one in charge. Each service listens for messages, does its own part and announces what
+happened. NCafe's order works this way: there is no order coordinator anywhere in the code.
+[Microsoft Learn: saga pattern](https://learn.microsoft.com/azure/architecture/patterns/saga). See
+[Sagas](/concepts/sagas#choreography-and-orchestration).
+
+### Circuit breaker
+A guard around calls to a dependency that stops calling it for a while after too many failures. While the breaker is
+open, calls fail at once. After a break, one trial call decides whether it closes again.
+[Martin Fowler](https://martinfowler.com/bliki/CircuitBreaker.html). See
+[Calling another service directly](/beyond/calling-services).
 
 ### Clean Architecture
 A way to arrange code in layers so that business rules depend on nothing technical, and technical code depends on the
@@ -141,9 +183,10 @@ to act, and saves the new events. [Martin Fowler: CQRS](https://martinfowler.com
 [CQRS](/concepts/cqrs).
 
 ### Compensation
-Undoing the effect of an earlier step with a new step, instead of rolling it back. A refund compensates a charge.
+Undoing the effect of an earlier step with a new step, instead of rolling it back. A refund compensates a charge. A
+[saga](#saga) compensates this way, because its earlier steps are already committed.
 [Microsoft Learn: compensating transaction](https://learn.microsoft.com/azure/architecture/patterns/compensating-transaction).
-See [Cancel and refund](/services/cashier/cancel-and-refund).
+See [Cancel and refund](/services/cashier/cancel-and-refund) and [Sagas](/concepts/sagas).
 
 ### Competing consumers
 Several copies of a service reading from one queue, so each message goes to exactly one of them. NCafe's two Barista
@@ -186,6 +229,12 @@ Short for command query responsibility segregation. It means using one model to 
 read it. In NCafe, commands work with aggregates in KurrentDB and queries read prepared data in Redis.
 [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/cqrs). See [CQRS](/concepts/cqrs).
 
+### Crypto-shredding
+Encrypting each person's data with a key of their own, kept in a separate store. To erase the person, you delete the
+key, and every copy of the encrypted data becomes unreadable without touching the event log. NCafe does not encrypt the
+customer's name. [Wikipedia](https://en.wikipedia.org/wiki/Crypto-shredding). See
+[Personal data in an event log](/beyond/personal-data).
+
 ## D
 
 ### Dashboard
@@ -208,6 +257,12 @@ service in NCafe. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/exte
 Making business code depend on interfaces (such as `IRepository`) and letting technical code implement them, so the
 business code never depends on KurrentDB or Redis directly. [Wikipedia](https://en.wikipedia.org/wiki/Dependency_inversion_principle).
 See [Clean Architecture](/concepts/clean-architecture).
+
+### Distributed monolith
+A system split into services that still cannot change or run apart, for example because they deploy together, call
+each other in chains or share tables. It has the costs of microservices without the freedom.
+[Microsoft Learn: identify microservice boundaries](https://learn.microsoft.com/azure/architecture/microservices/model/microservice-boundaries).
+See [Where to split services](/beyond/boundaries).
 
 ### Docker Compose
 A tool that starts several containers from one YAML file. NCafe has `infrastructure-compose.yaml` and
@@ -245,6 +300,12 @@ A fact about something that already happened, named in the past tense, such as `
 never changed. [Martin Fowler: domain event](https://martinfowler.com/eaaDev/DomainEvent.html). See
 [Event sourcing](/concepts/event-sourcing).
 
+### Event-carried state transfer
+Putting the data the receiver needs into the message, so it keeps its own copy and never calls back. Cashier's menu is
+built this way from Admin's product messages. The copy is only eventually consistent.
+[Martin Fowler: what do you mean by "event-driven"?](https://martinfowler.com/articles/201701-event-driven.html). See
+[Messaging with RabbitMQ](/concepts/messaging#what-a-message-carries).
+
 ### Event sourcing
 Storing the full list of events as the record of truth, and rebuilding the current state by replaying them.
 [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/event-sourcing). See
@@ -254,8 +315,9 @@ Storing the full list of events as the record of truth, and rebuilding the curre
 A database built to store streams of events. NCafe uses [KurrentDB](#kurrentdb).
 
 ### Eventual consistency
-A read model or copy may lag a moment behind the latest write, but it catches up. NCafe's screens are written to cope
-with that lag. [Wikipedia](https://en.wikipedia.org/wiki/Eventual_consistency). See
+A read model or copy may lag a moment behind the latest write, but if writes stop, every copy reaches the same state.
+In NCafe everything outside one stream works this way, and the screens are written to cope with the lag.
+[Wikipedia](https://en.wikipedia.org/wiki/Eventual_consistency). See [Eventual consistency](/concepts/consistency) and
 [Projections and read models](/concepts/projections).
 
 ### Exchange
@@ -263,11 +325,29 @@ The RabbitMQ object a service publishes to. It routes each message to the queues
 exchange per publishing service: `admin`, `cashier` and `barista`. [RabbitMQ tutorial](https://www.rabbitmq.com/tutorials/tutorial-five-dotnet).
 See [Messaging with RabbitMQ](/concepts/messaging).
 
+### Expand and contract
+Changing a shared shape in three deploys while the old and new versions both run. First add the new form next to the
+old one, then move every reader to it, then remove the old form. Also called parallel change.
+[Martin Fowler: parallel change](https://martinfowler.com/bliki/ParallelChange.html). See
+[Deploying without downtime](/beyond/deploying#expand-and-contract).
+
 ## F
 
 ### Fake payment gateway
 Cashier's built-in pretend card processor. It approves every card except the test tokens `tok_decline` (declined) and
 `tok_refund_fail` (approved, but its first refund fails). No money moves. See [Payment](/services/cashier/payment).
+
+### Fallback
+What a caller does when a call fails anyway, such as showing a cached value. A payment has no honest fallback answer,
+so NCafe's fallback is a different path: **Pay later** in the payment dialog.
+[Polly: fallback](https://www.pollydocs.org/strategies/fallback.html). See
+[Calling another service directly](/beyond/calling-services).
+
+### Feature flag
+A setting that turns a piece of code on or off while the program runs. It lets you deploy new code switched off and
+release it later, or turn it off without a new deploy. NCafe has none.
+[Martin Fowler: feature toggles](https://martinfowler.com/articles/feature-toggles.html). See
+[Deploying without downtime](/beyond/deploying#feature-flags).
 
 ### fsync
 Forcing data that a program wrote to actually reach the disk, so it survives a crash. Cashier's catalog writes wait for
@@ -303,8 +383,15 @@ See [Projections and read models](/concepts/projections).
 
 ### Health check
 An endpoint that says whether a service is alive. Every NCafe .NET service answers `/healthz`, and also `/health`
-and `/alive` in Development. Container health checks under Berthy call `/healthz`. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
-See [Run with Aspire](/run/aspire).
+and `/alive` in Development. Container health checks under Berthy call `/healthz`. A [liveness check](#liveness-check)
+and a [readiness check](#readiness-check) ask different questions. [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks).
+See [Run with Aspire](/run/aspire) and [What to watch in production](/beyond/monitoring#liveness-readiness-and-startup).
+
+### High availability
+Keeping a system running while one server fails, with no restore. Each store runs on several servers, usually three,
+and accepts a write only when a majority has it. It is not a backup: a bug that deletes data deletes it on every copy.
+NCafe runs every store as a single server. [Wikipedia](https://en.wikipedia.org/wiki/High_availability). See
+[Backups and high availability](/beyond/backup#high-availability).
 
 ### Hosted service
 Code that ASP.NET Core starts with the app and runs in the background, such as a projection, an outbox relay or a
@@ -345,6 +432,12 @@ an integration message on RabbitMQ. See [Microservices](/concepts/microservices)
 
 ## J
 
+### Jitter
+A random amount added to each wait between retries. Without it, many clients that failed at the same moment all retry
+at the same moment, again and again.
+[Amazon Builders' Library: timeouts, retries and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/).
+See [Calling another service directly](/beyond/calling-services).
+
 ### JSON
 A text format for data, with names and values in curly braces, such as `{ "orderId": "...", "version": 3 }`. NCafe's
 HTTP bodies, messages, events and read models are all JSON. [Wikipedia](https://en.wikipedia.org/wiki/JSON). See
@@ -364,10 +457,46 @@ variables that `dotnet run` uses, such as `http://localhost:5020` for the Cashie
 [Microsoft Learn: environments and launchSettings.json](https://learn.microsoft.com/aspnet/core/fundamentals/environments).
 See [Run the pieces yourself](/run/standalone).
 
+### Least privilege
+Giving each user or service only the rights its job needs. Today every NCafe service logs in to RabbitMQ and Redis as
+the same user, and KurrentDB has no users. With one limited user per service, the stores would enforce the integration
+rule. [Wikipedia](https://en.wikipedia.org/wiki/Principle_of_least_privilege). See
+[Security in a real system](/beyond/security).
+
 ### Ledger
 On the Barista page, what this screen learned itself, such as announced tickets, starts, completions, cancels and
 refused writes. It is kept beside the last fetched list so a lagging GET cannot undo it. See
 [How the Barista board stays right](/services/web-ui/barista-board).
+
+### Little's law
+In a steady system, the average number of items waiting equals the rate they arrive times the average time each one
+waits. Turned around, it gives the wait: the backlog divided by how fast it is worked off.
+[Wikipedia](https://en.wikipedia.org/wiki/Little%27s_law). See [Load and backpressure](/beyond/load).
+
+### Liveness check
+A health check that answers whether a program is stuck for good. If the answer is no, the platform kills the program
+and starts a new one, so the check should look only at the program itself, never at its stores. NCafe's `/alive` is
+one. [Kubernetes: liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/).
+See [What to watch in production](/beyond/monitoring#liveness-readiness-and-startup).
+
+### Load shedding
+Refusing some work on purpose when the whole system is overloaded, so the rest still gets served. The service answers
+at once with 503, often with a `Retry-After` header. Good shedding drops the least important work first.
+[Google SRE book: handling overload](https://sre.google/sre-book/handling-overload/). See
+[Load and backpressure](/beyond/load).
+
+### Log broker
+A message broker that appends each message to a log and keeps it after it is read. Each reader keeps its own
+[offset](#offset), so a new reader can start from the beginning and replay the history. Apache Kafka and RabbitMQ
+Streams work this way. NCafe uses queues instead. [Apache Kafka: introduction](https://kafka.apache.org/intro). See
+[Queues and logs](/beyond/log-brokers).
+
+### Log compaction
+A way to keep a log small by keeping at least the last message for each key and dropping older ones. A compacted topic
+keyed by product id holds the latest version of every product. A message with a key and an empty value is a
+[tombstone](#tombstone) that deletes the key.
+[Confluent: log compaction](https://docs.confluent.io/kafka/design/log_compaction.html). See
+[Queues and logs](/beyond/log-brokers#retention-and-compaction).
 
 ### Lua script
 A small program Redis runs as one step, with no other command in between. NCafe uses Lua scripts to write a read model
@@ -403,9 +532,15 @@ Building one system as several small services that each own their data and talk 
 ASP.NET Core's short way to declare HTTP endpoints in `Program.cs`, such as `app.MapPost("/orders/place", ...)`.
 [Microsoft Learn](https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis). See [HTTP APIs](/concepts/http-apis).
 
+### Modular monolith
+One program, deployed as one unit, whose code is split into modules along business lines. Each module owns its data,
+and the others reach it only through its public interface or its events. A module can be lifted out into a service
+later. [Martin Fowler: MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html). See
+[Where to split services](/beyond/boundaries#start-with-a-modular-monolith).
+
 ### Monolith
 A system built as one program with one database. [Wikipedia](https://en.wikipedia.org/wiki/Monolithic_application). See
-[Microservices](/concepts/microservices).
+[Microservices](/concepts/microservices) and [Where to split services](/beyond/boundaries).
 
 ## O
 
@@ -413,6 +548,17 @@ A system built as one program with one database. [Wikipedia](https://en.wikipedi
 Being able to tell what a running system is doing from the logs, metrics and traces it reports.
 [OpenTelemetry: observability primer](https://opentelemetry.io/docs/concepts/observability-primer/). See
 [Observability](/concepts/observability).
+
+### Offset
+A reader's position in a log, like a bookmark. Reading does not remove anything, so a reader can move its offset back
+and read old messages again. The checkpoints of NCafe's projections play the same role in KurrentDB.
+[RabbitMQ: streams](https://www.rabbitmq.com/docs/streams). See [Queues and logs](/beyond/log-brokers).
+
+### OpenID Connect
+A standard login protocol built on OAuth 2.0. An identity provider checks the person's password and gives the app a
+signed access token that says who they are and which roles they have. NCafe has no login, and this is the usual way to
+add one. [OpenID Foundation: how OpenID Connect works](https://openid.net/developers/how-connect-works/). See
+[Security in a real system](/beyond/security).
 
 ### OpenTelemetry
 An open standard and set of libraries for logs, metrics and traces. NCafe's services report through it, and the Aspire
@@ -428,6 +574,12 @@ telemetry to the Aspire dashboard, which Berthy's agent cannot reach by itself.
 Letting anyone try to write, and rejecting a write if the data changed since the writer read it. NCafe compares versions
 and answers 409 Conflict. [Wikipedia](https://en.wikipedia.org/wiki/Optimistic_concurrency_control). See
 [Versions and conflicts](/concepts/concurrency).
+
+### Orchestration
+A way to run a saga where one component, the orchestrator, knows the whole flow. It sends each service a command, waits
+for the answer and decides the next step. NCafe does not use it.
+[microservices.io: saga](https://microservices.io/patterns/data/saga.html). See
+[Sagas](/concepts/sagas#choreography-and-orchestration).
 
 ### Order progress message
 Barista's message to Cashier that an order moved on: `OrderPreparationStartedMessage` or `OrderPreparedMessage`. Each
@@ -493,6 +645,12 @@ A standard JSON shape for HTTP errors, defined in RFC 9457, with `type`, `title`
 `/problems/version-conflict` for version conflicts. [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457). See
 [HTTP APIs](/concepts/http-apis).
 
+### Process manager
+A component that keeps the state of each running process, receives every message about it, and decides the next step
+from that state. An orchestrator is usually built as one. Some frameworks, such as NServiceBus, call such a class a
+saga. [Enterprise Integration Patterns](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html).
+See [Sagas](/concepts/sagas#choreography-and-orchestration).
+
 ### Product catalog
 Cashier's own copy of Admin's products, kept from product messages in the Redis hash `cashier:product`. See
 [Product catalog](/services/cashier/catalog).
@@ -505,6 +663,17 @@ seen. See [Product catalog](/services/cashier/catalog).
 Background code that reads events and keeps a read model up to date. Each worker runs one.
 [Microsoft Learn: materialized view](https://learn.microsoft.com/azure/architecture/patterns/materialized-view). See
 [Projections and read models](/concepts/projections).
+
+### Projection lag
+How far a read model is behind its events. In NCafe it is the last event number of the category stream minus the
+projection's checkpoint. A short lag is normal. Lag that only grows means a projection is stuck. See
+[What to watch in production](/beyond/monitoring).
+
+### Published language
+A shared, documented format that services use to talk to each other, a term from domain-driven design. NCafe's
+integration messages are one. Each service maps its private events to them, so it can change its events freely.
+[Domain Language: DDD reference](https://www.domainlanguage.com/ddd/reference/). See
+[Messaging with RabbitMQ](/concepts/messaging#what-a-message-carries).
 
 ### Publisher confirms
 RabbitMQ telling the publisher "I have safely received your message". NCafe's relay acknowledges an event only after
@@ -530,6 +699,12 @@ NCafe queues are quorum queues. [RabbitMQ](https://www.rabbitmq.com/docs/quorum-
 ### RabbitMQ
 The message broker NCafe uses. [rabbitmq.com](https://www.rabbitmq.com/). See [Messaging with RabbitMQ](/concepts/messaging).
 
+### Rate limiting
+Capping how many requests a client may make in a period of time. ASP.NET Core and YARP both have rate limiters.
+ASP.NET Core answers a rejected request with 503 unless you set it to 429 Too Many Requests. NCafe has no rate limit.
+[Microsoft Learn](https://learn.microsoft.com/aspnet/core/performance/rate-limit). See
+[Load and backpressure](/beyond/load).
+
 ### React
 A JavaScript library for building user interfaces from components. NCafe's web UI is written in React.
 [react.dev](https://react.dev/). See [Web UI](/services/web-ui/).
@@ -539,8 +714,26 @@ Data prepared for reading, in the shape a screen needs, such as the list of open
 models in Redis hashes. [Microsoft Learn: materialized view](https://learn.microsoft.com/azure/architecture/patterns/materialized-view).
 See [Projections and read models](/concepts/projections).
 
+### Read-your-writes
+The guarantee that after you write, your own reads never show the state before your write. NCafe's read models do not
+give it, so each screen keeps the answer to its own change until the read model reaches that version.
+[Jepsen](https://jepsen.io/consistency/models/read-your-writes). See
+[Eventual consistency](/concepts/consistency#read-your-own-writes).
+
+### Readiness check
+A health check that answers whether a program can take work right now. If the answer is no, the platform sends it no
+traffic but does not restart it, so the check may look at the program's stores. NCafe's `/health` behaves like one.
+[Kubernetes: liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/).
+See [What to watch in production](/beyond/monitoring#liveness-readiness-and-startup).
+
 ### Ready for pickup
 A Cashier order that is Completed and Paid, waiting for its customer. See [Pickup](/services/cashier/pickup).
+
+### Reconciliation
+Regularly comparing your own records with an outside system's, such as a payment provider's list of charges and
+refunds, and fixing each difference. It catches records that are wrong, which no timeout can see. NCafe has none.
+[Stripe: payout reconciliation report](https://docs.stripe.com/reports/payout-reconciliation). See
+[Processes that never finish](/beyond/deadlines#reconciliation) and [Backups and high availability](/beyond/backup).
 
 ### Redelivery
 The broker sending a message again because it was not acknowledged, for example after a crash. Handlers must be
@@ -567,16 +760,58 @@ it, so a late message about an older drink is ignored. See [Remake](/services/ca
 ### Replica
 One of several running copies of the same service. Barista runs two. See [Two Barista instances](/services/barista/replicas).
 
+### Retry budget
+A cap on retries as a share of all requests, such as 10 percent. When the budget runs out, a call fails at once instead
+of retrying, which stops a [retry storm](#retry-storm).
+[Google SRE book: handling overload](https://sre.google/sre-book/handling-overload/). See
+[Calling another service directly](/beyond/calling-services).
+
+### Retry storm
+Retries that multiply across layers at the moment a service struggles. If three layers each try a failing call 3 times,
+one click becomes 27 calls, which can keep the service down.
+[Microsoft Learn: Retry Storm antipattern](https://learn.microsoft.com/azure/architecture/antipatterns/retry-storm/).
+See [Calling another service directly](/beyond/calling-services).
+
 ### Reverse proxy
 A server that receives requests and forwards them to other servers. NCafe's gateway is one.
 [Wikipedia](https://en.wikipedia.org/wiki/Reverse_proxy). See [Gateway](/services/gateway).
+
+### Rolling deploy
+Replacing a service's copies one at a time: start a new copy, wait until it is healthy, send it traffic, then stop an
+old copy. Old and new versions run side by side meanwhile. Berthy deploys NCafe's services this way.
+[Docker docs: rolling updates](https://docs.docker.com/engine/swarm/swarm-tutorial/rolling-update/). See
+[Deploying without downtime](/beyond/deploying).
 
 ### Routing key
 A label on a RabbitMQ message that the exchange uses to pick queues. NCafe uses the message type name in snake_case,
 such as `order_placed_message`. [RabbitMQ tutorial](https://www.rabbitmq.com/tutorials/tutorial-four-dotnet). See
 [Messaging with RabbitMQ](/concepts/messaging).
 
+### RPO and RTO
+Two numbers for a backup plan. The recovery point objective (RPO) is how much recent data you can afford to lose,
+measured in time. The recovery time objective (RTO) is how long you can afford to be down while you restore.
+[Wikipedia: disaster recovery](https://en.wikipedia.org/wiki/Disaster_recovery). See
+[Backups and high availability](/beyond/backup#rpo-and-rto).
+
 ## S
+
+### Saga
+A business process made of local transactions, one per service, each one triggering the next, usually with a message.
+It cannot roll back steps that are already committed, so it runs compensating actions instead. NCafe's order is a saga
+across Cashier and Barista. [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/saga). See
+[Sagas](/concepts/sagas).
+
+### Scavenge
+A KurrentDB operation that removes deleted and expired events from the database files. Until it runs, those events are
+still on disk and readable through `$all`. You start it yourself, on each node of a cluster.
+[KurrentDB: scavenging](https://docs.kurrent.io/server/v26.0/operations/scavenge.html). See
+[Personal data in an event log](/beyond/personal-data).
+
+### Scheduled message
+A message the broker holds back and delivers at a set time, such as "at 10:30, check order 42". Its handler acts only
+if the process is still waiting. Also called a delayed message. RabbitMQ 4.4's quorum queues support it, but NCafe does
+not use it. [Particular: saga timeouts](https://docs.particular.net/nservicebus/sagas/timeouts). See
+[Processes that never finish](/beyond/deadlines#scheduled-messages).
 
 ### Service discovery
 Finding another service's address by name instead of hard-coding it. Aspire supplies the addresses, and the gateway
@@ -587,9 +822,27 @@ looks them up. With no address set, it asks DNS for the name, as under Berthy. [
 An ASP.NET Core library for pushing live updates from server to browser. Barista uses it to show new orders at once.
 [Microsoft Learn](https://learn.microsoft.com/aspnet/core/signalr/introduction). See [Live updates](/concepts/real-time).
 
+### Single active consumer
+A RabbitMQ queue setting, `x-single-active-consumer`, that delivers to one consumer at a time. If that consumer goes
+away, another takes over. Messages keep their order, but the queue loses its parallel work.
+[RabbitMQ: consumers](https://www.rabbitmq.com/docs/consumers#single-active-consumer). See
+[Messaging with RabbitMQ](/concepts/messaging#messages-can-arrive-out-of-order).
+
 ### Single-page application
 A website that loads once and then redraws parts of the page in the browser instead of loading new pages.
 [MDN](https://developer.mozilla.org/docs/Glossary/SPA). See [Web UI](/services/web-ui/).
+
+### SLO
+Short for service level objective. It turns a symptom into a target, such as "99% of orders reach the Barista board
+within 5 seconds". The team alerts when the target is at risk, not on every slow order.
+[Google SRE book](https://sre.google/sre-book/service-level-objectives/). See
+[What to watch in production](/beyond/monitoring).
+
+### Snapshot
+An aggregate's state saved after a known version, so a load replays only the events after it. The events stay the
+record of truth. NCafe keeps no snapshots, because its streams are short.
+[Kurrent: snapshots in event sourcing](https://kurrentdb.kurrent.io/blog/snapshots-in-event-sourcing). See
+[Event sourcing](/concepts/event-sourcing#long-streams-and-snapshots).
 
 ### Span
 One timed step inside a trace, such as "Cashier handled POST /orders/place" or "the relay published OrderPlaced".
@@ -600,10 +853,22 @@ One timed step inside a trace, such as "Cashier handled POST /orders/place" or "
 A message about an older state than the one the receiver holds, such as a progress message for remake 0 after remake 1
 was requested. The receiver acknowledges it and changes nothing. See [Duplicates and idempotency](/concepts/idempotency).
 
+### Strangler fig
+Replacing an old system a piece at a time. A router sends some routes to a new service and the rest to the old system,
+until nothing calls the old code. NCafe's gateway already routes by path, so it could do the routing part.
+[Martin Fowler](https://martinfowler.com/bliki/StranglerFigApplication.html). See
+[Where to split services](/beyond/boundaries#move-out-with-a-strangler-fig).
+
 ### Stream
 The ordered list of events for one thing, such as `order-{id}` for one Cashier order.
 [Microsoft Learn: event sourcing](https://learn.microsoft.com/azure/architecture/patterns/event-sourcing). See
 [Event sourcing](/concepts/event-sourcing).
+
+### Strong consistency
+Every read after a write sees that write. In NCafe, each aggregate is strongly consistent, because a command always
+loads its whole stream from KurrentDB. Everything outside one stream is only
+[eventually consistent](#eventual-consistency). [Wikipedia](https://en.wikipedia.org/wiki/Strong_consistency). See
+[Eventual consistency](/concepts/consistency).
 
 ### Subscription group
 The name under which KurrentDB remembers how far a reader of a persistent subscription got, such as
@@ -613,6 +878,13 @@ The name under which KurrentDB remembers how far a reader of a persistent subscr
 A web page that lists an API's endpoints and lets you call them from the browser, generated from an
 [OpenAPI](https://www.openapis.org/) description. Each NCafe API shows it at `/swagger` in Development. See
 [Try it out](/run/try-it).
+
+### Sweeper
+A background job that wakes up on a timer, finds work that is overdue and sends a command for each item, such as a
+cancel for orders unpaid for 30 minutes. The command must check the aggregate, not trust the read model the sweeper
+searched. NCafe has none.
+[Microsoft Learn: Scheduler Agent Supervisor](https://learn.microsoft.com/azure/architecture/patterns/scheduler-agent-supervisor).
+See [Processes that never finish](/beyond/deadlines#sweeper-jobs).
 
 ### System projection
 A projection that comes with KurrentDB. One of them builds the `$ce-` category streams NCafe's workers read, so it must
@@ -631,10 +903,22 @@ tests use it for KurrentDB, RabbitMQ and Redis. [dotnet.testcontainers.org](http
 Barista's view of an open order: customer, items, remake number, version and whether it was started. See
 [Barista](/services/barista/).
 
+### Timeout
+The longest a caller will wait for an answer before it gives up. Every call across a network needs one, and each
+layer's timeout should be shorter than its caller's. Between the browser and the APIs, the only one NCafe has is YARP's
+default of 100 seconds in the gateway. [Wikipedia](https://en.wikipedia.org/wiki/Timeout_(computing)). See
+[Calling another service directly](/beyond/calling-services).
+
 ### TLS
 Transport Layer Security, the encryption behind `https://`. NCafe's development KurrentDB runs without it, which is why
 its connection strings end in `tls=false`. [Wikipedia](https://en.wikipedia.org/wiki/Transport_Layer_Security). See
 [Ports and URLs](/reference/ports#development-logins).
+
+### Tolerant reader
+A reader that takes only the fields it needs, ignores fields it does not know, and gives a missing field a sensible
+meaning. NCafe's System.Text.Json readers work this way by default. Where a default could be wrong, NCafe marks the
+field `[JsonRequired]`. [Martin Fowler](https://martinfowler.com/bliki/TolerantReader.html). See
+[Changing events and messages](/beyond/changing-events).
 
 ### Tombstone
 A record that something was deleted, kept so a late message cannot bring it back. Cashier keeps a tombstone for each
@@ -657,11 +941,23 @@ cannot be read. NCafe's consumer retries transient failures and dead-letters per
 [Microsoft Learn: transient faults](https://learn.microsoft.com/azure/architecture/best-practices/transient-faults). See
 [Messaging with RabbitMQ](/concepts/messaging).
 
+### Two-phase commit (2PC)
+A protocol that makes several databases commit one change together. A coordinator first asks each one to prepare and
+hold its locks, then tells them all to commit or roll back. Everyone waits in between, and a crashed coordinator blocks
+the rest, so services avoid it. [Wikipedia](https://en.wikipedia.org/wiki/Two-phase_commit_protocol). See
+[Sagas](/concepts/sagas#two-phase-commit).
+
 ## U
 
 ### Unresolved charge
 A charge request with no stored answer yet. The next Take payment or Cancel asks the gateway again with the same key
 and token. See [Payment](/services/cashier/payment).
+
+### Upcasting
+Turning an old event into the current shape while it is read, before other code sees it. The stored JSON stays as it
+was. NCafe has no upcasters, and it wipes the data when an event's shape changes.
+[Greg Young: Versioning in an Event Sourced System](https://leanpub.com/esversioning). See
+[Changing events and messages](/beyond/changing-events#upcasting).
 
 ## V
 

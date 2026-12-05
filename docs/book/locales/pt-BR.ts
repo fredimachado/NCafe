@@ -80,13 +80,16 @@ idempotência. Este livro acompanha esses pedidos pelo código.</p>
 <li><strong>Comece aqui</strong> explica o que o NCafe faz em palavras do dia a dia. Se você for ler só quatro
 capítulos, leia esses.</li>
 <li><strong>Rode o NCafe</strong> coloca a cafeteria para rodar no seu computador, para você testar cada ideia enquanto
-lê sobre ela.</li>
+lê sobre ela, e termina com exercícios que a quebram de propósito.</li>
 <li><strong>Conceitos</strong> ensina uma ideia por capítulo. Cada capítulo começa pela ideia em geral e depois mostra
 como o NCafe a usa.</li>
 <li><strong>Os serviços</strong> e <strong>Referência</strong> descrevem o código de verdade: cada endpoint, evento,
 mensagem e configuração.</li>
-<li><strong>Quando algo dá errado</strong> mostra o que o NCafe faz quando uma parte falha e como você se recupera.
-<strong>Como contribuir</strong> mostra como rodar as verificações e alterar o NCafe ou a documentação.</li>
+<li><strong>Quando algo dá errado</strong> mostra o que o NCafe faz quando uma parte falha e como você se recupera.</li>
+<li><strong>Além do NCafe</strong> trata do que o NCafe escolheu não fazer e um sistema de verdade precisa: mudar
+eventos com segurança, prazos, carga, monitoramento, backups, segurança e dados pessoais. Cada capítulo diz o que o
+NCafe acrescentaria primeiro.</li>
+<li><strong>Como contribuir</strong> mostra como rodar as verificações e alterar o NCafe.</li>
 </ol>
 
 <h2>Como ler</h2>
@@ -111,9 +114,12 @@ animação, o livro mostra um momento dela e dá o endereço da página que a re
     operations:
       'O que acontece quando o RabbitMQ ou o Redis param, como funcionam as novas tentativas e as filas de dead ' +
       'letters, e como apagar os dados.',
+    beyond:
+      'O que um sistema de verdade acrescenta e o NCafe deixa de fora: onde dividir os serviços, mudar eventos, chamar ' +
+      'serviços diretamente, prazos, carga, monitoramento, backups, segurança e dados pessoais.',
     reference:
       'Endpoints da API, mensagens, configurações, portas, o mapa de pastas e um glossário com todos os termos deste livro.',
     contributing:
-      'Como rodar as verificações, como funcionam os pipelines e como alterar os contratos, os diagramas e a documentação.',
+      'Como rodar as verificações, como funcionam os pipelines e como alterar um contrato de mensagem.',
   },
 } satisfies BookLocale

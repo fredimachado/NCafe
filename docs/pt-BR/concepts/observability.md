@@ -96,7 +96,10 @@ partir do seu próprio `ActivitySource`, e os service defaults listam as duas fo
 Os dois spans levam as tags `messaging.message.id` e `messaging.message.conversation_id`. O message id é o id do
 evento armazenado de onde a mensagem veio. O conversation id é o id do pedido ou do produto de que a mensagem trata. Os
 dois spans também levam `messaging.system` (`rabbitmq`), `messaging.destination` (a exchange) e
-`messaging.rabbitmq.routing_key`.
+`messaging.rabbitmq.routing_key`, e uma tag `message` com a mensagem inteira como texto. Isso deixa um span fácil de
+ler no painel, mas também copia os dados da mensagem, como o nome de um cliente, para a telemetria.
+[Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) explica por que um sistema de verdade pensaria duas
+vezes antes disso.
 
 O consumidor também coloca `MessageId` e `CorrelationId` no seu scope de log. Toda linha de log escrita enquanto ele
 trata uma mensagem leva os mesmos dois ids, para você encontrá-los nos logs estruturados.
@@ -188,6 +191,32 @@ standalone do Aspire, se você quiser traces ali também.
 configuração inteira de telemetria em umas cem linhas.
 
 </div>
+
+## OpenTelemetry além do painel {#opentelemetry-beyond-the-dashboard}
+
+O painel do Aspire foi feito para a máquina de um desenvolvedor. Ele guarda a telemetria na memória, então ela some
+quando o painel para, e ele não tem alertas. Um sistema de verdade manda os mesmos dados para um lugar que os guarde.
+Como o NCafe fala OpenTelemetry, isso é uma mudança de configuração, não de código.
+
+- **O Collector.** O [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) é um programa que recebe OTLP
+  de todos os serviços, filtra, agrupa e repassa. Os serviços apontam `OTEL_EXPORTER_OTLP_ENDPOINT` para o Collector, e
+  o Collector decide para onde os dados vão. Trocar de ferramenta depois significa mudar a configuração do Collector,
+  não cada serviço.
+- **Qualquer backend.** Os mesmos traces podem ir para o [Jaeger](https://www.jaegertracing.io/) ou o Grafana Tempo,
+  as métricas para o Prometheus, os logs para o Loki, ou os três para um serviço pronto como Azure Monitor, Honeycomb
+  ou Datadog. Todos leem OTLP.
+- **Nomes compartilhados.** As
+  [convenções semânticas](https://opentelemetry.io/docs/specs/semconv/) do OpenTelemetry fixam os nomes de tags comuns,
+  como `http.request.method` ou `messaging.destination`. Os spans próprios do NCafe usam essas convenções, e é por isso
+  que o painel sabe que o span do relay é de mensageria e o mostra com `MSG` na frente. Qualquer outra ferramenta lê
+  esses nomes do mesmo jeito.
+- **Amostragem.** Um sistema movimentado gera muito mais traces do que alguém consegue ler. A **amostragem na cabeça**
+  (head sampling) decide no começo de uma requisição se guarda, por exemplo, um trace em cada dez. A **amostragem na
+  cauda** (tail sampling), feita no Collector, espera o trace terminar e guarda todo trace com um erro ou um passo
+  lento. O NCafe guarda todos os traces, o que é certo para uma demo.
+
+[O que vigiar em produção](/pt-BR/beyond/monitoring) diz quais desses números importam quando clientes de verdade
+dependem do sistema.
 
 ## Saiba mais {#learn-more}
 

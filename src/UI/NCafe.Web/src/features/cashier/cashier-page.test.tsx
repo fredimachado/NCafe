@@ -301,6 +301,28 @@ test("a refused payment keeps the dialog and gives the server's reason", async (
   expect(dialog).toBeInTheDocument()
 })
 
+test('a server error closes the payment dialog and reloads the orders, so the next payment sends the current version', async () => {
+  let failed = false
+  const api = stubApi({
+    'GET /orders': () => Response.json([failed ? { ...ana, version: 4 } : ana]),
+    'POST /orders/pay': () => {
+      failed = true
+      return Response.json(
+        { title: 'Internal Server Error', status: 500 },
+        { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+      )
+    },
+  })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.click(within(dialog).getByRole('button', { name: 'Use unreachable test card' }))
+
+  expect(await screen.findByText('Couldn’t take payment from Ana')).toBeInTheDocument()
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  await waitFor(() => expect(api.ofPath('/orders')).toHaveLength(2))
+})
+
 test('an order paid before the list showed it shows Paid when the list first shows it at an older version', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {
@@ -1138,6 +1160,19 @@ test('the refund-failing test card pays the order', async () => {
   expect(await screen.findByText(`Ana paid ${money(ana.total)}`)).toBeInTheDocument()
   expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
     { orderId: ana.id, version: 3, paymentToken: 'tok_refund_fail' },
+  ])
+})
+
+test('the unreachable test card sends its token', async () => {
+  const api = stubApi({ 'GET /orders': () => Response.json([ana]) })
+  const user = userEvent.setup()
+  renderPage()
+  const dialog = await openPaymentFromList(user)
+  await user.click(within(dialog).getByRole('button', { name: 'Use unreachable test card' }))
+
+  expect(await orders().findByText('Paid')).toBeInTheDocument()
+  expect(api.ofPath('/orders/pay').map(({ body }) => body)).toEqual([
+    { orderId: ana.id, version: 3, paymentToken: 'tok_unreachable' },
   ])
 })
 

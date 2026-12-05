@@ -56,6 +56,36 @@ mensagens sobre o mesmo pedido viajam em filas diferentes e podem passar umas na
 As novas tentativas deixam isso mais provável. Uma mensagem que falha e espera a próxima tentativa deixa as mensagens
 seguintes passarem na frente.
 
+## Por que a entrega exatamente uma vez não existe {#why-exactly-once-delivery-does-not-exist}
+
+Seria mais simples se toda mensagem chegasse exatamente uma vez (exactly-once). Nenhum broker consegue prometer isso,
+e um quebra-cabeça antigo chamado
+[problema dos dois generais](https://en.wikipedia.org/wiki/Two_Generals%27_Problem) mostra por quê.
+
+Dois generais em dois morros precisam atacar ao mesmo tempo. O único jeito de se falarem é um mensageiro que atravessa
+um vale onde pode ser capturado. O general A envia "atacar ao amanhecer". O general B responde "combinado", mas B não
+tem como saber se a resposta chegou, então não tem certeza de que A vai atacar. A poderia confirmar a resposta, mas
+então A não sabe se essa confirmação chegou. Toda mensagem precisa de outra para confirmá-la, e nenhuma quantidade de
+mensagens deixa os dois lados com certeza.
+
+O relay do outbox é o general A. Ele publica uma mensagem e espera a confirmação do RabbitMQ. Se a confirmação nunca
+vem, o relay não tem como saber se o RabbitMQ tem a mensagem. Ele pode enviar de novo, arriscando uma duplicata, ou
+não enviar, arriscando uma perda. Um consumidor que cai entre o trabalho e a confirmação está na mesma situação. Então
+todo sistema escolhe no máximo uma vez (at-most-once), que pode perder mensagens, ou pelo menos uma vez
+(at-least-once), que pode repeti-las.
+
+O que dá para ter é um **efeito exatamente uma vez**. Isso é entrega pelo menos uma vez mais um destinatário que trata uma
+repetição como algo que não faz nada. É isso que o NCafe faz, e o resto desta página mostra como.
+
+Alguns brokers anunciam exactly-once. A versão do Kafka, descrita na sua
+[documentação de design](https://kafka.apache.org/42/design/design/), junta um produtor cujas novas tentativas não
+duplicam mensagens com transações que gravam juntas a posição de um consumidor e as mensagens que ele produziu. Isso
+vale enquanto o trabalho lê do Kafka e escreve de volta no Kafka. Uma cobrança num cartão, uma linha em outro banco de
+dados ou um e-mail ficam fora dessa transação, e a própria documentação do Kafka diz que esses sistemas precisam
+cooperar, por exemplo guardando a posição do consumidor junto com os próprios dados. As projeções do NCafe usam o
+mesmo truque. Cada uma grava o seu checkpoint no mesmo passo do Redis que o item, como
+[o script de commit](/pt-BR/concepts/projections#the-checkpoint-and-the-commit-script) mostra.
+
 ## O idempotent receiver {#the-idempotent-receiver}
 
 O padrão [idempotent receiver](https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html)

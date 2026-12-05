@@ -81,6 +81,10 @@ returned. The code is `waitForProducts` in
 [`products.ts`](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/src/features/admin/products.ts).
 :::
 
+Admin does not check that a name is unique: two products can both be called `Latte`.
+[Eventual consistency](/concepts/consistency) explains why a rule across many aggregates is hard, and the usual ways
+to enforce one.
+
 ## Versions: proof that you saw the latest
 
 Two people could open the same product at once. If both save, the second save would silently undo the first. NCafe

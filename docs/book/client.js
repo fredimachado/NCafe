@@ -150,6 +150,18 @@
       })
       code.replaceChildren(...nodes.flatMap((node, index) => (index ? [document.createElement('wbr'), node] : [node])))
     }
+    // A long name in a table, such as CommunityToolkit.Aspire.Hosting.KurrentDB, may break after its dots too, or its
+    // column takes the width of the whole name and squeezes the others into tall, narrow rows.
+    for (const cell of chapter.querySelectorAll('td, th')) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+      const texts = []
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('code')) texts.push(walker.currentNode)
+      for (const node of texts) {
+        if (!/\S{16,}/.test(node.textContent)) continue
+        const parts = node.textContent.split(/(?<=\S[./_](?=\S))/)
+        node.replaceWith(...parts.flatMap((part, index) => (index ? [document.createElement('wbr'), part] : [part])))
+      }
+    }
   }
 
   // A "details" block that the reader opens on the website is always open in print.

@@ -185,8 +185,9 @@ parks them. Replay them as [Parked events](/operations/parked-events) shows.
 ## The payment gateway cannot be reached
 
 A payment gateway is the outside service that charges and refunds cards. NCafe's gateway is a fake that runs inside
-the Cashier API and always answers, so you cannot cause this failure in the demo. The code still handles it, because a
-real gateway can be unreachable. [Payment](/services/cashier/payment) explains the flow.
+the Cashier API. It always answers, except for one test card: the first charge with **Use unreachable test card** fails
+as if the gateway could not be reached. [Break it yourself](/run/break-it) uses it, and
+[Payment](/services/cashier/payment) explains the flow.
 
 - **Take payment.** Cashier stores the charge request, `OrderChargeRequested`, before it calls the gateway. The call
   fails and the cashier sees "Couldn't take payment from {name}". The row keeps its old payment status. The next
@@ -202,6 +203,7 @@ real gateway can be unreachable. [Payment](/services/cashier/payment) explains t
   **Refund due** and **Retry refund**.
 
 **Fixes itself.** Nothing. NCafe never retries a payment or a refund in the background.
+[Processes that never finish](/beyond/deadlines) shows what a real system adds.
 
 **Needs you.** The cashier retries with **Take payment**, **Cancel** or **Retry refund**.
 [Cancel and refund](/services/cashier/cancel-and-refund) covers the refund cases.

@@ -54,8 +54,9 @@ The site goes from simple to detailed. You can stop at any level.
 2. **Run it** gets the café running on your computer, so you can try each idea as you read about it.
 3. **Concepts** teaches one idea per page. Each page starts with the idea in general, then shows how NCafe uses it.
 4. **The services** and **Reference** describe the real code: every endpoint, event, message and setting.
-5. **When things go wrong** shows what NCafe does when a part fails and how you recover. **Contributing** shows how to
-   run the checks and change NCafe or this site.
+5. **When things go wrong** shows what NCafe does when a part fails and how you recover.
+6. **Beyond NCafe** covers what NCafe chose not to do and a real system needs, from changing events safely to backups
+   and personal data. **Contributing** shows how to run the checks and change NCafe or this site.
 
 Words you may not know are linked the first time a page uses them. The [glossary](/reference/glossary) collects all of
 them in one place.

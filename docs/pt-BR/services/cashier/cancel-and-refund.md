@@ -44,6 +44,9 @@ tentativa) prepara de novo. Uma **compensation** (compensação) devolve o dinhe
 
 ![Cancelar um pedido pago guarda OrderCanceled e OrderRefunded, e todas as abas do Barista descartam a comanda](/images/ncafe-cancel-and-refund.svg)
 
+Juntos, esses passos no Cashier e no Barista formam uma [saga](/pt-BR/concepts/sagas), e o reembolso é a ação
+compensatória dela.
+
 ## Um reembolso na mesma requisição {#a-refund-in-the-same-request}
 
 Quando o caixa cancela um pedido pago, o Cashier guarda o cancelamento primeiro e depois reembolsa, tudo em uma única

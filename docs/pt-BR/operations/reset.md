@@ -202,6 +202,9 @@ cardápio do Cashier não tem checkpoint. O código da projeção é o
 
 </div>
 
+Um broker que guarda as mensagens depois de lidas deixaria o Cashier repetir o cardápio em vez disso.
+[Filas e logs](/pt-BR/beyond/log-brokers) compara os dois tipos de broker.
+
 ## Saiba mais {#learn-more}
 
 - Docker, [docker compose down](https://docs.docker.com/reference/cli/docker/compose/down/)

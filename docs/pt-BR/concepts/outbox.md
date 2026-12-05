@@ -96,6 +96,9 @@ O mapper não faz entrada nem saída. Se ele lançar uma exceção, o evento nun
 estaciona. O mapper do Admin publica os três eventos de produto. O do Barista publica `OrderPreparationStarted` e
 `OrderPrepared`.
 
+Outra forma de construir um relay é o change data capture, que lê o próprio log de mudanças de um banco de dados.
+[Filas e logs](/pt-BR/beyond/log-brokers) explica como funciona e por que o NCafe não precisa dele.
+
 ## Como o relay lê os eventos {#how-the-relay-reads-events}
 
 O relay lê por uma **assinatura persistente** (persistent subscription) do KurrentDB. O servidor guarda a posição da

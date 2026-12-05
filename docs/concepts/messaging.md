@@ -57,6 +57,33 @@ Every message is a C# record that implements `IBusMessage`. The sender and the r
 record, in their own Domain project. The two copies must agree on names and fields, and
 [Contract testing](/concepts/contract-testing) checks that they do. [Messages between services](/reference/messages) lists every field.
 
+## What a message carries
+
+A message can say very little or a lot. Martin Fowler
+[describes two styles](https://martinfowler.com/articles/201701-event-driven.html), among others:
+
+- An **event notification** is thin. It says "product 42 changed", and a receiver that wants the details asks the
+  sender. The message stays small and the receiver always reads the latest data. But the receiver depends on the sender
+  being up, and every change costs a call back.
+- **Event-carried state transfer** is fat. The message carries the data the receiver needs, so the receiver keeps its
+  own copy and never calls back. It keeps working while the sender is down. In exchange, the copy is only
+  [eventually consistent](/concepts/consistency), the same data lives in two places, and every field in the message is
+  something the sender must keep sending.
+
+NCafe's [integration rule](/concepts/microservices) forbids calling back, so its messages carry what the receiver
+needs. A `ProductChangedMessage` carries the whole product, name, description, price and `Version`, even when the edit
+changed only the price. Cashier's [catalog](/services/cashier/catalog) is built from those messages alone, which is
+event-carried state transfer. `OrderPlacedMessage` carries every line, with its product id, name, quantity and price,
+and the customer's name, so Barista never needs the menu. `OrderCanceledMessage` carries only the order id and the time,
+because the fact itself is all Barista needs.
+
+A message is also not the event behind it. Each service's [outbox mapper](/concepts/outbox#which-events-become-messages)
+turns a few private events into message records. Cashier's `OrderPlaced` holds a `Customer`, and the mapper sends only
+`CustomerName`. Domain-driven design calls such a shared, documented format between services a
+[published language](https://www.domainlanguage.com/ddd/reference/). A service can change its own events freely, as
+long as the mapper still produces the same messages. Changing the messages themselves needs more care, because another
+team's code reads them. [Changing events and messages](/beyond/changing-events) covers that.
+
 ## How NCafe names things
 
 NCafe builds every name from the message class, so nothing has to be configured per message:
@@ -199,6 +226,41 @@ Each main queue is declared with these arguments:
 The dead-letter queue is a plain quorum queue with no other arguments.
 ([source](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Infrastructure/MessageBrokers/RabbitMQ/RabbitMqConsumerService.cs))
 :::
+
+## Messages can arrive out of order
+
+A queue keeps its messages in the order they were published. That does not mean they are handled in that order.
+RabbitMQ's page on [broker semantics](https://www.rabbitmq.com/docs/semantics) says so. With more than one consumer
+on a queue, each consumer can see messages out of order. In NCafe, three things change the order:
+
+- **Competing consumers.** The two Barista copies take turns. Copy A takes message 1 and copy B takes message 2. With a
+  prefetch of 1, each works on one message at a time, and B can finish first.
+- **Retries.** A message that fails waits in its consumer for its next attempt. Meanwhile the other copy takes the
+  messages behind it.
+- **Redelivery.** A message whose consumer crashed comes back after later ones were handled. A dead-lettered message
+  may be replayed hours later.
+
+On top of that, each message type has its own queue, so two messages about one order travel separately. NCafe does not
+try to restore the order. Every handler gives the right result whatever order messages arrive in, as
+[Duplicates and idempotency](/concepts/idempotency#out-of-order-too) shows.
+
+Systems that need the order keep it per key, such as per order id, with one of these:
+
+- **Partition by key.** Send every message for one key to the same queue, and give each queue a single consumer.
+  RabbitMQ's [consistent hash exchange](https://github.com/rabbitmq/rabbitmq-server/tree/main/deps/rabbitmq_consistent_hash_exchange),
+  a plugin that ships with RabbitMQ but must be enabled, picks a queue from a hash of the routing key or a header. In
+  [Kafka](https://kafka.apache.org/documentation/), messages with the same key go to the same partition, and each
+  partition is read in order by one consumer of a group.
+- **Single active consumer.** A queue declared with `x-single-active-consumer` set to `true` delivers to one consumer
+  at a time, and another takes over if it goes away. Order holds, but that queue loses its parallel work. See
+  [Consumers](https://www.rabbitmq.com/docs/consumers#single-active-consumer).
+- **Streams.** A [RabbitMQ stream](https://www.rabbitmq.com/docs/streams) is a log that consumers read by position
+  without removing messages. Super streams split it into partitions, each read in order by one active consumer.
+  [Queues and logs](/beyond/log-brokers) compares the two models.
+
+Each choice has a cost. A message that keeps failing blocks every message behind it with the same key, just as a
+failing event stalls a [projection](/concepts/projections#when-a-projection-fails). And the order only holds within one
+key, never across keys.
 
 ## Publishing messages
 

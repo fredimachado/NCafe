@@ -195,8 +195,9 @@ pedidos, então ele tenta de novo e por fim os estaciona. Reprocesse-os como mos
 ## O gateway de pagamento não responde {#the-payment-gateway-cannot-be-reached}
 
 Um gateway de pagamento é o serviço externo que cobra e reembolsa cartões. O gateway do NCafe é uma simulação que roda
-dentro da API do Cashier e sempre responde, então você não consegue provocar essa falha na demo. Mesmo assim o código a
-trata, porque um gateway real pode ficar fora de alcance. [Pagamento](/pt-BR/services/cashier/payment) explica o fluxo.
+dentro da API do Cashier. Ele sempre responde, menos com um cartão de teste: a primeira cobrança com
+**Use unreachable test card** falha como se o gateway estivesse fora de alcance. [Quebre você mesmo](/pt-BR/run/break-it)
+usa esse cartão, e [Pagamento](/pt-BR/services/cashier/payment) explica o fluxo.
 
 - **Take payment.** O Cashier armazena o pedido de cobrança, `OrderChargeRequested`, antes de chamar o gateway. A chamada
   falha e o caixa vê "Couldn't take payment from {name}". A linha mantém o status de pagamento anterior. O próximo
@@ -211,6 +212,7 @@ trata, porque um gateway real pode ficar fora de alcance. [Pagamento](/pt-BR/ser
   mostra Canceled, com **Refund due** e **Retry refund**.
 
 **Resolve sozinho.** Nada. O NCafe nunca tenta de novo um pagamento ou um reembolso em segundo plano.
+[Processos que nunca terminam](/pt-BR/beyond/deadlines) mostra o que um sistema de verdade acrescenta.
 
 **Precisa de você.** O caixa tenta de novo com **Take payment**, **Cancel** ou **Retry refund**.
 [Cancelamento e reembolso](/pt-BR/services/cashier/cancel-and-refund) cobre os casos de reembolso.

@@ -126,7 +126,8 @@ Depois do último evento, o objeto tem o estado atual. Nenhuma linha de banco de
 é o que o último `ProductCreated` ou `ProductChanged` disse.
 
 Cada stream do NCafe cobre um produto ou um pedido, então ele continua curto. O repositório repete o stream inteiro a
-cada carga, e o NCafe não guarda snapshots.
+cada carga, e o NCafe não guarda snapshots. [Streams longos e snapshots](#long-streams-and-snapshots) explica quando
+isso mudaria.
 
 ::: details Para ir mais fundo: como o `Apply` é encontrado, e a verificação de versão
 `AggregateRoot` chama `this.AsDynamic().Apply(@event)`, usando a biblioteca
@@ -142,6 +143,42 @@ um agregado é sempre a versão do seu último evento, e o primeiro evento de um
 [Código](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Core/Domain/AggregateRoot.cs) e
 [repositório](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Infrastructure/EventStore/EventStoreRepository.cs)
 :::
+
+## Streams longos e snapshots {#long-streams-and-snapshots}
+
+Repetir os eventos é barato enquanto o stream é curto. Um pedido típico do Cashier tem uns dez eventos: `OrderCreated`,
+um `OrderItemAdded` para cada toque num produto, `OrderPlaced`, `OrderChargeRequested`, `OrderPaid`,
+`OrderPreparationStarted`, `OrderCompleted` e `OrderHandedOver`. Um remake ou um cancelamento acrescenta mais alguns.
+Um produto tem a sua criação, as suas edições e talvez uma exclusão. Ler essa quantidade de eventos pequenos é rápido.
+
+Agora imagine um stream que nunca acaba, como uma conta bancária aberta há vinte anos, ou uma caixa registradora que
+grava cada venda. Cada carga repetiria dezenas de milhares de eventos, e carregar ficaria mais lento a cada dia.
+
+A solução de costume é um [snapshot](https://learn.microsoft.com/azure/architecture/patterns/event-sourcing). De tempos
+em tempos, digamos a cada 500 eventos, o código salva o estado do agregado como ele está depois de uma versão
+conhecida. Uma carga então lê o snapshot mais novo e repete só os eventos depois dele. Os eventos continuam sendo o
+registro da verdade, e o snapshot é só um atalho.
+
+O atalho tem custos:
+
+- **Snapshots têm um formato.** Um snapshot guarda os campos do agregado. Quando a classe ganha, perde ou renomeia um
+  campo, os snapshots antigos deixam de servir. Cada snapshot precisa de uma versão própria, e o código precisa ignorar
+  ou reconstruir os antigos.
+- **É uma segunda coisa para manter certa.** Um bug no código do snapshot, ou uma mudança num método `Apply`, pode
+  fazer o snapshot discordar do que a repetição dos eventos daria. As cargas continuam funcionando, então ninguém
+  percebe.
+
+Por isso o NCafe não tem nenhum. Os streams dele são curtos por causa de como ele os desenha, um por pedido e um por
+produto, e não um por cliente ou por caixa registradora.
+
+Essa também é a alternativa de costume: manter os streams curtos por desenho. Contadores **fecham os livros**
+(closing the books) no fim de cada período. Eles levam o saldo de fechamento para o período novo e param de escrever no
+antigo. Uma caixa registradora teria um stream por turno, terminando com um evento como "turno fechado" que leva o
+total em dinheiro com que o próximo turno começa. O NCafe não tem caixa registradora, então isso é só um exemplo. O
+artigo
+[Keep your streams short!](https://kurrentdb.kurrent.io/blog/keep-your-streams-short-temporal-modelling-for-fast-reads-and-optimal-data-retention)
+da Kurrent descreve o padrão, e o artigo dela sobre [snapshots](https://kurrentdb.kurrent.io/blog/snapshots-in-event-sourcing)
+os chama de último recurso.
 
 ## KurrentDB, o event store {#kurrentdb-the-event-store}
 
@@ -228,6 +265,10 @@ das classes de evento, ou zere os dados da demo. [Apague e reconstrua os dados](
 uma à outra.
 
 </div>
+
+[Mudar eventos e mensagens](/pt-BR/beyond/changing-events) mostra como um sistema de verdade muda o formato de um
+evento sem apagar os dados, e [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) trata do que fazer
+quando a lei manda apagar algo.
 
 ## Para saber mais {#learn-more}
 

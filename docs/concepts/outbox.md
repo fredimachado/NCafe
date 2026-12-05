@@ -93,6 +93,9 @@ public OutboxMapping Map(Event @event) => @event switch
 The mapper does no input or output. If it throws, the event can never be mapped, and the relay parks it. Admin's mapper
 publishes all three product events. Barista's publishes `OrderPreparationStarted` and `OrderPrepared`.
 
+Another way to build a relay is change data capture, which reads a database's own change log.
+[Queues and logs](/beyond/log-brokers) explains it, and why NCafe does not need it.
+
 ## How the relay reads events
 
 The relay reads through a KurrentDB **persistent subscription**. The server keeps the subscription's position, in a

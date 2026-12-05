@@ -3,6 +3,33 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 2.0.0
+
+Published 6 December 2026.
+
+The book's structure changed: a new part, new chapters, and three chapters that moved to the website only.
+
+- A new part, "Beyond NCafe", covers what NCafe chose not to do and a real system needs. Its eleven chapters: where to
+  split services, changing events and messages, deploying without downtime, calling another service directly,
+  processes that never finish, load and backpressure, queues and logs, what to watch in production, backups and high
+  availability, security, and personal data in an event log. Each says what NCafe would add first.
+- Two new chapters in "Concepts": "Sagas", on two-phase commit, choreography, orchestration and compensation, and
+  "Eventual consistency", on the aggregate as the consistency boundary, reading your own writes and uniqueness across
+  aggregates.
+- A new chapter in "Run it", "Break it yourself", has five exercises that stop parts of NCafe and watch each recovery
+  in the Aspire dashboard. The fake payment gateway has a new test card for it, whose first charge fails as if the
+  gateway could not be reached.
+- "Look inside" walks through the Aspire dashboard's trace view, with pictures of one order's trace and a failed
+  payment. "Run with Aspire" says why Aspire is worth it, and "Observability" follows OpenTelemetry beyond the
+  dashboard.
+- New sections on what a message carries, messages that arrive out of order, why exactly-once delivery does not exist,
+  and long streams and snapshots. The glossary has 49 new terms.
+- A page of thanks follows the copyright page, and the book ends with a page about the author.
+- "Edit this site", "Translate this site" and "Diagrams and the demo GIF" are about making the website, so they are on
+  the website only.
+- The lines of text sit a little closer together, which saves pages. A long dotted name in a table can break after its
+  dots.
+
 ## 1.3.0
 
 Published 5 December 2026.
