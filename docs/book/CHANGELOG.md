@@ -3,6 +3,19 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.1.0
+
+Published 5 December 2026.
+
+- A new chapter, "Deploy with Berthy", shows how to run NCafe on your own Linux server with Berthy, published on the
+  internet through a Cloudflare Tunnel.
+- On that server, the Aspire dashboard shows the services' logs, traces and metrics, and Berthy's own. The Observability
+  and Look inside chapters and the reference pages say how.
+- No more lines missing at page breaks. Version 1.0.0 lost a sentence on English page 240 and lines on Portuguese pages
+  102, 127, 246 and 344.
+- A paragraph of three lines or fewer stays on one page, and a word that would be hyphenated across a page turn moves
+  whole to the next page.
+
 ## 1.0.0
 
 Published 4 December 2026.
