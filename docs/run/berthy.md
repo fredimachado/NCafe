@@ -262,7 +262,7 @@ berthy ingress status -e dev
 
 `ps` lists the apps with their replicas, health and versions. Then open `https://ncafe-dev.skynet.homes` and follow
 [Try it out](/run/try-it). The dashboard is at `https://ncafe-dashboard-dev.skynet.homes`, and
-[Look inside](#look-inside) shows how to log in.
+[The Aspire dashboard](#the-aspire-dashboard) shows how to log in.
 
 ## Ship a new version
 
@@ -284,13 +284,72 @@ but the store is down while its container is replaced.
 
 ## Look inside
 
+Berthy shows the apps' logs and the server's numbers, at the command line or in its terminal UI. The Aspire dashboard
+keeps the services' logs, traces and metrics. KurrentDB and RabbitMQ have web pages of their own, and `berthy exec`
+runs a command in any app's container.
+
+### Read the logs
+
+`berthy logs` prints the last 100 lines an app's containers wrote:
+
 ```sh
+berthy logs cashier -e dev
 berthy logs cashier -e dev --since 10m
+berthy logs cashier-worker -e dev --follow
+berthy logs barista -e dev --tail 500 --grep "fail|error"
+```
+
+Each line starts with the time, in UTC, and its source: the role and the start of the container's ID. Barista runs two
+replicas, so its lines come from two sources:
+
+```text
+2026-12-05T06:23:18Z api.68c89e083d92       Now listening on: http://[::]:8080
+2026-12-05T06:23:18Z api.3032ce1e42f9       Now listening on: http://[::]:8080
+```
+
+| Flag | What it does |
+|---|---|
+| `--since <when>` | Only the lines from a moment on: how long ago, such as `10m` or `2h`, or a time, such as `2026-12-05T06:00:00Z`. |
+| `--tail <n>` | Starts with the last `n` lines instead of 100, at most 1000. |
+| `--follow`, `-f` | Keeps printing new lines until you press Ctrl+C. |
+| `--grep <regex>` | Only the lines that match a regular expression. |
+| `--replica <id>` | Only one replica, by the start of its container ID, such as `68c89e`. |
+| `--role <name>` | Only one role of an image app, or one service of a Compose app. |
+
+Berthy writes `[redacted]` in place of anything that looks like a secret's value. It keeps no logs of its own: each
+command reads them from Docker. To follow one order through several services, use the Aspire dashboard's traces.
+
+### The terminal UI
+
+`berthy ui` opens a full-screen view of the environment that keeps itself up to date:
+
+```sh
 berthy ui -e dev
 ```
 
-`logs` shows what an app's containers wrote. `berthy ui` is a terminal dashboard with the apps, their logs and the
-server's CPU, memory and disk.
+It has four tabs. Press `1` to `4`, or Tab, to move between them, `?` to see every key, and `q` to quit.
+
+**Apps** lists the apps with their kind, roles, replicas (running and wanted), health and version. The arrow keys pick
+an app, Enter opens its details, such as its containers and its last deploys, and `l` follows its logs.
+
+![Berthy's terminal UI on the Apps tab: the fourteen apps of ncafe/dev with their kind, roles, replicas, health and version](/images/berthy-ui-apps.png)
+
+**Logs** asks for an app, then follows its logs: the last 200 lines, then each new one as it comes. `f` pauses and
+resumes, `p` shows one replica's lines at a time, and `/` searches with a regular expression.
+
+![Berthy's terminal UI on the Logs tab, following Barista's API: each line has its time, its source and the message](/images/berthy-ui-logs.png)
+
+**Server** shows the server's CPU, memory, disks, load and network, the space Docker uses, and every container, the
+busiest first.
+
+![Berthy's terminal UI on the Server tab: meters for CPU, memory and disks, then the containers sorted by CPU](/images/berthy-ui-server.png)
+
+**Approvals** lists the changes that AI agents asked for and that wait for a person to approve them.
+
+Most keys only look. Two change things: `R` restarts the selected app, and `b` rolls it back to an earlier release,
+which you pick from a list.
+
+### The Aspire dashboard
 
 The Aspire dashboard shows the services' logs, traces and metrics, as under Aspire. It runs without the AppHost, so it
 has no Resources or Console page. Berthy's agent is there too, as `berthy-agent`: the CPU, memory, disk and network of
@@ -305,6 +364,8 @@ berthy logs aspire-dashboard -e dev --tail 1000 --grep login
 
 The link starts with `http://localhost:18888`. Put `https://ncafe-dashboard-dev.skynet.homes` in its place and open it.
 The dashboard keeps everything in memory, so a restart or a new version of it starts empty, with a new token.
+
+### The KurrentDB and RabbitMQ pages
 
 In `dev`, the data stores' web pages are open to any machine on the server's home network: the KurrentDB UI at
 `http://192.168.0.186:2113`, and RabbitMQ's management UI at `http://192.168.0.186:15672`, where you log in as `ncafe`
@@ -323,6 +384,8 @@ environments share one server, their ports would collide: set `KURRENTDB_UI_PORT
 `eventstore` and `rabbitmq` apps in one overlay, and `OTEL_COLLECTOR_PORT` under `otel-collector` with the same port in
 `telemetry`'s `otlp_endpoint`.
 
+### Run a command in a container
+
 `berthy exec` runs a command in an app's container. Use it where the operations pages use `docker compose exec`. For
 example, to list RabbitMQ's queues:
 
@@ -339,6 +402,49 @@ ssh ops@10.0.0.5 sudo docker exec ncafe-dev-rabbitmq-rabbitmq-1 printenv RABBITM
 
 That is the secret as it is now. RabbitMQ checks it unless you changed the secret after RabbitMQ's first start, as
 [Step 2](#step-2-set-the-secrets) explains.
+
+## Stop and start again
+
+To free the server for a while, stop every app and keep the data. Berthy has no single command for that, so it takes
+two loops: the services first, then the data stores and the collector they use.
+
+::: code-group
+```sh [Bash]
+for app in aspire-dashboard web-ui gateway admin admin-worker \
+    cashier cashier-worker barista barista-worker; do
+  berthy scale "$app" -e dev --replicas 0
+done
+for app in otel-collector redis rabbitmq eventstore; do
+  berthy remove "$app" -e dev --allow-recreate
+done
+```
+```powershell [PowerShell]
+$apps = 'aspire-dashboard', 'web-ui', 'gateway', 'admin', 'admin-worker',
+  'cashier', 'cashier-worker', 'barista', 'barista-worker'
+$apps | ForEach-Object { berthy scale $_ -e dev --replicas 0 }
+$stores = 'otel-collector', 'redis', 'rabbitmq', 'eventstore'
+$stores | ForEach-Object { berthy remove $_ -e dev --allow-recreate }
+```
+:::
+
+`berthy scale` with `--replicas 0` stops an image app, and the app keeps the version it runs. It works only on image
+apps, so the four Compose apps come down with `berthy remove`. Without `--volumes`, `remove` keeps their volumes, so
+KurrentDB, RabbitMQ and Redis keep their data. It asks for `--allow-recreate` only because Berthy knows those three
+hold data. The tunnel's connector keeps running, and the three hostnames show a Cloudflare error page until the apps
+are back.
+
+To start again, deploy everything, with no versions:
+
+```sh
+berthy deploy -e dev
+```
+
+The Compose apps start on the volumes they kept, and each image app comes back at the version it ran, with the
+replicas the manifest gives it. To bring back one image app alone, scale it up to its count again:
+
+```sh
+berthy scale barista -e dev --replicas 2
+```
 
 ## Start over with empty data
 

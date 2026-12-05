@@ -23,7 +23,7 @@ pedidos, mas nenhuma bebida sai. Então confira primeiro quais partes estão de 
 - Quando você [roda as partes por conta própria](/pt-BR/run/standalone), cada programa registra o log no seu próprio
   terminal.
 - No [Berthy](/pt-BR/run/berthy), liste os apps e leia o log de um deles, ou procure nos logs de todos os serviços no
-  [painel do Aspire](/pt-BR/run/berthy#look-inside):
+  [painel do Aspire](/pt-BR/run/berthy#the-aspire-dashboard):
 
   ```sh
   berthy ps -e dev

@@ -171,7 +171,7 @@ Under Aspire, the dashboard shows all three signals. [Look inside](/run/look-ins
 how to find the trace of one order and read its spans.
 
 On the server, Berthy runs the same dashboard, which also shows Berthy's own metrics and a record of each deploy.
-[Deploy with Berthy](/run/berthy#look-inside) shows how to open it.
+[Deploy with Berthy](/run/berthy#the-aspire-dashboard) shows how to open it.
 
 Under Docker Compose or `dotnet run`, the services send nothing.
 [Run the pieces yourself](/run/standalone#why-there-is-no-telemetry-here) shows how to point them at Aspire's

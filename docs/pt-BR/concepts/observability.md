@@ -175,7 +175,7 @@ Com o Aspire, o painel mostra os três sinais. [Olhe por dentro](/pt-BR/run/look
 mostra como encontrar o trace de um pedido e ler os seus spans.
 
 No servidor, o Berthy roda o mesmo painel, que também mostra as métricas do próprio Berthy e um registro de cada
-publicação. [Publique com o Berthy](/pt-BR/run/berthy#look-inside) mostra como abri-lo.
+publicação. [Publique com o Berthy](/pt-BR/run/berthy#the-aspire-dashboard) mostra como abri-lo.
 
 Com Docker Compose ou `dotnet run`, os serviços não enviam nada.
 [Rode cada parte por conta própria](/pt-BR/run/standalone#why-there-is-no-telemetry-here) mostra como apontá-los para o painel

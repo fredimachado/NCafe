@@ -1,8 +1,9 @@
 # Diagramas e o GIF de demonstração
 
 ::: tip Em resumo
-Os diagramas animados dos fluxos, o diagrama de CQRS e o GIF do app em uso ficam todos em `images/`, e scripts geram
-todos eles. Para mudar um, mude o script dele e rode de novo. Nunca edite os arquivos SVG ou GIF à mão.
+Os diagramas animados dos fluxos, o diagrama de CQRS, o GIF do app em uso e as capturas de tela da interface de
+terminal do Berthy ficam todos em `images/`, e scripts geram todos eles. Para mudar um, mude o script dele e rode de
+novo. Nunca edite esses arquivos à mão.
 :::
 
 ## Feitos por scripts, não à mão {#made-by-scripts-not-by-hand}
@@ -22,6 +23,7 @@ As imagens do NCafe funcionam do mesmo jeito. Cada uma vem de um script em
 | `ncafe-when-things-fail.svg` | Quando o RabbitMQ ou uma réplica falha | `tools/diagrams/animations.mjs` |
 | `ncafe-cqrs-event-sourcing.svg` | CQRS e event sourcing, como imagem parada | `tools/diagrams/cqrs.mjs` |
 | `ncafe-in-action.gif` | Admin, Cashier, Barista e Pickup em uso | `tools/demo-gif/record.mjs` |
+| `berthy-ui-apps.png`, `berthy-ui-logs.png`, `berthy-ui-server.png` | A interface de terminal do Berthy em três das abas dela | `tools/berthy-ui/screenshots.mjs` |
 
 Este site copia `images/` para o build, então uma página aponta para uma imagem como `/images/ncafe-remake.svg`. Veja
 [Edite este site](/pt-BR/contributing/docs#diagrams-and-images).
@@ -176,6 +178,27 @@ também.
 Se o Playwright disser que o executável do navegador não existe, rode `npx playwright install chromium` de novo.
 :::
 
+## Tire as capturas de tela do Berthy {#take-the-berthy-screenshots}
+
+O [`tools/berthy-ui/screenshots.mjs`](https://github.com/fredimachado/NCafe/blob/main/tools/berthy-ui/screenshots.mjs)
+tira as três imagens da interface de terminal do Berthy que estão em
+[Publique com o Berthy](/pt-BR/run/berthy#the-terminal-ui): as abas Apps, Logs e Server. Ele escreve uma fita para o
+[VHS](https://github.com/charmbracelet/vhs), uma lista de teclas que o VHS digita num terminal de verdade, com uma
+captura de tela depois que cada aba abre. Depois o ffmpeg salva cada captura com uma paleta de 256 cores, o que mantém
+cada pixel de um terminal e deixa o arquivo com mais ou menos metade do tamanho.
+
+Ele precisa do VHS e dos dois programas que o VHS roda, o ttyd e o ffmpeg, no seu PATH. Também precisa da CLI `berthy`
+com um contexto para o ambiente, e de todos os apps desse ambiente rodando: as imagens mostram o ambiente como ele
+está naquele momento. Da raiz do repositório, para o `dev`:
+
+```sh
+node tools/berthy-ui/screenshots.mjs
+```
+
+Para tirar as imagens em outro ambiente, ponha o nome dele depois do script. O script termina mostrando `Wrote ` e o
+caminho de cada imagem. A imagem da aba Logs acompanha o Barista, o quarto app da lista. Nunca a aponte para o
+`aspire-dashboard`: o log do painel traz o link de login dele, com o token.
+
 ## Redesenhe os ícones da web UI {#redraw-the-web-ui-s-icons}
 
 O [`tools/icons/render.mjs`](https://github.com/fredimachado/NCafe/blob/main/tools/icons/render.mjs) desenha o ícone da
@@ -194,7 +217,8 @@ npm run render
 
 **Para ir mais fundo:** [Edite este site](/pt-BR/contributing/docs) explica como as páginas usam essas imagens. Os
 scripts ficam em [`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/main/tools/diagrams),
-[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif) e
+[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif),
+[`tools/berthy-ui`](https://github.com/fredimachado/NCafe/tree/main/tools/berthy-ui) e
 [`tools/icons`](https://github.com/fredimachado/NCafe/tree/main/tools/icons).
 
 </div>
@@ -205,3 +229,4 @@ scripts ficam em [`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/m
 - Playwright, [Getting started](https://playwright.dev/docs/intro)
 - Playwright, [Browsers](https://playwright.dev/docs/browsers)
 - [Documentação do ffmpeg](https://ffmpeg.org/documentation.html)
+- Charm, [VHS](https://github.com/charmbracelet/vhs)
