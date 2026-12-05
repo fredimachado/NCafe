@@ -19,8 +19,11 @@ The site and the PDF books are made from the same Markdown pages, in English (`d
 The book is versioned on its own, separately from the code. Its version and publication date are in
 `docs/book/edition.json`, and are printed on the cover and the copyright page.
 
-1. Pick the version: raise the last number for corrections, the middle one when pages are added or rewritten, the
-   first one when the book's structure changes (parts or the order of chapters).
+1. Pick the version: raise the last number for corrections, the middle one when pages or sections are added or
+   rewritten, the first one when the book's structure changes (parts or the order of chapters). Decide from what
+   changed in `docs/` since the last `book-v*` tag: `git diff --stat book-v<last>..HEAD -- docs/`. Check a version
+   you were given the same way. If the rules give another one, tell the owner which one and why, and wait for their
+   answer before you change anything.
 2. Change `version` and `date` in `docs/book/edition.json`.
 3. Add a `## <version>` section at the top of `docs/book/CHANGELOG.md` saying what changed. Its text becomes the
    release notes, so the heading must match the version exactly.
