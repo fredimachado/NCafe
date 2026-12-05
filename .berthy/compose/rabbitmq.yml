@@ -12,8 +12,9 @@ services:
       RABBITMQ_DEFAULT_USER: ncafe
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     ports:
-      # The management UI, on the server's loopback only: open it through an SSH tunnel.
-      - "127.0.0.1:${RABBITMQ_UI_PORT}:15672"
+      # The management UI, on the address berthy.yml or an overlay gives: the server's loopback, or one of its private
+      # addresses.
+      - "${RABBITMQ_UI_ADDRESS}:${RABBITMQ_UI_PORT}:15672"
     volumes:
       - data:/var/lib/rabbitmq
     healthcheck:

@@ -127,8 +127,12 @@ flowchart LR
   requisição pode chegar a qualquer uma das cópias, como no Aspire.
 - **Limites de memória.** Cada serviço .NET e o painel podem usar 512 MB e a interface web 128 MB, para que um serviço
   não deixe os outros sem memória.
-- **As páginas web dos bancos de dados.** A interface do KurrentDB e a interface de gerenciamento do RabbitMQ escutam só
-  no loopback do servidor, nas portas 2113 e 15672.
+- **As páginas web dos bancos de dados.** A interface do KurrentDB escuta na porta 2113 e a interface de
+  gerenciamento do RabbitMQ na porta 15672, nos endereços que estão em `KURRENTDB_UI_ADDRESS` e `RABBITMQ_UI_ADDRESS`:
+  o loopback do servidor no `berthy.yml`, e o endereço dele na rede de casa, `192.168.0.186`, no overlay do `dev`. A
+  porta do KurrentDB também serve o próprio banco, que não tem usuários, então quem chega nela pode ler e mudar
+  qualquer evento. A página do RabbitMQ pede uma senha. Dê a elas só um endereço numa rede em que você confia, ou
+  deixe-as no loopback e use um túnel SSH, como [Olhe por dentro](#look-inside) mostra.
 :::
 
 ## Os endereços públicos {#the-public-addresses}
@@ -311,17 +315,23 @@ berthy logs aspire-dashboard -e dev --tail 1000 --grep login
 O link começa com `http://localhost:18888`. Ponha `https://ncafe-dashboard-dev.skynet.homes` no lugar e abra. O painel
 guarda tudo na memória, então ao reiniciar ou ganhar uma nova versão ele começa vazio, com um token novo.
 
-A interface do KurrentDB e a interface de gerenciamento do RabbitMQ ficam no loopback do servidor, então abra um túnel
-SSH até elas:
+No `dev`, as páginas web dos bancos de dados ficam abertas para qualquer máquina na rede de casa do servidor: a
+interface do KurrentDB em `http://192.168.0.186:2113`, e a interface de gerenciamento do RabbitMQ em
+`http://192.168.0.186:15672`, onde você entra como `ncafe` com o `RABBITMQ_PASSWORD`. O overlay do `dev` as põe lá com
+`KURRENTDB_UI_ADDRESS` e `RABBITMQ_UI_ADDRESS`.
+
+Isso as deixa abertas para todo mundo nessa rede, e a interface do KurrentDB não tem login. Se você preferir que não,
+deixe as duas configurações fora do seu overlay. As páginas então ficam no loopback do servidor, como no `prod`, e um
+túnel SSH a partir da sua máquina chega até elas:
 
 ```sh
 ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
 ```
 
 Enquanto ele estiver aberto, a interface do KurrentDB fica em `http://localhost:2113`, e a do RabbitMQ em
-`http://localhost:15672`, onde você entra como `ncafe` com o `RABBITMQ_PASSWORD`. Se dois ambientes dividem um servidor,
-as portas deles colidem: defina `KURRENTDB_UI_PORT` e `RABBITMQ_UI_PORT` nos apps `eventstore` e `rabbitmq` de um dos
-overlays, e `OTEL_COLLECTOR_PORT` no `otel-collector`, com a mesma porta no `otlp_endpoint` de `telemetry`.
+`http://localhost:15672`. Se dois ambientes dividem um servidor, as portas deles colidem: defina `KURRENTDB_UI_PORT`
+e `RABBITMQ_UI_PORT` nos apps `eventstore` e `rabbitmq` de um dos overlays, e `OTEL_COLLECTOR_PORT` no
+`otel-collector`, com a mesma porta no `otlp_endpoint` de `telemetry`.
 
 O `berthy exec` roda um comando no contêiner de um app. Use-o onde as páginas de operação usam `docker compose exec`.
 Por exemplo, para listar as filas do RabbitMQ:
@@ -329,6 +339,16 @@ Por exemplo, para listar as filas do RabbitMQ:
 ```sh
 berthy exec rabbitmq -e dev --service rabbitmq -- rabbitmqctl list_queues
 ```
+
+O Berthy esconde o valor de qualquer segredo no que o `berthy exec` imprime, então ele não mostra uma senha que você
+esqueceu. O Docker no servidor mostra, por SSH. Por exemplo, a do RabbitMQ:
+
+```sh
+ssh ops@10.0.0.5 sudo docker exec ncafe-dev-rabbitmq-rabbitmq-1 printenv RABBITMQ_DEFAULT_PASS
+```
+
+Esse é o segredo como está agora. O RabbitMQ confere essa senha, a não ser que você tenha mudado o segredo depois da
+primeira vez que o RabbitMQ subiu, como o [Passo 2](#step-2-set-the-secrets) explica.
 
 ## Comece de novo com dados vazios {#start-over-with-empty-data}
 

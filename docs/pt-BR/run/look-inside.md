@@ -97,8 +97,9 @@ Ele tem uma interface web na porta HTTP dele:
 
 - **Docker Compose e execuções por conta própria:** `http://localhost:2113`.
 - **Aspire:** o endpoint do resource `eventstore` no painel.
-- **Berthy:** `http://localhost:2113` por um túnel SSH até o servidor, como
-  [Publique com o Berthy](/pt-BR/run/berthy#look-inside) mostra.
+- **Berthy:** `http://192.168.0.186:2113` em `dev`, de qualquer máquina da rede de casa do servidor, ou
+  `http://localhost:2113` por um túnel SSH até o servidor. [Publique com o Berthy](/pt-BR/run/berthy#look-inside)
+  mostra os dois.
 
 O KurrentDB 26.1 tem duas interfaces web. A página na raiz é a interface embutida mais nova. A interface antiga, em
 `/web` no mesmo endereço, tem as abas **Stream Browser** e **Persistent Subscriptions** que esta seção usa. O NCafe liga
@@ -140,7 +141,7 @@ A página de gerenciamento do RabbitMQ mostra como as mensagens andam entre os s
 |---|---|---|
 | Docker Compose e execuções por conta própria | `http://localhost:15672` | `myuser` / `mypassword` |
 | Aspire | O endpoint de gerenciamento do resource `rabbitmq` no painel | `guest` e a senha que o Aspire criou, veja [Dados e senhas](/pt-BR/run/aspire#data-and-passwords) |
-| Berthy | `http://localhost:15672` por um túnel SSH, veja [Publique com o Berthy](/pt-BR/run/berthy#look-inside) | `ncafe` e a senha que você guardou em `RABBITMQ_PASSWORD` |
+| Berthy | `http://192.168.0.186:15672` em `dev`, ou `http://localhost:15672` por um túnel SSH, veja [Publique com o Berthy](/pt-BR/run/berthy#look-inside) | `ncafe` e a senha que você guardou em `RABBITMQ_PASSWORD` |
 
 **Exchanges.** Uma exchange é para onde um publicador envia as mensagens. Cada serviço que publica tem uma topic
 exchange com o nome dele: `admin`, `cashier` e `barista`.

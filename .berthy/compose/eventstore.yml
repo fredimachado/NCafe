@@ -14,8 +14,9 @@ services:
       # Keeps the web UI's stream browser working.
       KURRENTDB_ENABLE_ATOM_PUB_OVER_HTTP: "true"
     ports:
-      # The web UI, on the server's loopback only: open it through an SSH tunnel.
-      - "127.0.0.1:${KURRENTDB_UI_PORT}:2113"
+      # The web UI, on the address berthy.yml or an overlay gives: the server's loopback, or one of its private
+      # addresses.
+      - "${KURRENTDB_UI_ADDRESS}:${KURRENTDB_UI_PORT}:2113"
     volumes:
       - data:/var/lib/kurrentdb
       - logs:/var/log/kurrentdb

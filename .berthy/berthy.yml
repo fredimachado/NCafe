@@ -45,7 +45,11 @@ apps:
     stateful: true
     env:
       plain:
-        # The web UI's port on the server's loopback. Change it in an overlay when two environments share a server.
+        # Where the web UI listens: the server's loopback, which only an SSH tunnel reaches. An overlay may give one of
+        # the server's private addresses instead. That port also serves the database itself, which has no users, so
+        # anyone who reaches it can read and change every event: only use an address on a network you trust. Change the
+        # port in an overlay when two environments share a server.
+        KURRENTDB_UI_ADDRESS: 127.0.0.1
         KURRENTDB_UI_PORT: "2113"
 
   rabbitmq:
@@ -54,8 +58,10 @@ apps:
     stateful: true
     env:
       plain:
-        # The management UI's port on the server's loopback. Change it in an overlay when two environments share a
-        # server.
+        # Where the management UI listens: the server's loopback, which only an SSH tunnel reaches. An overlay may give
+        # one of the server's private addresses instead. The page asks for RABBITMQ_PASSWORD. Change the port in an
+        # overlay when two environments share a server.
+        RABBITMQ_UI_ADDRESS: 127.0.0.1
         RABBITMQ_UI_PORT: "15672"
       secret:
         - RABBITMQ_PASSWORD

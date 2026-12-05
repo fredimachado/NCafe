@@ -94,8 +94,9 @@ KurrentDB is the event store. It used to be called EventStoreDB, which is why it
 
 - **Docker Compose and standalone runs:** `http://localhost:2113`.
 - **Aspire:** the `eventstore` resource's endpoint on the dashboard.
-- **Berthy:** `http://localhost:2113` through an SSH tunnel to the server, as
-  [Deploy with Berthy](/run/berthy#look-inside) shows.
+- **Berthy:** `http://192.168.0.186:2113` in `dev`, from any machine on the server's home network, or
+  `http://localhost:2113` through an SSH tunnel to the server. [Deploy with Berthy](/run/berthy#look-inside) shows
+  both.
 
 KurrentDB 26.1 has two web UIs. The page at the root is the newer embedded UI. The legacy UI, at `/web` on the same
 address, has the **Stream Browser** and **Persistent Subscriptions** tabs this section uses. NCafe turns on AtomPub
@@ -136,7 +137,7 @@ RabbitMQ's management page shows how messages move between services.
 |---|---|---|
 | Docker Compose and standalone runs | `http://localhost:15672` | `myuser` / `mypassword` |
 | Aspire | The `rabbitmq` resource's management endpoint on the dashboard | `guest` and the password Aspire created, see [Data and passwords](/run/aspire#data-and-passwords) |
-| Berthy | `http://localhost:15672` through an SSH tunnel, see [Deploy with Berthy](/run/berthy#look-inside) | `ncafe` and the password you stored in `RABBITMQ_PASSWORD` |
+| Berthy | In `dev`, `http://192.168.0.186:15672`. Through an SSH tunnel, `http://localhost:15672`. See [Deploy with Berthy](/run/berthy#look-inside) | `ncafe` and the password you stored in `RABBITMQ_PASSWORD` |
 
 **Exchanges.** An exchange is where a publisher sends messages. Each service that publishes has one topic exchange,
 named after it: `admin`, `cashier` and `barista`.
