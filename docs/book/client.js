@@ -89,6 +89,42 @@
     }
   }
 
+  // A long line in a code block wraps between words only, never after a hyphen, so an option such as --dry-run never
+  // ends a line as "--" and leaves "dry-run" on the next one. A word too long for a line can still break anywhere.
+  function wrapCodeBetweenWords(chapter) {
+    for (const line of chapter.querySelectorAll('pre code .line')) {
+      const pieces = []
+      for (const token of [...line.childNodes]) {
+        for (const text of token.textContent.split(/(\s+)/)) {
+          if (!text) continue
+          const piece = token.nodeType === Node.ELEMENT_NODE ? token.cloneNode(false) : document.createTextNode('')
+          piece.textContent = text
+          pieces.push(piece)
+        }
+      }
+      const nodes = []
+      const words = []
+      let word = null
+      for (const piece of pieces) {
+        if (/^\s+$/.test(piece.textContent)) {
+          word = null
+          nodes.push(piece)
+          continue
+        }
+        if (!word) {
+          word = document.createElement('span')
+          words.push(word)
+          nodes.push(word)
+        }
+        word.append(piece)
+      }
+      for (const whole of words) {
+        if (whole.textContent.length <= 40) whole.className = 'nowrap'
+      }
+      line.replaceChildren(...nodes)
+    }
+  }
+
   // Long names in inline code may break across lines, but only where a reader expects it: after a dot, slash,
   // underscore or hyphen, or before a capital letter in the middle of a name, as in OrderPreparation|Started.
   // An option such as --volumes keeps its dashes with the word after them, so it never reads as -volumes.
@@ -373,6 +409,7 @@
       for (const chapter of chapters) {
         rewriteLinks(chapter)
         tidyCode(chapter)
+        wrapCodeBetweenWords(chapter)
         addBreakPoints(chapter)
         openDetails(chapter)
         await makeFigures(chapter)
