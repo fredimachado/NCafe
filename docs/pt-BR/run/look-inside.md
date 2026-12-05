@@ -18,7 +18,7 @@ trilho das comandas e a prateleira das bebidas prontas, tudo aberto para você l
 
 | Ferramenta | O que você vê | Disponível com |
 |---|---|---|
-| [Painel do Aspire](#the-aspire-dashboard) | Cada programa, com os logs, traces e métricas dele | Só Aspire |
+| [Painel do Aspire](#the-aspire-dashboard) | Cada programa, com os logs, traces e métricas dele | Aspire e Berthy |
 | [Interface web do KurrentDB](#kurrentdb-stored-events) | Cada evento guardado | Todas as formas |
 | [Página de gerenciamento do RabbitMQ](#rabbitmq-exchanges-and-queues) | Exchanges, filas e mensagens esperando | Todas as formas |
 | [Redis](#redis-read-models) | Os modelos de leitura que as telas mostram | Todas as formas |
@@ -27,6 +27,8 @@ trilho das comandas e a prateleira das bebidas prontas, tudo aberto para você l
 ## O painel do Aspire {#the-aspire-dashboard}
 
 O painel abre pelo link que o `aspire run` mostra. [Rode com o Aspire](/pt-BR/run/aspire#the-dashboard) traz o endereço.
+Num servidor, o Berthy roda o painel sozinho, sem as páginas Resources e Console:
+[Publique com o Berthy](/pt-BR/run/berthy#look-inside) mostra como abri-lo.
 
 - **Resources** lista cada peça do NCafe: os três contêineres, as APIs, os workers, o gateway e o `web-ui`. Cada linha
   mostra o estado do resource e os endpoints dele. Selecione um resource para ver os detalhes, incluindo as variáveis de
@@ -42,8 +44,9 @@ O painel abre pelo link que o `aspire run` mostra. [Rode com o Aspire](/pt-BR/ru
 - **Metrics** mostra números ao longo do tempo. Os serviços do NCafe enviam métricas de requisições do ASP.NET Core,
   métricas do cliente HTTP e métricas do runtime .NET, como o uso de memória.
 
-O painel só existe com o Aspire. [Rodar as peças por conta própria](/pt-BR/run/standalone#why-there-is-no-telemetry-here)
-explica por que as outras formas de rodar não enviam telemetria.
+Docker Compose e `dotnet run` não têm painel.
+[Rodar as peças por conta própria](/pt-BR/run/standalone#why-there-is-no-telemetry-here) explica por que eles não enviam
+telemetria.
 
 ## Acompanhe um pedido num trace {#follow-one-order-in-a-trace}
 

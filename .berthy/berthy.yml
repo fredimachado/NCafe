@@ -1,4 +1,5 @@
-# NCafe on Berthy: the three data stores as Compose apps, the services as image apps (Swarm services).
+# NCafe on Berthy: the three data stores and an OpenTelemetry Collector as Compose apps, the services and the Aspire
+# dashboard as image apps (Swarm services).
 # This is the base manifest. berthy.dev.yml and berthy.prod.yml add each environment's public addresses.
 # Each environment gets its own network, ncafe-<environment>, where the apps reach each other by name: a Compose
 # service by the alias in its file (eventstore, rabbitmq, redis), an image app's role as <app>-<role>, such as
@@ -8,21 +9,33 @@ min_version: "1.0.0"
 
 # The images on ghcr.io are public, so there are no registry credentials.
 
-# Berthy generates this one at setup: only the services and the Redis container read it.
+# Berthy generates these two at setup, and nobody needs to know them: REDIS_PASSWORD for Redis and the services, and
+# OTLP_API_KEY, which the services send with their telemetry and the Aspire dashboard checks. Where the apps already
+# run, Berthy won't generate a missing one, in case an app holds an old value. For a new one, nothing does:
+# berthy secret generate OTLP_API_KEY -e ENV --replace.
 # RABBITMQ_PASSWORD is not generated, because you log in to RabbitMQ's management UI with it: set it yourself with
 # berthy secret set RABBITMQ_PASSWORD -e ENV. Use letters and digits only, since it goes into a URL as it is.
 secrets:
   REDIS_PASSWORD:
     generate:
       format: hex
+  OTLP_API_KEY:
+    generate:
+      format: hex
 
-# Public traffic reaches the web UI and the gateway through a Cloudflare Tunnel that Berthy manages. The tunnel is
-# named ncafe-<environment>; the overlays name the hostnames.
+# Public traffic reaches the web UI, the gateway and the Aspire dashboard through a Cloudflare Tunnel that Berthy
+# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames.
 ingress:
   cloudflare:
     account_id: e003651d3848c0753fc89927214d5533
     api_token_secret: CLOUDFLARE_API_TOKEN
     image: cloudflare/cloudflared:2026.11.0
+
+# Berthy's agent sends its metrics (the server's and each container's) and a log record for each start and end of an
+# operation, such as a deploy, to the otel-collector app, which passes them to the Aspire dashboard. There they show as
+# berthy-agent, next to the services. The agent runs on the server, so it uses the collector's port on the loopback.
+telemetry:
+  otlp_endpoint: http://127.0.0.1:4318
 
 apps:
   # The data stores. `berthy deploy` without an app deploys them first, then each service after the apps it needs.
@@ -55,8 +68,52 @@ apps:
       secret:
         - REDIS_PASSWORD
 
+  # The Aspire dashboard, on its own: the logs, traces and metrics of every .NET service, kept in memory, so a restart
+  # empties it. The services send their telemetry to its OTLP/gRPC port, 18889, with OTLP_API_KEY in a header. Its
+  # page is public through the tunnel and asks for a login token, which it prints in its log each time it starts:
+  # berthy logs aspire-dashboard -e ENV.
+  aspire-dashboard:
+    kind: image
+    image: mcr.microsoft.com/aspire/dashboard
+    roles:
+      web:
+        port: 18888
+        # The image has no health check, and no shell or wget to run one. So Berthy counts a copy as started once it
+        # has run for 10 seconds, then calls its /health over the network before it records the release.
+        health:
+          uptime: 10s
+        readiness:
+          path: /health
+        resources:
+          memory: 512M
+    env:
+      plain:
+        Dashboard__Frontend__AuthMode: BrowserToken
+        Dashboard__Otlp__AuthMode: ApiKey
+        # Cloudflare's connector forwards each request over HTTP and says that the visitor used HTTPS. ASP.NET Core's
+        # own setting reads that before anything else. The dashboard's ASPIRE_DASHBOARD_FORWARDEDHEADERS_ENABLED reads
+        # it too late: the login cookie is then set under one name and looked for under another, and the login never
+        # sticks.
+        ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      template:
+        Dashboard__Otlp__PrimaryApiKey: ${OTLP_API_KEY}
+
+  # Passes Berthy's own telemetry (see telemetry below) to the Aspire dashboard, with OTLP_API_KEY.
+  otel-collector:
+    kind: compose
+    file: compose/otel-collector.yml
+    depends_on: [aspire-dashboard]
+    env:
+      plain:
+        # Where the agent sends, on the server's loopback. Change it, and telemetry's otlp_endpoint, in an overlay when
+        # two environments share a server.
+        OTEL_COLLECTOR_PORT: "4318"
+      secret:
+        - OTLP_API_KEY
+
   # The APIs. Each runs as the role api, so the network knows it as admin-api, cashier-api or barista-api: the
   # names in the gateway's appsettings.json. With no service discovery settings, the gateway finds them by DNS.
+  # Every .NET service sends its telemetry to the Aspire dashboard (OTEL_*), under the name the AppHost gives it.
   admin:
     kind: image
     image: ghcr.io/fredimachado/ncafe-admin-api
@@ -76,8 +133,12 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: admin-api
       template:
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   cashier:
     kind: image
@@ -98,9 +159,13 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: cashier-api
       template:
         ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   # Two competing copies: one shared queue per message, one read model, hub messages through Redis.
   barista:
@@ -123,9 +188,15 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: barista-api
+        # Swarm fills in each copy's slot, 1 or 2, so the dashboard shows the copies apart.
+        OTEL_RESOURCE_ATTRIBUTES: service.instance.id=barista-api-{{.Task.Slot}}
       template:
         ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   # The workers: projections and outbox relays. Admin and Barista publish to queues that the Cashier API binds,
   # and Cashier to queues that the Barista API binds, with mandatory routing. Each relay retries until its queues
@@ -148,9 +219,13 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: admin-worker
       template:
         ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   cashier-worker:
     kind: image
@@ -170,9 +245,13 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: cashier-worker
       template:
         ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   barista-worker:
     kind: image
@@ -192,9 +271,13 @@ apps:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
         ConnectionStrings__EventStore: esdb://eventstore:2113?tls=false
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: barista-worker
       template:
         ConnectionStrings__RabbitMq: amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672
         ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   # The gateway, public through the tunnel. The overlays add its hostname, AllowedHosts and the web UI's origin
   # (Cors__AllowedOrigins__0), which it refuses to start without.
@@ -216,9 +299,14 @@ apps:
     env:
       plain:
         ASPNETCORE_ENVIRONMENT: Production
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard-web:18889
+        OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+        OTEL_SERVICE_NAME: gateway
         # Swarm spreads the Barista API's copies per TCP connection. A new connection for every forwarded request
         # lets each request pick a copy, as under Aspire.
         Upstream__PooledConnectionLifetime: "00:00:00"
+      template:
+        OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${OTLP_API_KEY}
 
   # The web UI: nginx serves the built React app. The overlays add its hostname and the gateway addresses that the
   # container writes to config.json when it starts; it refuses to start without them.

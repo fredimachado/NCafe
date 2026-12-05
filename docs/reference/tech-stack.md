@@ -65,7 +65,9 @@ Under Aspire, the Aspire hosting packages choose the KurrentDB, RabbitMQ and Red
 | `node` | `24-alpine` | The official Node.js image. | Builds the web UI inside its Dockerfile. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | A small, fast web server. | Serves the built web UI in its Docker image. |
 | [Berthy](https://berthy.pages.dev/) | 1.0.0 or later, the `min_version` in `.berthy/berthy.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Berthy](/run/berthy). |
-| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI and the gateway when Berthy deploys NCafe. |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI, the gateway and the Aspire dashboard when Berthy deploys NCafe. |
+| [Aspire dashboard](https://aspire.dev/dashboard/standalone/) | `mcr.microsoft.com/aspire/dashboard:17.0.0` | The Aspire dashboard on its own, without the AppHost. | Shows the services' telemetry when Berthy deploys NCafe. |
+| [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) | `otel/opentelemetry-collector:0.159.0` | A program that receives telemetry and passes it on. | Passes Berthy's own telemetry to the Aspire dashboard. |
 
 ## Web UI
 

@@ -2,9 +2,10 @@
 
 ::: tip Em resumo
 Observabilidade quer dizer que você consegue ver o que um sistema em execução está fazendo a partir dos logs, métricas
-e traces que ele informa. Os serviços do NCafe informam os três pelo OpenTelemetry, e o painel do Aspire os mostra. O
-NCafe também leva um único trace desde a requisição ao Cashier, passando pelo KurrentDB e pelo RabbitMQ, até o Barista,
-para você acompanhar um pedido por três programas.
+e traces que ele informa. Os serviços do NCafe informam os três pelo OpenTelemetry, e o painel do Aspire os mostra, na
+sua máquina e no servidor onde o [Berthy](/pt-BR/run/berthy) publica. O NCafe também leva um único trace desde a
+requisição ao Cashier, passando pelo KurrentDB e pelo RabbitMQ, até o Barista, para você acompanhar um pedido por três
+programas.
 :::
 
 ## Por que você precisa disso {#why-you-need-it}
@@ -65,8 +66,9 @@ um pequeno projeto compartilhado, para que todos os serviços informem do mesmo 
 
 O [Aspire](/pt-BR/run/aspire), a ferramenta que inicia todo o NCafe na sua máquina, define
 `OTEL_EXPORTER_OTLP_ENDPOINT` para cada serviço que inicia e o aponta para o seu painel. Ele também define
-`OTEL_SERVICE_NAME` e um `service.instance.id`, para o painel conseguir distinguir as duas cópias do Barista. Com Docker
-Compose ou `dotnet run`, nada define o endpoint, então os serviços não exportam nada.
+`OTEL_SERVICE_NAME` e um `service.instance.id`, para o painel conseguir distinguir as duas cópias do Barista. O
+manifesto do [Berthy](/pt-BR/run/berthy) define as mesmas variáveis e as aponta para um painel que roda sozinho. Com
+Docker Compose ou `dotnet run`, nada define o endpoint, então os serviços não exportam nada.
 
 Os pacotes de cliente do Aspire para RabbitMQ e KurrentDB acrescentam spans próprios, por exemplo quando o cliente do
 RabbitMQ publica uma mensagem.
@@ -171,6 +173,9 @@ próprias mensagens viajam.
 
 Com o Aspire, o painel mostra os três sinais. [Olhe por dentro](/pt-BR/run/look-inside#follow-one-order-in-a-trace)
 mostra como encontrar o trace de um pedido e ler os seus spans.
+
+No servidor, o Berthy roda o mesmo painel, que também mostra as métricas do próprio Berthy e um registro de cada
+publicação. [Publique com o Berthy](/pt-BR/run/berthy#look-inside) mostra como abri-lo.
 
 Com Docker Compose ou `dotnet run`, os serviços não enviam nada.
 [Rode cada parte por conta própria](/pt-BR/run/standalone#why-there-is-no-telemetry-here) mostra como apontá-los para o painel

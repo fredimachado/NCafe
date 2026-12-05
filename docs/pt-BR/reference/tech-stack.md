@@ -67,7 +67,9 @@ repositório.
 | `node` | `24-alpine` | A imagem oficial do Node.js. | Faz o build da web UI dentro do Dockerfile dela. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | Um servidor web pequeno e rápido. | Serve a web UI já compilada na imagem Docker dela. |
 | [Berthy](https://berthy.pages.dev/) | 1.0.0 ou mais nova, a `min_version` em `.berthy/berthy.yml` | Uma ferramenta que publica imagens nos seus próprios servidores, como serviços do Docker Swarm e apps do Compose. | Publica o NCafe num servidor. Veja [Publique com o Berthy](/pt-BR/run/berthy). |
-| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | O conector de um Cloudflare Tunnel. | Traz o tráfego público para a web UI e o gateway quando o Berthy publica o NCafe. |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | O conector de um Cloudflare Tunnel. | Traz o tráfego público para a web UI, o gateway e o painel do Aspire quando o Berthy publica o NCafe. |
+| [Painel do Aspire](https://aspire.dev/dashboard/standalone/) | `mcr.microsoft.com/aspire/dashboard:17.0.0` | O painel do Aspire sozinho, sem o AppHost. | Mostra a telemetria dos serviços quando o Berthy publica o NCafe. |
+| [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) | `otel/opentelemetry-collector:0.159.0` | Um programa que recebe telemetria e a repassa. | Repassa a telemetria do próprio Berthy para o painel do Aspire. |
 
 ## Web UI {#web-ui}
 

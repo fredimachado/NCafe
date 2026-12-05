@@ -20,7 +20,8 @@ drinks come out. So check first which parts are up:
   ```
 
 - When you [run the pieces yourself](/run/standalone), each program logs to its own terminal.
-- Under [Berthy](/run/berthy), list the apps and read one's log:
+- Under [Berthy](/run/berthy), list the apps and read one's log, or search every service's logs in the
+  [Aspire dashboard](/run/berthy#look-inside):
 
   ```sh
   berthy ps -e dev

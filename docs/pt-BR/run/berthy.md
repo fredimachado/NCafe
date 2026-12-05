@@ -3,8 +3,9 @@
 ::: tip Em resumo
 O [Berthy](https://berthy.pages.dev/) publica o NCafe no seu próprio servidor Linux e o deixa acessível pela internet.
 Os bancos de dados rodam como apps do Docker Compose, os serviços como serviços do Docker Swarm, e um Cloudflare Tunnel
-traz o tráfego público para dentro. Os manifestos ficam na pasta `.berthy/` do repositório. Esta página mostra o que
-eles descrevem e depois como preparar um servidor, publicar, lançar uma nova versão e olhar por dentro.
+traz o tráfego público para dentro. O painel do Aspire roda ao lado deles e mostra o que os serviços e o próprio Berthy
+reportam. Os manifestos ficam na pasta `.berthy/` do repositório. Esta página mostra o que eles descrevem e depois como
+preparar um servidor, publicar, lançar uma nova versão e olhar por dentro.
 :::
 
 ## O que é o Berthy {#what-berthy-is}
@@ -24,9 +25,9 @@ para o
 e o Berthy publica essas imagens. Três palavras aparecem em todo comando:
 
 - O **projeto** é o NCafe, `project: ncafe` no manifesto.
-- Um **ambiente** é um lugar onde o projeto roda. O NCafe tem dois, `dev` e `prod`, e todo comando escolhe um com
-  `-e dev` ou `-e prod`. Cada ambiente tem a sua própria rede Docker, `ncafe-dev` ou `ncafe-prod`, e os seus próprios
-  segredos.
+- Um **ambiente** é um lugar onde o projeto roda. Os manifestos descrevem dois, `dev` e `prod`, e todo comando escolhe
+  um com `-e dev` ou `-e prod`. Cada ambiente tem a sua própria rede Docker, `ncafe-dev` ou `ncafe-prod`, e os seus
+  próprios segredos. O NCafe roda só no `dev`: o `prod` está lá para mostrar como fica um segundo ambiente.
 - Um **app** é uma coisa que o Berthy roda. Um **app de imagem** roda uma imagem como um
   [serviço do Docker Swarm](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), que consegue trocar os
   contêineres um por um sem ficar fora do ar. Um **app Compose** roda um arquivo do Docker Compose, o que combina com os
@@ -36,16 +37,17 @@ e o Berthy publica essas imagens. Três palavras aparecem em todo comando:
 
 | Arquivo | O que ele guarda |
 |---|---|
-| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | O manifesto base: os onze apps, as configurações deles, as verificações de saúde e a ordem |
+| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | O manifesto base: os treze apps, as configurações deles, as verificações de saúde e a ordem, e para onde o Berthy manda a sua própria telemetria |
 | [`berthy.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.dev.yml) | O ambiente `dev`: os endereços públicos dele |
-| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | O ambiente `prod`: os endereços públicos dele e `protected: true` |
-| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | Um arquivo Compose para cada banco de dados: `eventstore.yml`, `rabbitmq.yml` e `redis.yml` |
+| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | Um ambiente `prod` de exemplo: os endereços públicos dele e `protected: true`. Nada é publicado nele. |
+| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | Um arquivo Compose para cada banco de dados, `eventstore.yml`, `rabbitmq.yml` e `redis.yml`, e o `otel-collector.yml` para o coletor |
 
 Um arquivo como o `berthy.dev.yml` é um **overlay**. O Berthy lê o `berthy.yml` e põe por cima dele o overlay do
 ambiente escolhido. O Berthy procura o `berthy.yml` na pasta atual e depois em `.berthy/`, então rode os comandos dele a
 partir da raiz do repositório.
 
-Os onze apps são os mesmos programas do [Docker Compose](/pt-BR/run/docker):
+Onze dos treze apps são os mesmos programas do [Docker Compose](/pt-BR/run/docker). Os dois últimos mostram o que os
+outros fazem:
 
 | App | Tipo | O que ele roda | O nome dele na rede |
 |---|---|---|---|
@@ -54,6 +56,8 @@ Os onze apps são os mesmos programas do [Docker Compose](/pt-BR/run/docker):
 | `admin-worker`, `cashier-worker`, `barista-worker` | Imagem | Os três workers, no papel `worker` | Ninguém chama |
 | `gateway` | Imagem | O gateway, no papel `web`. Público. | `gateway-web` |
 | `web-ui` | Imagem | A interface web, no papel `web`. Pública. | `web-ui-web` |
+| `aspire-dashboard` | Imagem | O [painel do Aspire](https://aspire.dev/dashboard/standalone/) sozinho, no papel `web`. Público. | `aspire-dashboard-web` |
+| `otel-collector` | Compose | Um [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) que repassa a telemetria do próprio Berthy para o painel | Ninguém na rede chama |
 
 Um **papel** (role) é um jeito de rodar a imagem de um app, com as suas próprias réplicas e verificação de saúde. Na
 rede do ambiente, o Berthy chama cada papel de `<app>-<papel>`, então a API do Admin é `admin-api`. Um serviço Compose
@@ -65,6 +69,7 @@ flowchart LR
   CF -- "túnel" --> C["cloudflared<br/>no servidor"]
   C --> UI["web-ui"]
   C --> GW["gateway"]
+  C --> D["aspire-dashboard"]
   GW --> API["admin-api<br/>cashier-api<br/>barista-api ×2"]
   API --> S[("eventstore<br/>rabbitmq<br/>redis")]
   W["três workers"] --> S
@@ -72,15 +77,27 @@ flowchart LR
 
 Nada no servidor escuta numa porta pública. O Berthy roda o `cloudflared`, o conector de um
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), que abre
-a conexão de dentro para fora até a Cloudflare e traz as requisições dos visitantes de volta para a interface web e o
-gateway.
+a conexão de dentro para fora até a Cloudflare e traz as requisições dos visitantes de volta para a interface web, o
+gateway e o painel.
+
+A telemetria segue o seu próprio caminho até o painel. Cada serviço .NET manda a sua direto para lá. O agente do Berthy
+roda no servidor, fora da rede do ambiente, então manda a dele pelo coletor:
+
+```mermaid
+flowchart LR
+  N["cada serviço .NET"] --> D["aspire-dashboard"]
+  A["agente do Berthy<br/>no servidor"] --> OC["otel-collector"] --> D
+```
 
 ::: details Para ir mais fundo: no que o manifesto difere do Docker Compose
 - **Configurações de produção.** Todo serviço .NET roda com `ASPNETCORE_ENVIRONMENT=Production`. Assim as APIs não
   mostram o Swagger, `/health` e `/alive` não são mapeados e o `appsettings.Development.json` não é lido.
 - **Verificações de saúde.** A verificação de saúde de cada app de imagem chama `/healthz` com o `wget`, que as imagens
   têm. Todo serviço .NET e o nginx da interface web respondem a ele em qualquer ambiente. Uma nova versão só recebe
-  tráfego depois que fica saudável. Os arquivos Compose também dão uma verificação de saúde a cada banco de dados.
+  tráfego depois que fica saudável. Os arquivos Compose também dão uma verificação de saúde a cada banco de dados. A
+  imagem do painel não tem verificação de saúde, nem shell ou `wget` para rodar uma. Então o Berthy considera uma cópia
+  iniciada depois que ela roda por 10 segundos (`health.uptime`), e então chama o `/health` dela pela rede
+  (`readiness`). A imagem do coletor também não tem verificação de saúde, e ele roda sem uma.
 - **Senhas.** O Redis pede uma senha, e o usuário do RabbitMQ é `ncafe`, com uma senha própria. O Berthy guarda as duas
   no agente, criptografadas. O manifesto dá o nome dos segredos e monta as strings de conexão com eles por meio do
   `env.template`: `amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672` e `redis:6379,password=${REDIS_PASSWORD}`. O
@@ -88,8 +105,18 @@ gateway.
   chegam até ele.
 - **Dados que ficam.** Os três bancos de dados são `stateful: true`. O Berthy nunca recria os contêineres deles, a não
   ser que um comando cite o app e passe `--allow-recreate`.
-- **Ordem.** O `depends_on` decide a ordem de uma publicação completa: os bancos de dados, depois as APIs, depois os
-  workers, depois o gateway, depois a interface web. Os workers do Admin e do Barista vêm depois da API do Cashier, e o
+- **Telemetria.** Todo serviço .NET manda os seus logs, traces e métricas por OTLP para a porta 18889 do painel,
+  `http://aspire-dashboard-web:18889`, com o nome que o AppHost dá a ele, como `cashier-api`. As duas cópias do Barista
+  se apresentam como `barista-api-1` e `barista-api-2`, pelo número de slot que o Swarm dá a cada cópia. O painel só
+  aceita telemetria com a chave `OTLP_API_KEY` no cabeçalho `x-otlp-api-key`, que os serviços mandam por meio do
+  `OTEL_EXPORTER_OTLP_HEADERS`.
+- **A telemetria do próprio Berthy.** A seção `telemetry` do manifesto faz o agente do Berthy mandar as suas métricas,
+  as do servidor e as de cada contêiner, e um registro de log quando cada operação começa e termina. O agente roda no
+  servidor, fora da rede do ambiente: ele não alcança o `aspire-dashboard-web` e não conhece a chave. Então ele manda
+  para o `otel-collector` no loopback do servidor, porta 4318, e o coletor repassa tudo com a chave.
+- **Ordem.** O `depends_on` decide a ordem de uma publicação completa: os bancos de dados e o painel, depois o coletor e
+  as APIs, depois os workers, depois o gateway, depois a interface web. Os serviços não esperam o painel: sem ele, eles
+  rodam e a telemetria deles se perde. Os workers do Admin e do Barista vêm depois da API do Cashier, e o
   worker do Cashier depois da API do Barista, porque o relay de cada worker publica em filas que essas APIs criam.
 - **Como as APIs são encontradas.** Aqui o gateway não tem configurações de descoberta de serviços. A descoberta de
   serviços então pergunta à rede pelos nomes que estão na configuração do gateway, como `http://admin-api:8080`, e os
@@ -98,21 +125,23 @@ gateway.
 - **Duas cópias do Barista.** `replicas: 2` roda duas cópias da API do Barista. O Swarm divide as conexões entre elas, e
   o gateway abre uma conexão nova para cada requisição (`Upstream__PooledConnectionLifetime: "00:00:00"`), então cada
   requisição pode chegar a qualquer uma das cópias, como no Aspire.
-- **Limites de memória.** Cada serviço .NET pode usar 512 MB e a interface web 128 MB, para que um serviço não deixe os
-  outros sem memória.
+- **Limites de memória.** Cada serviço .NET e o painel podem usar 512 MB e a interface web 128 MB, para que um serviço
+  não deixe os outros sem memória.
 - **As páginas web dos bancos de dados.** A interface do KurrentDB e a interface de gerenciamento do RabbitMQ escutam só
   no loopback do servidor, nas portas 2113 e 15672.
 :::
 
 ## Os endereços públicos {#the-public-addresses}
 
-| Ambiente | Interface web | Gateway |
-|---|---|---|
-| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` |
-| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` |
+| Ambiente | Interface web | Gateway | Painel do Aspire |
+|---|---|---|---|
+| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` | `https://ncafe-dashboard-dev.skynet.homes` |
+| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` | `https://ncafe-dashboard.skynet.homes` |
 
-A interface web e o gateway têm um hostname cada, porque um Cloudflare Tunnel manda cada hostname para um serviço. Cada
-overlay define quatro coisas que precisam combinar:
+Só os endereços do `dev` respondem. Os do `prod` são os que o overlay dele publicaria.
+
+Cada app público tem um hostname, porque um Cloudflare Tunnel manda cada hostname para um serviço. O painel não precisa
+de mais nada. Para a interface web e o gateway, cada overlay define quatro coisas que precisam combinar:
 
 - Os `hostnames` dos papéis `web` do `web-ui` e do `gateway`.
 - O `Cors__AllowedOrigins__0` do gateway, o endereço da interface web, para que o navegador deixe a página chamar o
@@ -156,16 +185,18 @@ O setup instala o Docker se ele não existir, liga o modo Swarm, instala o agent
 criptografia do agente em `~/.berthy/keys`. Guarde uma segunda cópia dessa chave num gerenciador de senhas. Sem ela, os
 segredos se perdem se o servidor se perder.
 
-Prepare o `prod` do mesmo jeito com `-e prod`, no mesmo servidor ou em outro.
+O NCafe para por aqui. Para experimentar um segundo ambiente, prepare o `prod` do mesmo jeito com `-e prod`, no mesmo
+servidor ou em outro.
 
 ## Passo 2: defina os segredos {#step-2-set-the-secrets}
 
-O manifesto cita três segredos. Num terminal, o setup já se oferece para defini-los, então este passo pode já estar
+O manifesto cita quatro segredos. Num terminal, o setup já se oferece para defini-los, então este passo pode já estar
 feito.
 
 | Segredo | O que é | Quem escolhe |
 |---|---|---|
 | `REDIS_PASSWORD` | A senha do Redis | O Berthy gera. Ninguém precisa saber. |
+| `OTLP_API_KEY` | A chave que os serviços e o coletor mandam com a telemetria deles, e que o painel confere | O Berthy gera. Ninguém precisa saber. |
 | `RABBITMQ_PASSWORD` | A senha do usuário `ncafe` do RabbitMQ | Você, porque você entra na interface de gerenciamento do RabbitMQ com ela. Use só letras e dígitos: ela entra numa URL do jeito que está. |
 | `CLOUDFLARE_API_TOKEN` | O token de API da Cloudflare de [Antes de começar](#before-you-start) | Você |
 
@@ -177,6 +208,10 @@ berthy secret set RABBITMQ_PASSWORD -e dev
 berthy secret set CLOUDFLARE_API_TOKEN -e dev
 berthy secret list -e dev
 ```
+
+Onde os apps já rodam, o Berthy não gera um segredo que falta, caso um app em execução guarde um valor antigo. Para um
+segredo que o manifesto acabou de ganhar, nenhum guarda, então gere-o pelo nome com `--replace`:
+`berthy secret generate OTLP_API_KEY -e dev --replace`.
 
 O RabbitMQ cria o usuário só na primeira vez que sobe, enquanto o volume de dados dele está vazio. Definir um novo
 `RABBITMQ_PASSWORD` depois muda as strings de conexão dos serviços, mas não a senha que o RabbitMQ confere. Mude as duas
@@ -190,7 +225,7 @@ Confira o manifesto, suba o túnel e depois publique tudo:
 ```sh [Bash]
 berthy config validate -e dev
 berthy ingress apply -e dev
-berthy deploy -e dev \
+berthy deploy -e dev --version aspire-dashboard=17.0.0 \
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 \
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 \
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 \
@@ -199,7 +234,7 @@ berthy deploy -e dev \
 ```powershell [PowerShell]
 berthy config validate -e dev
 berthy ingress apply -e dev
-berthy deploy -e dev `
+berthy deploy -e dev --version aspire-dashboard=17.0.0 `
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 `
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 `
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 `
@@ -207,15 +242,17 @@ berthy deploy -e dev `
 ```
 :::
 
-O `ingress apply` cria o túnel `ncafe-dev`, sobe o conector dele e acrescenta uma rota e um registro DNS para cada um dos
-dois hostnames. O `deploy` sem app publica os onze, cada um depois dos apps de que ele depende, e espera cada um ficar
-saudável.
+O `ingress apply` cria o túnel `ncafe-dev` e sobe o conector dele. O `deploy` sem app publica os treze, cada um depois
+dos apps de que ele depende, e espera cada um ficar saudável. Quando um app com hostname fica saudável, o deploy
+acrescenta a rota e o registro DNS dele, então cada um dos três hostnames só entra no ar quando o app dele pode
+responder.
 
 As versões acima são exemplos. O workflow de cada serviço marca as imagens com uma versão que o
 [MinVer](https://github.com/adamralph/minver) calcula a partir do histórico do Git, e a API e o worker de um serviço
 dividem a mesma versão. O `berthy versions admin -e dev` lista as tags das imagens do Admin. A primeira publicação de um
-app de imagem precisa da versão dele. Depois disso, um app que você deixa de fora mantém a versão que está rodando. Os
-apps Compose não recebem versão: os arquivos Compose deles dão o nome das imagens.
+app de imagem precisa da versão dele. Depois disso, um app que você deixa de fora mantém a versão que está rodando. A
+versão do painel é a versão dos pacotes do Aspire no `Directory.Packages.props`. Os apps Compose não recebem versão: os
+arquivos Compose deles dão o nome das imagens.
 
 O `prod` é protegido. Uma publicação lá cita cada imagem pelo digest, como `sha256:4f2a…`, que não pode mudar como uma
 tag pode. Num terminal você ainda pode passar tags: a CLI resolve cada uma para o digest dela, mostra o plano e pergunta
@@ -229,7 +266,8 @@ berthy ingress status -e dev
 ```
 
 O `ps` lista os apps com as réplicas, a saúde e as versões deles. Depois abra `https://ncafe-dev.skynet.homes` e siga o
-[Experimente](/pt-BR/run/try-it).
+[Experimente](/pt-BR/run/try-it). O painel fica em `https://ncafe-dashboard-dev.skynet.homes`, e
+[Olhe por dentro](#look-inside) mostra como entrar.
 
 ## Lance uma nova versão {#ship-a-new-version}
 
@@ -259,6 +297,20 @@ berthy ui -e dev
 O `logs` mostra o que os contêineres de um app escreveram. O `berthy ui` é um painel no terminal com os apps, os logs
 deles e a CPU, a memória e o disco do servidor.
 
+O painel do Aspire mostra os logs, os traces e as métricas dos serviços, como no Aspire. Ele roda sem o AppHost, então
+não tem as páginas Resources e Console. O agente do Berthy também aparece, como `berthy-agent`: a CPU, a memória, o
+disco e a rede do servidor e de cada contêiner, e um registro de log quando cada operação, como uma publicação, começa e
+termina. Uma publicação fica então na mesma lista que os logs do serviço que ela mudou.
+
+O painel pede um token de login, e mostra um link com ele toda vez que sobe. Leia o link no log dele:
+
+```sh
+berthy logs aspire-dashboard -e dev --tail 1000 --grep login
+```
+
+O link começa com `http://localhost:18888`. Ponha `https://ncafe-dashboard-dev.skynet.homes` no lugar e abra. O painel
+guarda tudo na memória, então ao reiniciar ou ganhar uma nova versão ele começa vazio, com um token novo.
+
 A interface do KurrentDB e a interface de gerenciamento do RabbitMQ ficam no loopback do servidor, então abra um túnel
 SSH até elas:
 
@@ -269,7 +321,7 @@ ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
 Enquanto ele estiver aberto, a interface do KurrentDB fica em `http://localhost:2113`, e a do RabbitMQ em
 `http://localhost:15672`, onde você entra como `ncafe` com o `RABBITMQ_PASSWORD`. Se dois ambientes dividem um servidor,
 as portas deles colidem: defina `KURRENTDB_UI_PORT` e `RABBITMQ_UI_PORT` nos apps `eventstore` e `rabbitmq` de um dos
-overlays.
+overlays, e `OTEL_COLLECTOR_PORT` no `otel-collector`, com a mesma porta no `otlp_endpoint` de `telemetry`.
 
 O `berthy exec` roda um comando no contêiner de um app. Use-o onde as páginas de operação usam `docker compose exec`.
 Por exemplo, para listar as filas do RabbitMQ:

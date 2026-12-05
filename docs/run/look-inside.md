@@ -17,7 +17,7 @@ shelf of ready drinks, all open for you to read.
 
 | Tool | What you see | Available with |
 |---|---|---|
-| [Aspire dashboard](#the-aspire-dashboard) | Every program, its logs, traces and metrics | Aspire only |
+| [Aspire dashboard](#the-aspire-dashboard) | Every program, its logs, traces and metrics | Aspire and Berthy |
 | [KurrentDB web UI](#kurrentdb-stored-events) | Every stored event | All setups |
 | [RabbitMQ management page](#rabbitmq-exchanges-and-queues) | Exchanges, queues and waiting messages | All setups |
 | [Redis](#redis-read-models) | The read models the screens show | All setups |
@@ -26,6 +26,8 @@ shelf of ready drinks, all open for you to read.
 ## The Aspire dashboard
 
 The dashboard opens from the link `aspire run` prints. [Run with Aspire](/run/aspire#the-dashboard) has its address.
+On a server, Berthy runs the dashboard on its own, without the Resources and Console pages:
+[Deploy with Berthy](/run/berthy#look-inside) shows how to open it.
 
 - **Resources** lists every piece of NCafe: the three containers, the APIs, the workers, the gateway and `web-ui`. Each
   row shows the resource's state and its endpoints. Select a resource to see its details, including its environment
@@ -40,8 +42,8 @@ The dashboard opens from the link `aspire run` prints. [Run with Aspire](/run/as
 - **Metrics** shows numbers over time. NCafe's services send ASP.NET Core request metrics, HTTP client metrics and
   .NET runtime metrics such as memory use.
 
-The dashboard only exists under Aspire. [Run the pieces yourself](/run/standalone#why-there-is-no-telemetry-here)
-explains why other setups send no telemetry.
+Docker Compose and `dotnet run` have no dashboard.
+[Run the pieces yourself](/run/standalone#why-there-is-no-telemetry-here) explains why they send no telemetry.
 
 ## Follow one order in a trace
 

@@ -1,5 +1,11 @@
-# The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes.
+# The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes and the Aspire
+# dashboard at ncafe-dashboard-dev.skynet.homes.
 apps:
+  aspire-dashboard:
+    roles:
+      web:
+        hostnames: [ncafe-dashboard-dev.skynet.homes]
+
   gateway:
     roles:
       web:

@@ -193,8 +193,9 @@ KurrentDB e as consultas leem dados já preparados no Redis.
 
 ### Painel (Dashboard) {#dashboard}
 O painel do Aspire (Aspire dashboard), uma página web que lista cada peça do NCafe em execução, com endereço, logs,
-traces e métricas. O AppHost mostra o link quando sobe. [Aspire: dashboard overview](https://aspire.dev/dashboard/overview/).
-Veja [Rode com o Aspire](/pt-BR/run/aspire).
+traces e métricas. O AppHost mostra o link quando sobe. O Berthy roda o mesmo painel sozinho no servidor.
+[Aspire: dashboard overview](https://aspire.dev/dashboard/overview/). Veja [Rode com o Aspire](/pt-BR/run/aspire) e
+[Publique com o Berthy](/pt-BR/run/berthy).
 
 ### Fila de dead letters (Dead-letter queue) {#dead-letter-queue}
 Uma fila que guarda mensagens que não puderam ser tratadas, para que uma pessoa as examine em vez de elas se perderem
@@ -427,6 +428,11 @@ Um padrão aberto e um conjunto de bibliotecas para logs, métricas e traces. Os
 painel do Aspire mostra o resultado. [opentelemetry.io](https://opentelemetry.io/docs/what-is-opentelemetry/). Veja
 [Observabilidade](/pt-BR/concepts/observability).
 
+### OpenTelemetry Collector {#opentelemetry-collector}
+Um programa que recebe telemetria por OTLP e a repassa. Quando o Berthy publica o NCafe, um deles leva a telemetria do
+próprio Berthy até o painel do Aspire, que o agente do Berthy não alcança sozinho.
+[OpenTelemetry: Collector](https://opentelemetry.io/docs/collector/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
+
 ### Concorrência otimista (Optimistic concurrency) {#optimistic-concurrency}
 Deixar qualquer um tentar gravar e rejeitar a escrita se os dados mudaram desde que quem grava os leu. O NCafe compara
 versões e responde 409 Conflict. [Wikipedia](https://en.wikipedia.org/wiki/Optimistic_concurrency_control). Veja
@@ -446,7 +452,8 @@ Pickup leem dele. Veja [Cashier](/pt-BR/services/cashier/).
 
 ### OTLP {#otlp}
 O protocolo do OpenTelemetry, o formato que os programas usam para enviar logs, traces e métricas para um coletor. Sob o
-Aspire, cada programa do NCafe envia OTLP para o painel no endereço que está em `OTEL_EXPORTER_OTLP_ENDPOINT`.
+Aspire e o Berthy, cada programa do NCafe envia OTLP para o painel no endereço que está em
+`OTEL_EXPORTER_OTLP_ENDPOINT`.
 [OpenTelemetry: OTLP](https://opentelemetry.io/docs/specs/otlp/). Veja [Observabilidade](/pt-BR/concepts/observability).
 
 ### Outbox {#outbox}

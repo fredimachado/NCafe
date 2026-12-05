@@ -1,0 +1,57 @@
+# An OpenTelemetry Collector that passes Berthy's own telemetry to the Aspire dashboard. Berthy deploys this file as
+# the Compose app "otel-collector". Berthy's agent runs on the server itself, outside the environment's network: it
+# can't resolve aspire-dashboard-web, and it can't send the dashboard's API key. So it sends to this collector on the
+# server's loopback, and the collector forwards everything to the dashboard with the key.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:0.159.0
+    restart: unless-stopped
+    environment:
+      OTLP_API_KEY: ${OTLP_API_KEY}
+    configs:
+      # The image reads its configuration from this path.
+      - source: collector
+        target: /etc/otelcol/config.yaml
+    ports:
+      # OTLP over HTTP, where the agent sends, on the server's loopback only.
+      - "127.0.0.1:${OTEL_COLLECTOR_PORT}:4318"
+    # The image has no shell for a health check. When the dashboard is down, the collector keeps running and drops
+    # what it can't send.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - ncafe
+
+configs:
+  collector:
+    # $$ keeps the $ for the collector, which reads OTLP_API_KEY from its environment when it starts.
+    content: |
+      receivers:
+        otlp:
+          protocols:
+            http:
+              endpoint: 0.0.0.0:4318
+      exporters:
+        otlp_grpc:
+          endpoint: aspire-dashboard-web:18889
+          tls:
+            insecure: true
+          headers:
+            x-otlp-api-key: $${env:OTLP_API_KEY}
+      service:
+        pipelines:
+          metrics:
+            receivers: [otlp]
+            exporters: [otlp_grpc]
+          logs:
+            receivers: [otlp]
+            exporters: [otlp_grpc]
+
+# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+networks:
+  ncafe:
+    external: true
+    name: ${BERTHY_NETWORK}

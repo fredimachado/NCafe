@@ -75,6 +75,10 @@ do AppHost define os endereços do próprio painel. O `aspire run` mostra o link
 | `https` | `https://localhost:17129` | `https://localhost:21182` | `https://localhost:22264` |
 | `http` | `http://localhost:15064` | `http://localhost:19224` | `http://localhost:20043` |
 
+No [Berthy](/pt-BR/run/berthy), o painel roda como o app `aspire-dashboard`. A página dele escuta na `18888`, que o
+túnel publica, e os serviços mandam OTLP por gRPC para `aspire-dashboard-web:18889`. O agente do Berthy manda a sua
+própria telemetria para o app `otel-collector` no loopback do servidor, porta `4318`.
+
 ## Caminhos que todo serviço responde {#paths-every-service-answers}
 
 | Caminho | Respondido por | Quando |

@@ -3,8 +3,9 @@
 ::: tip In short
 [Berthy](https://berthy.pages.dev/) deploys NCafe to your own Linux server and publishes it on the internet. The data
 stores run as Docker Compose apps, the services as Docker Swarm services, and a Cloudflare Tunnel brings the public
-traffic in. The manifests live in the repository's `.berthy/` folder. This page shows what they describe, then how to
-set up a server, deploy, ship a new version and look inside.
+traffic in. The Aspire dashboard runs beside them and shows what the services and Berthy itself report. The manifests
+live in the repository's `.berthy/` folder. This page shows what they describe, then how to set up a server, deploy,
+ship a new version and look inside.
 :::
 
 ## What Berthy is
@@ -23,8 +24,9 @@ Berthy builds nothing. NCafe's GitHub Actions workflows already build an image o
 and Berthy deploys those images. Three words come up in every command:
 
 - The **project** is NCafe, `project: ncafe` in the manifest.
-- An **environment** is one place the project runs. NCafe has two, `dev` and `prod`, and every command names one with
-  `-e dev` or `-e prod`. Each environment has its own Docker network, `ncafe-dev` or `ncafe-prod`, and its own secrets.
+- An **environment** is one place the project runs. The manifests describe two, `dev` and `prod`, and every command
+  names one with `-e dev` or `-e prod`. Each environment has its own Docker network, `ncafe-dev` or `ncafe-prod`, and
+  its own secrets. NCafe runs only in `dev`: `prod` is there to show what a second environment looks like.
 - An **app** is one thing Berthy runs. An **image app** runs an image as a
   [Docker Swarm service](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), which can replace its
   containers one by one without downtime. A **Compose app** runs a Docker Compose file, which suits the data stores.
@@ -33,16 +35,17 @@ and Berthy deploys those images. Three words come up in every command:
 
 | File | What it holds |
 |---|---|
-| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | The base manifest: the eleven apps, their settings, health checks and order |
+| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | The base manifest: the thirteen apps, their settings, health checks and order, and where Berthy sends its own telemetry |
 | [`berthy.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.dev.yml) | The `dev` environment: its public addresses |
-| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | The `prod` environment: its public addresses, and `protected: true` |
-| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store: `eventstore.yml`, `rabbitmq.yml` and `redis.yml` |
+| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | An example `prod` environment: its public addresses, and `protected: true`. Nothing is deployed there. |
+| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store, `eventstore.yml`, `rabbitmq.yml` and `redis.yml`, and `otel-collector.yml` for the collector |
 
 A file like `berthy.dev.yml` is an **overlay**. Berthy reads `berthy.yml` and lays the overlay of the chosen environment
 on top of it. Berthy looks for `berthy.yml` in the current folder and then in `.berthy/`, so run its commands from the
 repository's root folder.
 
-The eleven apps are the same programs as in [Docker Compose](/run/docker):
+Eleven of the thirteen apps are the same programs as in [Docker Compose](/run/docker). The last two show what the others
+do:
 
 | App | Kind | What it runs | Its name on the network |
 |---|---|---|---|
@@ -51,6 +54,8 @@ The eleven apps are the same programs as in [Docker Compose](/run/docker):
 | `admin-worker`, `cashier-worker`, `barista-worker` | Image | The three workers, as the role `worker` | Nothing calls them |
 | `gateway` | Image | The gateway, as the role `web`. Public. | `gateway-web` |
 | `web-ui` | Image | The web UI, as the role `web`. Public. | `web-ui-web` |
+| `aspire-dashboard` | Image | The [Aspire dashboard](https://aspire.dev/dashboard/standalone/) on its own, as the role `web`. Public. | `aspire-dashboard-web` |
+| `otel-collector` | Compose | An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) that passes Berthy's own telemetry to the dashboard | Nothing on the network calls it |
 
 A **role** is one way to run an app's image, with its own replicas and health check. On the environment's network,
 Berthy names each role `<app>-<role>`, so the Admin API is `admin-api`. A Compose service gets the name its Compose file
@@ -62,6 +67,7 @@ flowchart LR
   CF -- "tunnel" --> C["cloudflared<br/>on the server"]
   C --> UI["web-ui"]
   C --> GW["gateway"]
+  C --> D["aspire-dashboard"]
   GW --> API["admin-api<br/>cashier-api<br/>barista-api ×2"]
   API --> S[("eventstore<br/>rabbitmq<br/>redis")]
   W["three workers"] --> S
@@ -69,14 +75,26 @@ flowchart LR
 
 Nothing on the server listens on a public port. Berthy runs `cloudflared`, the connector of a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), which
-dials out to Cloudflare and carries the visitors' requests back in to the web UI and the gateway.
+dials out to Cloudflare and carries the visitors' requests back in to the web UI, the gateway and the dashboard.
+
+Telemetry takes its own path to the dashboard. Every .NET service sends its own straight there. Berthy's agent runs on
+the server, outside the environment's network, so it sends its own through the collector:
+
+```mermaid
+flowchart LR
+  N["every .NET service"] --> D["aspire-dashboard"]
+  A["Berthy's agent<br/>on the server"] --> OC["otel-collector"] --> D
+```
 
 ::: details Deeper: how the manifest differs from Docker Compose
 - **Production settings.** Every .NET service runs with `ASPNETCORE_ENVIRONMENT=Production`. So the APIs show no
   Swagger, `/health` and `/alive` are not mapped, and `appsettings.Development.json` is not read.
 - **Health checks.** Each image app's health check calls `/healthz` with `wget`, which the images contain. Every .NET
   service and the web UI's nginx answer it in every environment. A new version takes traffic only once it is healthy.
-  The Compose files give each data store a health check too.
+  The Compose files give each data store a health check too. The dashboard's image has no health check and no shell
+  or `wget` to run one. So Berthy counts a copy as started once it has run for 10 seconds (`health.uptime`), then
+  calls its `/health` over the network (`readiness`). The collector's image has no health check either, and it runs
+  without one.
 - **Passwords.** Redis asks for a password, and RabbitMQ's user is `ncafe` with a password of its own. Berthy keeps both
   in its agent, encrypted. The manifest names the secrets and builds the connection strings from them with
   `env.template`: `amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672` and `redis:6379,password=${REDIS_PASSWORD}`.
@@ -84,29 +102,42 @@ dials out to Cloudflare and carries the visitors' requests back in to the web UI
   loopback reach it.
 - **Data that stays.** The three data stores are `stateful: true`. Berthy never recreates their containers unless a
   command names the app and passes `--allow-recreate`.
-- **Order.** `depends_on` decides the order of a full deploy: the data stores, then the APIs, then the workers, then
-  the gateway, then the web UI. The Admin and Barista workers come after the Cashier API, and the Cashier worker after
-  the Barista API, because each worker's relay publishes to queues that those APIs create.
+- **Telemetry.** Every .NET service sends its logs, traces and metrics over OTLP to the dashboard's port 18889,
+  `http://aspire-dashboard-web:18889`, under the name the AppHost gives it, such as `cashier-api`. The two Barista
+  copies report themselves as `barista-api-1` and `barista-api-2`, from the slot number Swarm gives each copy. The
+  dashboard accepts telemetry only with the key `OTLP_API_KEY` in the `x-otlp-api-key` header, which the services send
+  through `OTEL_EXPORTER_OTLP_HEADERS`.
+- **Berthy's own telemetry.** The manifest's `telemetry` section makes Berthy's agent send its metrics, the server's and
+  each container's, and a log record when each operation starts and ends. The agent runs on the server, outside the
+  environment's network: it cannot reach `aspire-dashboard-web` and does not know the key. So it sends to
+  `otel-collector` on the server's loopback, port 4318, and the collector passes everything on with the key.
+- **Order.** `depends_on` decides the order of a full deploy: the data stores and the dashboard, then the collector and
+  the APIs, then the workers, then the gateway, then the web UI. The services do not wait for the dashboard: without
+  it, they run and their telemetry is lost. The Admin and Barista workers come after the Cashier API, and the Cashier
+  worker after the Barista API, because each worker's relay publishes to queues that those APIs create.
 - **Finding the APIs.** The gateway has no service discovery settings here. Service discovery then asks the network for
   the names in the gateway's configuration, such as `http://admin-api:8080`, and Berthy's role names match them.
   [The gateway's page](/services/gateway#how-the-gateway-finds-the-services) explains why.
 - **Two Barista copies.** `replicas: 2` runs two copies of the Barista API. Swarm shares the connections between them,
   and the gateway opens a new connection for every request (`Upstream__PooledConnectionLifetime: "00:00:00"`), so each
   request can reach either copy, as under Aspire.
-- **Memory limits.** Each .NET service may use 512 MB and the web UI 128 MB, so one service cannot starve the others.
+- **Memory limits.** Each .NET service and the dashboard may use 512 MB and the web UI 128 MB, so one service cannot
+  starve the others.
 - **The data stores' web pages.** The KurrentDB UI and RabbitMQ's management UI listen on the server's loopback only,
   on ports 2113 and 15672.
 :::
 
 ## The public addresses
 
-| Environment | Web UI | Gateway |
-|---|---|---|
-| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` |
-| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` |
+| Environment | Web UI | Gateway | Aspire dashboard |
+|---|---|---|---|
+| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` | `https://ncafe-dashboard-dev.skynet.homes` |
+| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` | `https://ncafe-dashboard.skynet.homes` |
 
-The web UI and the gateway have one hostname each, because a Cloudflare Tunnel sends each hostname to one service.
-Each overlay sets four things that must agree:
+Only the `dev` addresses answer. The `prod` ones are what its overlay would publish.
+
+Each public app has one hostname, because a Cloudflare Tunnel sends each hostname to one service. The dashboard needs
+nothing else. For the web UI and the gateway, each overlay sets four things that must agree:
 
 - `hostnames` of the `web` roles of `web-ui` and `gateway`.
 - The gateway's `Cors__AllowedOrigins__0`, the web UI's address, so the browser lets the page call the gateway.
@@ -148,15 +179,17 @@ Setup installs Docker if it is missing, turns on Swarm mode, installs the agent 
 encryption key under `~/.berthy/keys`. Keep a second copy of that key in a password manager. Without it, the secrets
 are lost if the server is.
 
-Set up `prod` the same way with `-e prod`, on the same server or another one.
+NCafe stops there. To try a second environment, set up `prod` the same way with `-e prod`, on the same server or
+another one.
 
 ## Step 2: set the secrets
 
-The manifest names three secrets. At a terminal, setup already offers to set them, so this step may be done.
+The manifest names four secrets. At a terminal, setup already offers to set them, so this step may be done.
 
 | Secret | What it is | Who chooses it |
 |---|---|---|
 | `REDIS_PASSWORD` | Redis's password | Berthy generates it. Nobody needs to know it. |
+| `OTLP_API_KEY` | The key that the services and the collector send with their telemetry, and the dashboard checks | Berthy generates it. Nobody needs to know it. |
 | `RABBITMQ_PASSWORD` | The password of RabbitMQ's user `ncafe` | You, because you log in to RabbitMQ's management UI with it. Use letters and digits only: it goes into a URL as it is. |
 | `CLOUDFLARE_API_TOKEN` | The Cloudflare API token from [Before you start](#before-you-start) | You |
 
@@ -168,6 +201,10 @@ berthy secret set RABBITMQ_PASSWORD -e dev
 berthy secret set CLOUDFLARE_API_TOKEN -e dev
 berthy secret list -e dev
 ```
+
+Where the apps already run, Berthy won't generate a missing secret, in case a running app holds an old value. For a
+secret the manifest has just added, nothing does, so generate it by name with `--replace`:
+`berthy secret generate OTLP_API_KEY -e dev --replace`.
 
 RabbitMQ creates its user only on its first start, while its data volume is empty. Setting a new `RABBITMQ_PASSWORD`
 later changes the services' connection strings but not the password RabbitMQ checks. Change both together, or
@@ -181,7 +218,7 @@ Check the manifest, start the tunnel, then deploy everything:
 ```sh [Bash]
 berthy config validate -e dev
 berthy ingress apply -e dev
-berthy deploy -e dev \
+berthy deploy -e dev --version aspire-dashboard=17.0.0 \
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 \
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 \
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 \
@@ -190,7 +227,7 @@ berthy deploy -e dev \
 ```powershell [PowerShell]
 berthy config validate -e dev
 berthy ingress apply -e dev
-berthy deploy -e dev `
+berthy deploy -e dev --version aspire-dashboard=17.0.0 `
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 `
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 `
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 `
@@ -198,15 +235,15 @@ berthy deploy -e dev `
 ```
 :::
 
-`ingress apply` creates the tunnel `ncafe-dev`, starts its connector, and adds a route and a DNS record for each of the
-two hostnames. `deploy` with no app deploys all eleven, each after the apps it depends on, and waits for each one to be
-healthy.
+`ingress apply` creates the tunnel `ncafe-dev` and starts its connector. `deploy` with no app deploys all thirteen,
+each after the apps it depends on, and waits for each one to be healthy. Once an app with a hostname is healthy, the
+deploy adds its route and DNS record, so each of the three hostnames goes live only when its app can answer.
 
 The versions above are examples. Each service's workflow tags its images with a version that
 [MinVer](https://github.com/adamralph/minver) computes from the Git history, and a service's API and worker share it.
 `berthy versions admin -e dev` lists the tags of the Admin images. The first deploy of an image app needs its version.
-After that, an app you leave out keeps the version it runs. The Compose apps take no version: their Compose files name
-their images.
+After that, an app you leave out keeps the version it runs. The dashboard's version is the version of the Aspire
+packages in `Directory.Packages.props`. The Compose apps take no version: their Compose files name their images.
 
 `prod` is protected. A deploy there names each image by its digest, such as `sha256:4f2a…`, which cannot move the way
 a tag can. At a terminal you may still give tags: the CLI resolves each one to its digest, shows the plan and asks
@@ -220,7 +257,8 @@ berthy ingress status -e dev
 ```
 
 `ps` lists the apps with their replicas, health and versions. Then open `https://ncafe-dev.skynet.homes` and follow
-[Try it out](/run/try-it).
+[Try it out](/run/try-it). The dashboard is at `https://ncafe-dashboard-dev.skynet.homes`, and
+[Look inside](#look-inside) shows how to log in.
 
 ## Ship a new version
 
@@ -250,6 +288,20 @@ berthy ui -e dev
 `logs` shows what an app's containers wrote. `berthy ui` is a terminal dashboard with the apps, their logs and the
 server's CPU, memory and disk.
 
+The Aspire dashboard shows the services' logs, traces and metrics, as under Aspire. It runs without the AppHost, so it
+has no Resources or Console page. Berthy's agent is there too, as `berthy-agent`: the CPU, memory, disk and network of
+the server and of each container, and a log record when each operation, such as a deploy, starts and ends. A deploy
+then sits in the same list as the logs of the service it changed.
+
+The dashboard asks for a login token, and prints a link with it each time it starts. Read it from its log:
+
+```sh
+berthy logs aspire-dashboard -e dev --tail 1000 --grep login
+```
+
+The link starts with `http://localhost:18888`. Put `https://ncafe-dashboard-dev.skynet.homes` in its place and open it.
+The dashboard keeps everything in memory, so a restart or a new version of it starts empty, with a new token.
+
 The KurrentDB UI and RabbitMQ's management UI are on the server's loopback, so open an SSH tunnel to them:
 
 ```sh
@@ -258,7 +310,8 @@ ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
 
 While it is open, the KurrentDB UI is on `http://localhost:2113`, and RabbitMQ's on `http://localhost:15672`, where you
 log in as `ncafe` with `RABBITMQ_PASSWORD`. If two environments share one server, their ports would collide: set
-`KURRENTDB_UI_PORT` and `RABBITMQ_UI_PORT` under the `eventstore` and `rabbitmq` apps in one overlay.
+`KURRENTDB_UI_PORT` and `RABBITMQ_UI_PORT` under the `eventstore` and `rabbitmq` apps in one overlay, and
+`OTEL_COLLECTOR_PORT` under `otel-collector` with the same port in `telemetry`'s `otlp_endpoint`.
 
 `berthy exec` runs a command in an app's container. Use it where the operations pages use `docker compose exec`. For
 example, to list RabbitMQ's queues:

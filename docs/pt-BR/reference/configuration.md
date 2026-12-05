@@ -304,7 +304,7 @@ De onde vem o arquivo depende de como você roda o web UI:
 | `ASPNETCORE_ENVIRONMENT` | `Development` em todo perfil de inicialização e no `.env-local`, `Production` no manifesto do Berthy | Em `Development`, as APIs mostram o Swagger, todo programa mapeia `/health` e `/alive`, e o `appsettings.Development.json` é lido. |
 | `Logging:LogLevel:NCafe.Infrastructure` | `Trace` em todo `appsettings.Development.json` | A infraestrutura compartilhada registra cada passo no log, o que ajuda quando você segue uma mensagem. |
 | `AllowedHosts` | `*` em todo `appsettings.json`. Os overlays do Berthy definem o do gateway como seu hostname público, seu nome na rede e `localhost`. | O [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering) do ASP.NET Core. `*` aceita uma requisição para qualquer nome de host. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | O Aspire a define | Quando ela está definida, cada programa envia para lá seus logs, traces e métricas. Sem ela, nada é enviado. [Observabilidade](/pt-BR/concepts/observability) explica isso. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | O Aspire a define. O manifesto do Berthy a define como `http://aspire-dashboard-web:18889`, com a chave do painel em `OTEL_EXPORTER_OTLP_HEADERS`. | Quando ela está definida, cada programa envia para lá seus logs, traces e métricas. Sem ela, nada é enviado. [Observabilidade](/pt-BR/concepts/observability) explica isso. |
 | `PORT` | O Aspire a define para o web UI | A porta em que o servidor de desenvolvimento do Vite escuta. Sem ela, o Vite usa a 5173. |
 
 ::: details Para ir mais fundo: valores fixos que você não pode configurar

@@ -190,8 +190,9 @@ read it. In NCafe, commands work with aggregates in KurrentDB and queries read p
 
 ### Dashboard
 The Aspire dashboard, a web page that lists every running piece of NCafe with its address, logs, traces and metrics.
-The AppHost prints its link when it starts. [Aspire: dashboard overview](https://aspire.dev/dashboard/overview/). See
-[Run with Aspire](/run/aspire).
+The AppHost prints its link when it starts. Berthy runs the same dashboard on its own on the server.
+[Aspire: dashboard overview](https://aspire.dev/dashboard/overview/). See [Run with Aspire](/run/aspire) and
+[Deploy with Berthy](/run/berthy).
 
 ### Dead-letter queue
 A queue that holds messages that could not be handled, so they are kept for a person to look at instead of being lost
@@ -418,6 +419,11 @@ An open standard and set of libraries for logs, metrics and traces. NCafe's serv
 dashboard shows the result. [opentelemetry.io](https://opentelemetry.io/docs/what-is-opentelemetry/). See
 [Observability](/concepts/observability).
 
+### OpenTelemetry Collector
+A program that receives telemetry over OTLP and passes it on. When Berthy deploys NCafe, one carries Berthy's own
+telemetry to the Aspire dashboard, which Berthy's agent cannot reach by itself.
+[OpenTelemetry: Collector](https://opentelemetry.io/docs/collector/). See [Deploy with Berthy](/run/berthy).
+
 ### Optimistic concurrency
 Letting anyone try to write, and rejecting a write if the data changed since the writer read it. NCafe compares versions
 and answers 409 Conflict. [Wikipedia](https://en.wikipedia.org/wiki/Optimistic_concurrency_control). See
@@ -436,8 +442,8 @@ Cashier's read model of placed orders, in the Redis hash `cashier:order`. The Or
 See [Cashier](/services/cashier/).
 
 ### OTLP
-The OpenTelemetry protocol, the format programs use to send logs, traces and metrics to a collector. Under Aspire,
-each NCafe program sends OTLP to the dashboard at the address in `OTEL_EXPORTER_OTLP_ENDPOINT`.
+The OpenTelemetry protocol, the format programs use to send logs, traces and metrics to a collector. Under Aspire and
+Berthy, each NCafe program sends OTLP to the dashboard at the address in `OTEL_EXPORTER_OTLP_ENDPOINT`.
 [OpenTelemetry: OTLP](https://opentelemetry.io/docs/specs/otlp/). See [Observability](/concepts/observability).
 
 ### Outbox

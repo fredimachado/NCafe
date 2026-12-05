@@ -296,7 +296,7 @@ Where the file comes from depends on how you run the web UI:
 | `ASPNETCORE_ENVIRONMENT` | `Development` in every launch profile and in `.env-local`, `Production` in the Berthy manifest | In `Development`, the APIs show Swagger, every program maps `/health` and `/alive`, and `appsettings.Development.json` is read. |
 | `Logging:LogLevel:NCafe.Infrastructure` | `Trace` in every `appsettings.Development.json` | The shared infrastructure logs every step, which helps when you follow a message. |
 | `AllowedHosts` | `*` in every `appsettings.json`. The Berthy overlays set the gateway's to its public hostname, its network name and `localhost`. | ASP.NET Core's [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering). `*` accepts a request for any host name. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Aspire sets it | When it is set, each program sends its logs, traces and metrics there. Without it, nothing is sent. [Observability](/concepts/observability) explains this. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Aspire sets it. The Berthy manifest sets it to `http://aspire-dashboard-web:18889`, with the dashboard's key in `OTEL_EXPORTER_OTLP_HEADERS`. | When it is set, each program sends its logs, traces and metrics there. Without it, nothing is sent. [Observability](/concepts/observability) explains this. |
 | `PORT` | Aspire sets it for the web UI | The port the Vite dev server listens on. Without it, Vite uses 5173. |
 
 ::: details Deeper: fixed values you cannot configure
