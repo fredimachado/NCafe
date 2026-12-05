@@ -336,10 +336,37 @@
     Paged.registerHandlers(WholeWords)
   }
 
+  // After Paged.js removes what doesn't fit on a page, Chromium lays out what is left again, and it can take more room
+  // than before: a box that now ends on this page gets back its bottom border, padding and margins. Lines pushed past
+  // the foot would be lost, so Paged.js breaks the page again, earlier, until nothing is past the foot. Paged.js
+  // doesn't export its Layout class, so this reaches it through the layout the first page's hook receives.
+  function breakUntilItFits() {
+    let patched = false
+    class BreakUntilItFits extends Paged.Handler {
+      onPageLayout(wrapper, breakToken, layout) {
+        if (patched) return
+        patched = true
+        const prototype = Object.getPrototypeOf(layout)
+        const findBreakToken = prototype.findBreakToken
+        prototype.findBreakToken = function (rendered, source, bounds, previous, extract = true) {
+          let token = findBreakToken.call(this, rendered, source, bounds, previous, extract)
+          while (token && extract) {
+            const earlier = findBreakToken.call(this, rendered, source, bounds, previous, extract)
+            if (!earlier || earlier.equals(token) || earlier.equals(previous)) break
+            token = earlier
+          }
+          return token
+        }
+      }
+    }
+    Paged.registerHandlers(BreakUntilItFits)
+  }
+
   async function prepare() {
     try {
       await document.fonts.ready
       keepWordsWhole()
+      breakUntilItFits()
       for (const chapter of chapters) {
         prefixIds(chapter)
       }
@@ -414,7 +441,7 @@
   // Layout problems worth a look in the PDF: something wider than the text column, text missing past the foot of a
   // page, one line of a paragraph alone on a page, and a heading or block title left as the last thing on a page, away
   // from the text it introduces.
-  function checkLayout(pages) {
+  function checkLayout(pages, source) {
     const snippet = (element) => element.textContent.trim().replace(/\s+/g, ' ').slice(0, 60)
     pages.forEach((page, index) => {
       const area = page.querySelector('.pagedjs_page_content')
@@ -439,8 +466,10 @@
         }
       }
       // A paragraph split across two pages keeps at least two lines on each (orphans and widows, keepBlocksTogether).
+      // A list item that only breaks between its text and a list inside it is not split in its text.
       for (const element of area.querySelectorAll(':is(p, li):is([data-split-from], [data-split-to])')) {
-        if (element.querySelector('p, ul, ol, div, pre, table') || lineCount(element) > 1) continue
+        const whole = source.querySelector(`[data-ref="${element.dataset.ref}"]`)
+        if (whole.querySelector('p, ul, ol, div, pre, table') || lineCount(element) > 1) continue
         warnings.push(`PDF page ${index + 1}: one line of a paragraph alone on the page: "${snippet(element)}"`)
       }
       const stranded = last?.parentElement.closest('h3, h4, h5, .custom-block-title, .code-title')
@@ -450,14 +479,15 @@
     })
   }
 
-  function finish() {
+  // flow is Paged.js's Chunker; its source holds the book's content as it was before Paged.js split it into pages.
+  function finish(flow) {
     try {
       freezeAnimations()
       const pages = [...document.querySelectorAll('.pagedjs_page')]
       const indexOf = (selector) => pages.findIndex((page) => page.querySelector(selector))
       closeRunningHeads(pages)
       numberPages(pages)
-      checkLayout(pages)
+      checkLayout(pages, flow.source)
       window.bookResult = {
         pages: pages.length,
         frontStart: indexOf('.half-title'),
