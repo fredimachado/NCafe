@@ -3,6 +3,14 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.2.1
+
+Published 5 December 2026.
+
+- "Deploy with Berthy" has a new section, "Remove the environment", that takes an environment off the server and off
+  Cloudflare. It warns that this deletes the data, and says how Berthy can back the data up first.
+- A long command in a code block now wraps between words, so an option such as `--build` no longer ends a line as `--`.
+
 ## 1.2.0
 
 Published 5 December 2026.
