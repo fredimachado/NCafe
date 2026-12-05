@@ -151,9 +151,11 @@ A few things look different in print:
 - An animated SVG shows its last step, frozen, with the address of the page where it plays. The demo GIF shows one
   frame.
 - A Mermaid diagram shrinks until it fits on one page.
+- A word never breaks across two pages, and a paragraph split across two pages keeps at least two lines on each.
 
-The build warns when a link leaves the book for the website or when something is wider than the text column. Read the
-warnings, then open the PDF and look at the pages you changed.
+The build warns when a link leaves the book for the website, when something is wider than the text column, when text
+falls past the foot of a page (the PDF would leave it out), when a paragraph leaves one line alone on a page, and when a
+heading ends a page. Read the warnings, then open the PDF and look at the pages you changed.
 
 ### Release a new version {#release-a-new-book-version}
 
