@@ -179,11 +179,12 @@ differences:
 - Nothing is see-through and no page is filled with colour. The animated diagrams turn light, and they and the widest
   Mermaid diagrams lie across a page of their own, so that no label is smaller than 5 pt. No line is thinner than
   0.5 pt.
-- A screenshot with fewer than 200 pixels to the inch prints smaller, but not smaller than 3 inches wide.
+- A screenshot with fewer than 200 pixels to the inch prints smaller, but not smaller than 3 inches wide. A picture
+  still short of 200 there, such as `architecture.png` in [Clean Architecture](/concepts/clean-architecture), is
+  enlarged smoothly, which adds no detail. A dark screenshot, such as Berthy's terminal, turns light, and a picture's
+  transparent parts turn white.
 
 The colours stay. Choose a colour interior at the shop, or black and white, which costs less and prints them as greys.
-Lulu still warns about one picture, `architecture.png` in [Clean Architecture](/concepts/clean-architecture). It is
-only 320 pixels wide, so it prints at about 107 pixels to the inch. That warning is optional: the book prints as it is.
 
 ### Release a new version {#release-a-new-book-version}
 

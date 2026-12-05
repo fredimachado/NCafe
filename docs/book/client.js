@@ -278,7 +278,7 @@
         if (settings.print) shown.classList.add('diagram')
       }
       if (!animated && /\.(png|jpe?g)$/.test(image.src)) shown.classList.add('screenshot')
-      if (settings.print && shown.tagName === 'IMG') await limitResolution(shown)
+      if (settings.print && shown.tagName === 'IMG') await preparePicture(shown)
 
       const caption = document.createElement('figcaption')
       const number = document.createElement('span')
@@ -308,11 +308,40 @@
     }
   }
 
-  // A print shop wants at least 200 pixels to the inch, or a picture looks blurred. In print a picture that has fewer
-  // at the width of the column prints smaller, but not smaller than 3 inches wide.
-  async function limitResolution(image) {
+  // What a print shop needs from a picture:
+  // - At least 200 pixels to the inch, or it looks blurred. A picture that has fewer at the width of the column prints
+  //   smaller, but not smaller than 3 inches wide. One that is still short of 200 there is enlarged smoothly: that adds
+  //   no detail, but the printer would enlarge it anyway, less smoothly.
+  // - Nothing see-through: a PNG's transparent parts are painted white.
+  // - Little ink: a dark screenshot, such as a terminal's, is turned light the way the dark diagrams are.
+  async function preparePicture(image) {
     await image.decode()
-    image.style.maxWidth = `${Math.min(column, Math.max(3 * inch, (image.naturalWidth / 200) * inch))}px`
+    const width = Math.min(column, Math.max(3 * inch, (image.naturalWidth / 200) * inch))
+    image.style.maxWidth = `${width}px`
+    const enlarge = Math.max(1, Math.ceil((200 * width) / inch / image.naturalWidth))
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth * enlarge
+    canvas.height = image.naturalHeight * enlarge
+    const context = canvas.getContext('2d')
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+    const data = pixels.data
+    let lightness = 0
+    for (let index = 0; index < data.length; index += 4) {
+      lightness += (Math.max(data[index], data[index + 1], data[index + 2]) + Math.min(data[index], data[index + 1], data[index + 2])) / 510
+    }
+    if (lightness / (data.length / 4) < 0.35) {
+      for (let index = 0; index < data.length; index += 4) {
+        const [r, g, b] = relight([data[index], data[index + 1], data[index + 2]])
+        ;[data[index], data[index + 1], data[index + 2]] = [r, g, b]
+      }
+      context.putImageData(pixels, 0, 0)
+    }
+    image.src = canvas.toDataURL('image/png')
+    await image.decode()
   }
 
   // In print a diagram from images/, or a Mermaid diagram whose labels would print smaller than 5 pt, lies across a
@@ -573,6 +602,13 @@
         if (points < 0.55) change.properties['stroke-width'] = `${(width * 0.55) / points}px`
       }
       if (dark && element.tagName === 'text' && parseFloat(style.fontSize) < 11) change.properties['font-size'] = '11px'
+      // Mermaid leaves specks, such as the box of a label with no text. A print shop reads one as a line too thin to
+      // print.
+      const box = element.getBoundingClientRect()
+      const stroked = change.properties.stroke && change.properties.stroke !== 'none'
+      if (element.tagName !== 'text' && element.tagName !== 'tspan' && !stroked && Math.min(box.width, box.height) * 0.75 < 0.2) {
+        change.properties.display = 'none'
+      }
       changes.push(change)
     }
     // Mermaid writes its labels as HTML.
