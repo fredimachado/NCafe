@@ -8,6 +8,9 @@ export interface PageNode {
   path: string
   // Child pages, shown folded under this one in the sidebar.
   pages?: PageNode[]
+  // false: the page is only on the website, and the PDF books leave it out (docs/book/build.ts). Their links to it go
+  // to the website.
+  book?: false
 }
 
 export interface GroupNode {
@@ -126,8 +129,8 @@ export const structure = [
       { path: '/contributing/ci' },
       { path: '/contributing/contracts' },
       { path: '/contributing/diagrams' },
-      { path: '/contributing/docs' },
-      { path: '/contributing/translations' },
+      { path: '/contributing/docs', book: false },
+      { path: '/contributing/translations', book: false },
     ],
   },
 ] satisfies GroupNode[]

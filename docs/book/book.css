@@ -453,6 +453,38 @@ h5 code {
   color: var(--ink);
 }
 
+/* The thanks: a few lines on a page of their own, without a title. */
+.thanks {
+  page: plain;
+  break-before: right;
+  padding-top: 2.3in;
+}
+
+.thanks p {
+  text-wrap: balance;
+  max-width: 4in;
+  margin: 0 auto 0.9em;
+  font: italic 12pt/1.6 var(--serif);
+  color: var(--ink);
+  text-align: center;
+  hyphens: none;
+}
+
+/* The last page: the author's photo, then a few paragraphs. */
+.about-author {
+  page: front;
+  break-before: page;
+}
+
+.about-author-photo {
+  display: block;
+  width: 1.7in;
+  height: 1.7in;
+  margin: 0 0 0.3in;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .front-heading {
   margin: 0.75in 0 0.4in;
   padding-bottom: 0.16in;
@@ -496,6 +528,15 @@ h5 code {
 
 .toc-front a::after {
   content: target-counter(attr(href), page, lower-roman);
+}
+
+/* About the author comes after the chapters, so its page number is arabic. */
+.toc-front.toc-back {
+  margin-top: 0.95em !important;
+}
+
+.toc-back a::after {
+  content: target-counter(attr(href), page);
 }
 
 .toc-leader {

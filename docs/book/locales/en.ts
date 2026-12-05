@@ -13,6 +13,21 @@ export default {
     'A small café built with .NET. Every order goes from the counter to the barista to the pickup shelf, and each step ' +
     'shows one idea that large systems use.',
   keywords: ['microservices', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotency'],
+  thanks: `
+<p>I want to thank my wife Mariana, the love of my life, for always being on my side in the best and worst times,
+even when I prioritized my career and couldn't give her all the attention and support she needed.</p>
+<p>Isabella (16) and Rafaella (11), I love you both so much. You are the reason your mom and I work so hard and try
+our best to give you the best education and guide you to be the best versions of yourselves.</p>`,
+  aboutAuthor: {
+    title: 'About the author',
+    html: `
+<p>Fredi Machado is a software engineer in Queensland, Australia. Husband, father, electronics geek and guitarist,
+Fredi is fascinated by technology and astronomy.</p>
+<p>NCafe is where Fredi puts the ideas behind large systems into a project small enough to run on one computer, and
+this book follows them through it.</p>
+<p>Website: <a href="https://fredimachado.com">fredimachado.com</a><br>
+GitHub: <a href="https://github.com/fredimachado">github.com/fredimachado</a></p>`,
+  },
   backCover: {
     heading: 'Follow one coffee order through a real microservices system.',
     html: `

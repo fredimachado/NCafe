@@ -110,7 +110,12 @@ Link an image from any page with a path that starts with `/images/`, for example
 
 The same pages also make two PDF books, one in English and one in Brazilian Portuguese. Each sidebar group becomes a
 part of the book and each page a chapter, in the sidebar's order. The book adds what a printed book has: a cover, a
-title page, a contents list with page numbers, running heads at the top of each page, and numbered figures.
+title page, a page of thanks, a contents list with page numbers, running heads at the top of each page, numbered
+figures, and a last page about the author.
+
+A page marked `book: false` in `structure.ts` stays on the site but not in the books, as this page and
+[Translate this site](/contributing/translations) do: they are about the website. A link to it from a chapter goes to
+the website.
 
 The build drives a real browser, [Chromium](https://www.chromium.org/), through
 [Playwright](https://playwright.dev/). Install it once, then build:
@@ -143,7 +148,8 @@ own Markdown renderer, so code is highlighted the same way as on the site. Chrom
 | `docs/book/book.css` | The print layout: page size, margins, running heads and the look of every block |
 | `docs/book/print.css` | The edition for printing on paper, on top of `book.css`: its page size, bleed and margins |
 | `docs/book/cover.css` | The printed book's cover: back, spine and front on one page |
-| `docs/book/locales/` | The text only the book has, per language: title, preface, part introductions |
+| `docs/book/locales/` | The text only the book has, per language: title, thanks, preface, part introductions, about the author |
+| `docs/book/author.jpg` | The author's photo, on the last page |
 | `docs/book/edition.json` | The book's version and publication date |
 | `docs/book/CHANGELOG.md` | What changed in each version of the book |
 

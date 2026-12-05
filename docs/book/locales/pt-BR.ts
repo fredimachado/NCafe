@@ -13,6 +13,23 @@ export default {
     'Uma pequena cafeteria feita com .NET. Cada pedido vai do balcão ao barista e ao balcão de retirada, e cada etapa ' +
     'mostra uma ideia que sistemas grandes usam.',
   keywords: ['microsserviços', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotência'],
+  thanks: `
+<p>Quero agradecer à minha esposa, Mariana, o amor da minha vida, por estar sempre ao meu lado nos melhores e nos
+piores momentos, mesmo quando priorizei minha carreira e não consegui dar a ela toda a atenção e o apoio de que ela
+precisava.</p>
+<p>Isabella (16) e Rafaella (11), amo muito vocês duas. Vocês são o motivo pelo qual a mãe de vocês e eu trabalhamos
+tanto e fazemos o nosso melhor para dar a vocês a melhor educação e guiá-las para que sejam a melhor versão de vocês
+mesmas.</p>`,
+  aboutAuthor: {
+    title: 'Sobre o autor',
+    html: `
+<p>Fredi Machado é engenheiro de software e mora em Queensland, na Austrália. Marido, pai, apaixonado por eletrônica
+e guitarrista, Fredi é fascinado por tecnologia e astronomia.</p>
+<p>O NCafe é onde Fredi coloca as ideias por trás de sistemas grandes num projeto pequeno o bastante para rodar num
+computador só, e este livro acompanha essas ideias por ele.</p>
+<p>Site: <a href="https://fredimachado.com">fredimachado.com</a><br>
+GitHub: <a href="https://github.com/fredimachado">github.com/fredimachado</a></p>`,
+  },
   backCover: {
     heading: 'Acompanhe um pedido de café por um sistema de microsserviços de verdade.',
     html: `

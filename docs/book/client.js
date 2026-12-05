@@ -56,7 +56,8 @@
         // A page that is not in the book: send the reader to the website.
         anchor.href = `${chapter.dataset.url.slice(0, -chapter.dataset.path.length)}${path}${url.hash}`
         anchor.classList.add('external')
-        if (!settings.sample) warnings.push(`${chapter.dataset.path}: "${href}" is not a page of the book, so it links to the website.`)
+        const expected = settings.sample || settings.siteOnly.includes(path.replace(/\.(md|html)$/, ''))
+        if (!expected) warnings.push(`${chapter.dataset.path}: "${href}" is not a page of the book, so it links to the website.`)
         continue
       }
 
