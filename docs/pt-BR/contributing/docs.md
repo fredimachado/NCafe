@@ -159,9 +159,12 @@ Algumas coisas ficam diferentes no papel:
 - Um SVG animado mostra o último passo, parado, com o endereço da página onde ele roda. O GIF de demonstração mostra um
   quadro.
 - Um diagrama Mermaid encolhe até caber numa página.
+- Uma palavra nunca se divide entre duas páginas, e um parágrafo dividido entre duas páginas deixa pelo menos duas
+  linhas em cada uma.
 
-O build avisa quando um link sai do livro para o site ou quando algo é mais largo que a coluna de texto. Leia os avisos
-e depois abra o PDF e olhe as páginas que você mudou.
+O build avisa quando um link sai do livro para o site, quando algo é mais largo que a coluna de texto, quando um texto
+passa do pé da página (o PDF o deixaria de fora), quando um parágrafo deixa uma linha sozinha numa página e quando um
+título fecha uma página. Leia os avisos e depois abra o PDF e olhe as páginas que você mudou.
 
 ### Publique uma nova versão {#release-a-new-book-version}
 

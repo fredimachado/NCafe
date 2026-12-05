@@ -717,11 +717,27 @@ h5 code {
   color: var(--ink);
 }
 
-/* In a "Go deeper" note, a link to another chapter gives its page. */
+/* In a "Go deeper" note, a link to another chapter gives its page. Paged.js fills the number in only after it has
+   laid out both the page with the link and the target's page, and until then prints 0. A number wider than that 0
+   could push the note onto another line, and the last lines of the page past its foot, where they are lost. So until
+   the number is known it prints as 000, as wide as any page number in figures of one width, and can only get
+   narrower. */
+@counter-style page-reference {
+  system: extends decimal;
+  range: 1 infinite;
+  fallback: page-reference-unknown;
+}
+
+@counter-style page-reference-unknown {
+  system: cyclic;
+  symbols: '000';
+}
+
 .deeper a.xref::after {
-  content: '\00a0(p.\00a0' target-counter(attr(href), page) ')';
+  content: '\00a0(p.\00a0' target-counter(attr(href), page, page-reference) ')';
   color: var(--muted);
   font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- code ---------- */
