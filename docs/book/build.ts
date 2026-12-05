@@ -46,6 +46,7 @@ const contentTypes: Record<string, string> = {
   '.js': 'text/javascript',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.gif': 'image/gif',
   '.woff2': 'font/woff2',
 }
@@ -190,7 +191,7 @@ function parts(book: BookLocale, renderer: MarkdownRenderer): Part[] {
   let number = 0
 
   const chapters = (nodes: PageNode[], depth: number): Chapter[] =>
-    nodes.flatMap((node) => [chapter(node.path, depth), ...chapters(node.pages ?? [], depth + 1)])
+    inBook(nodes).flatMap((node) => [chapter(node.path, depth), ...chapters(node.pages ?? [], depth + 1)])
 
   const chapter = (path: string, depth: number): Chapter => {
     const relativePath = join(prefix(book).slice(1), path.endsWith('/') ? `${path}index.md` : `${path}.md`)
@@ -217,9 +218,25 @@ function parts(book: BookLocale, renderer: MarkdownRenderer): Part[] {
     const title = site.groups[group.key]
     if (!title) throw new Error(`${site.label} has no name for the group "${group.key}".`)
     if (!book.parts[group.key]) throw new Error(`The ${book.file} book has no part text for "${group.key}".`)
-    const pages = args.sample ? group.pages.slice(0, 2) : group.pages
+    const pages = args.sample ? inBook(group.pages).slice(0, 2) : group.pages
     return { key: group.key, id: `part-${group.key}`, number: index + 1, title, chapters: chapters(pages, 0) }
   })
+}
+
+// The pages the books have: all but those marked `book: false` in structure.ts, which are only on the website.
+function inBook(nodes: PageNode[]) {
+  return nodes.filter((node) => node.book !== false)
+}
+
+// The paths of the pages only the website has, and of the pages under them.
+function siteOnly(nodes: PageNode[]): string[] {
+  return nodes.flatMap((node) =>
+    node.book === false ? [node.path, ...allPaths(node.pages ?? [])] : siteOnly(node.pages ?? []),
+  )
+}
+
+function allPaths(nodes: PageNode[]): string[] {
+  return nodes.flatMap((node) => [node.path, ...allPaths(node.pages ?? [])])
 }
 
 function roman(value: number) {
@@ -297,6 +314,8 @@ ${part.chapters
     animated: words.animated,
     // A sample book leaves most pages out, so links to them are expected to go to the website.
     sample: args.sample,
+    // Links to these pages go to the website, as expected: the books leave them out.
+    siteOnly: siteOnly(structure.flatMap((group) => group.pages)),
   }
 
   return `<!doctype html>
@@ -332,11 +351,16 @@ ${args.print ? '' : `<section class="cover">${frontCover(book)}</section>`}
   <p class="copyright-edition"><strong>${words.edition(edition.version, date)}</strong><br>${words.builtFrom(commit, dirty)}</p>
 </section>
 
+<section class="thanks">
+  ${book.thanks}
+</section>
+
 <nav class="toc" id="contents">
   <h1 class="front-heading">${words.contents}</h1>
   <ol>
     <li class="toc-front"><a href="#preface"><span class="toc-title">${book.preface.title}</span><span class="toc-leader"></span></a></li>
     ${toc}
+    <li class="toc-front toc-back"><a href="#about-author"><span class="toc-title">${book.aboutAuthor.title}</span><span class="toc-leader"></span></a></li>
   </ol>
 </nav>
 
@@ -346,6 +370,12 @@ ${args.print ? '' : `<section class="cover">${frontCover(book)}</section>`}
 </section>
 
 ${body}
+
+<section class="about-author" id="about-author">
+  <h1 class="front-heading">${book.aboutAuthor.title}</h1>
+  <img class="about-author-photo" src="/_book/author.jpg" alt="${escapeHtml(book.author)}">
+  ${book.aboutAuthor.html}
+</section>
 
 <script src="/_modules/mermaid/dist/mermaid.min.js"></script>
 <script src="/_book/client.js"></script>

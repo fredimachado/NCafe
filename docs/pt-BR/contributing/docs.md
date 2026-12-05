@@ -116,8 +116,12 @@ scripts; [Diagramas e o GIF de demonstração](/pt-BR/contributing/diagrams) exp
 
 As mesmas páginas também geram dois livros em PDF, um em inglês e um em português do Brasil. Cada grupo da barra
 lateral vira uma parte do livro e cada página um capítulo, na ordem da barra lateral. O livro acrescenta o que um livro
-impresso tem: uma capa, uma folha de rosto, um sumário com números de página, cabeçalhos no alto de cada página e
-figuras numeradas.
+impresso tem: uma capa, uma folha de rosto, uma página de agradecimentos, um sumário com números de página, cabeçalhos
+no alto de cada página, figuras numeradas e uma última página sobre o autor.
+
+Uma página marcada com `book: false` no `structure.ts` fica no site, mas não nos livros, como esta página e
+[Traduza este site](/pt-BR/contributing/translations): elas tratam do site. Um link de um capítulo para ela vai para o
+site.
 
 O build usa um navegador de verdade, o [Chromium](https://www.chromium.org/), por meio do
 [Playwright](https://playwright.dev/). Instale uma vez e depois faça o build:
@@ -151,7 +155,8 @@ de página que batem com os números impressos.
 | `docs/book/book.css` | O layout de impressão: tamanho da página, margens, cabeçalhos e a aparência de cada bloco |
 | `docs/book/print.css` | A edição para imprimir em papel, por cima do `book.css`: tamanho da página, sangria e margens |
 | `docs/book/cover.css` | A capa do livro impresso: quarta capa, lombada e capa numa página só |
-| `docs/book/locales/` | O texto que só o livro tem, por idioma: título, prefácio, apresentação das partes |
+| `docs/book/locales/` | O texto que só o livro tem, por idioma: título, agradecimentos, prefácio, apresentação das partes, sobre o autor |
+| `docs/book/author.jpg` | A foto do autor, na última página |
 | `docs/book/edition.json` | A versão do livro e a data de publicação |
 | `docs/book/CHANGELOG.md` | O que mudou em cada versão do livro |
 

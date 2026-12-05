@@ -17,6 +17,10 @@ export interface BookLocale {
   // One sentence for the back of the title page and the PDF's subject.
   description: string
   keywords: string[]
+  // A few words of thanks, as HTML, on a page of their own after the copyright page. The page has no title.
+  thanks: string
+  // The book's last page: a title, the author's photo (docs/book/author.jpg) and HTML about the author.
+  aboutAuthor: { title: string; html: string }
   // The back of the printed cover, which only the print edition has (npm run book -- --print): a heading, then HTML.
   backCover: { heading: string; html: string }
 
