@@ -1,6 +1,8 @@
 # The prod environment: protected, so a deploy names each image by digest and an AI agent's change waits for a
 # person's approval. Public at ncafe.skynet.homes, with the gateway at ncafe-api.skynet.homes and the Aspire dashboard
 # at ncafe-dashboard.skynet.homes. It is an example of a second environment: NCafe deploys only dev.
+# The domain is that of NCafe's author. To deploy your own copy, change it, as "Make the manifests yours" on the
+# "Deploy with Berthy" page shows.
 protected: true
 
 apps:

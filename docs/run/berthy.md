@@ -5,7 +5,7 @@
 stores run as Docker Compose apps, the services as Docker Swarm services, and a Cloudflare Tunnel brings the public
 traffic in. The Aspire dashboard runs beside them and shows what the services and Berthy itself report. The manifests
 live in the repository's `.berthy/` folder. This page shows what they describe, then how to set up a server, deploy,
-ship a new version and look inside.
+ship a new version and look inside. Without a domain, NCafe can run there too, reached through an SSH tunnel.
 :::
 
 ## What Berthy is
@@ -19,14 +19,21 @@ as the **agent**, next to Docker. On your machine, or in a CI job, it is the **C
 private network. You describe what should run in a **manifest**, a YAML file in the repository, and Berthy makes the
 server match it.
 
+Berthy also puts what it deploys on the internet. Give an app a hostname, a subdomain of a domain you own on
+Cloudflare, such as `ncafe-dev.example.com`, and Berthy creates a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), runs its
+connector on the server, and adds the hostname's route and DNS record once the app is healthy. The app then answers
+over HTTPS at that address, and the server opens no port to the internet.
+
 Berthy builds nothing. NCafe's GitHub Actions workflows already build an image of each service and push it to
 [GitHub Container Registry](https://docs.github.com/packages/working-with-a-github-packages-registry/working-with-the-container-registry),
 and Berthy deploys those images. Three words come up in every command:
 
 - The **project** is NCafe, `project: ncafe` in the manifest.
-- An **environment** is one place the project runs. The manifests describe two, `dev` and `prod`, and every command
-  names one with `-e dev` or `-e prod`. Each environment has its own Docker network, `ncafe-dev` or `ncafe-prod`, and
-  its own secrets. NCafe runs only in `dev`: `prod` is there to show what a second environment looks like.
+- An **environment** is one place the project runs. The manifests describe three, `dev`, `prod` and `private`, and
+  every command names one, such as `-e dev`. Each environment has its own Docker network, such as `ncafe-dev`, and its
+  own secrets. The author's copy runs in `dev`. `prod` is there to show what a second environment looks like, and
+  `private` runs NCafe without a domain.
 - An **app** is one thing Berthy runs. An **image app** runs an image as a
   [Docker Swarm service](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), which can replace its
   containers one by one without downtime. A **Compose app** runs a Docker Compose file, which suits the data stores.
@@ -38,14 +45,15 @@ and Berthy deploys those images. Three words come up in every command:
 | [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | The base manifest: the thirteen apps, their settings, health checks and order, and where Berthy sends its own telemetry |
 | [`berthy.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.dev.yml) | The `dev` environment: its public addresses |
 | [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | An example `prod` environment: its public addresses, and `protected: true`. Nothing is deployed there. |
-| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store, `eventstore.yml`, `rabbitmq.yml` and `redis.yml`, and `otel-collector.yml` for the collector |
+| [`berthy.private.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.private.yml) | The `private` environment, with no domain: no tunnel, the proxy, and the addresses an SSH tunnel gives |
+| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store, `eventstore.yml`, `rabbitmq.yml` and `redis.yml`, `otel-collector.yml` for the collector, and `proxy.yml` for the proxy |
 
 A file like `berthy.dev.yml` is an **overlay**. Berthy reads `berthy.yml` and lays the overlay of the chosen environment
 on top of it. Berthy looks for `berthy.yml` in the current folder and then in `.berthy/`, so run its commands from the
 repository's root folder.
 
-Eleven of the thirteen apps are the same programs as in [Docker Compose](/run/docker). The last two show what the others
-do:
+Eleven of the thirteen apps are the same programs as in [Docker Compose](/run/docker). The dashboard and the collector
+show what the others do, and `private` adds a proxy:
 
 | App | Kind | What it runs | Its name on the network |
 |---|---|---|---|
@@ -56,6 +64,7 @@ do:
 | `web-ui` | Image | The web UI, as the role `web`. Public. | `web-ui-web` |
 | `aspire-dashboard` | Image | The [Aspire dashboard](https://aspire.dev/dashboard/standalone/) on its own, as the role `web`. Public. | `aspire-dashboard-web` |
 | `otel-collector` | Compose | An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) that passes Berthy's own telemetry to the dashboard | Nothing on the network calls it |
+| `proxy` | Compose | Only in `private`: an nginx that puts the web UI, the gateway and the dashboard on the server's loopback | Nothing on the network calls it |
 
 A **role** is one way to run an app's image, with its own replicas and health check. On the environment's network,
 Berthy names each role `<app>-<role>`, so the Admin API is `admin-api`. A Compose service gets the name its Compose file
@@ -138,7 +147,8 @@ flowchart LR
 | `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` | `https://ncafe-dashboard-dev.skynet.homes` |
 | `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` | `https://ncafe-dashboard.skynet.homes` |
 
-Only the `dev` addresses answer. The `prod` ones are what its overlay would publish.
+Only the `dev` addresses answer. The `prod` ones are what its overlay would publish. `private` has none:
+[Deploy without a domain](#deploy-without-a-domain) reaches it through an SSH tunnel.
 
 Each public app has one hostname, because a Cloudflare Tunnel sends each hostname to one service. The dashboard needs
 nothing else. For the web UI and the gateway, each overlay sets four things that must agree:
@@ -149,8 +159,8 @@ nothing else. For the web UI and the gateway, each overlay sets four things that
 - The web UI's `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`, the gateway's address plus
   `/admin`, `/cashier` and `/barista`. The container writes them to `config.json` when it starts.
 
-These hostnames belong to NCafe's author. To deploy your own copy, change them in both overlays to hostnames in your
-own Cloudflare zone, and change `account_id` under `ingress` in `berthy.yml` to your Cloudflare account.
+`skynet.homes` is the domain of NCafe's author, and these pages show it as an example. Your copy needs a domain of your
+own: [Make the manifests yours](#make-the-manifests-yours) shows what to change.
 
 ## Before you start
 
@@ -161,12 +171,48 @@ You need:
   `root` or as a user with `sudo` that asks for no password. Berthy installs Docker there if it is missing.
 - **The Berthy CLI**, version 1.0.0 or later, on your machine. Download it from
   [Berthy's releases](https://github.com/fredimachado/berthy/releases) and check it with `berthy version`.
-- **A Cloudflare account** that holds the zone of your hostnames, and an
-  [API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) that may edit the account's
-  tunnels and the zone's DNS records.
+- **A domain of your own, on Cloudflare.** The public addresses are hostnames under a domain you own, and Cloudflare
+  must run that domain's DNS, so the tunnel can publish them. If you have no domain, buy one from any registrar, or
+  from Cloudflare. Then
+  [add it to your Cloudflare account](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/) and, at
+  the registrar, replace its nameservers with the two that Cloudflare gives you. Cloudflare calls a domain on your
+  account a **zone**.
+- **A Cloudflare [API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)** that may
+  edit your account's tunnels and your zone's DNS records.
 
 You do not need .NET, Node.js or Docker on your machine. The images are public, so the server pulls them without a
-password.
+password. Without a domain, you need neither of the last two: [Deploy without a domain](#deploy-without-a-domain)
+shows how.
+
+## Make the manifests yours
+
+The manifests in `.berthy/` deploy the author's copy of NCafe. Three things in them belong to the author's domain,
+Cloudflare account and server, and a deploy with them fails on yours. Change them before you deploy:
+
+| What | Where | Change it to |
+|---|---|---|
+| The domain, `skynet.homes` | Both overlays, `berthy.dev.yml` and `berthy.prod.yml`: the `hostnames`, the gateway's `AllowedHosts` and `Cors__AllowedOrigins__0`, and the web UI's three `*_BASE_ADDRESS` settings | Your domain |
+| The Cloudflare account | `account_id` under `ingress`, in `berthy.yml` | Your account's ID, which [Cloudflare shows how to find](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) |
+| The server's address on the home network, `192.168.0.186` | `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`, in `berthy.dev.yml` | Your server's address on a network you trust, or delete both settings to keep the pages on the server's loopback |
+
+Each overlay names the domain ten times, so replace it with one command. From the repository's root folder, with your
+domain in place of `example.com`:
+
+::: code-group
+```sh [Bash]
+perl -pi -e 's/skynet\.homes/example.com/g' \
+  .berthy/berthy.dev.yml .berthy/berthy.prod.yml
+```
+```powershell [PowerShell]
+foreach ($file in '.berthy/berthy.dev.yml', '.berthy/berthy.prod.yml') {
+  $text = (Get-Content $file) -replace 'skynet\.homes', 'example.com'
+  Set-Content $file $text
+}
+```
+:::
+
+The names in front of the domain, such as `ncafe-dev` and `ncafe-api-dev`, can stay. The deploy creates their DNS
+records in your zone.
 
 ## Step 1: set up the server
 
@@ -260,9 +306,73 @@ berthy ps -e dev
 berthy ingress status -e dev
 ```
 
-`ps` lists the apps with their replicas, health and versions. Then open `https://ncafe-dev.skynet.homes` and follow
-[Try it out](/run/try-it). The dashboard is at `https://ncafe-dashboard-dev.skynet.homes`, and
-[The Aspire dashboard](#the-aspire-dashboard) shows how to log in.
+`ps` lists the apps with their replicas, health and versions. Then open the web UI's address, such as
+`https://ncafe-dev.skynet.homes`, and follow [Try it out](/run/try-it). The dashboard has its own address, such as
+`https://ncafe-dashboard-dev.skynet.homes`, and [The Aspire dashboard](#the-aspire-dashboard) shows how to log in.
+
+## Deploy without a domain
+
+Without a domain of your own, NCafe can still run on your server, for you alone. The `private` environment puts
+nothing on the internet and needs no Cloudflare account. Its overlay, `berthy.private.yml`, takes the tunnel out with
+`ingress: null`, gives no app a hostname, and adds one app, `proxy`. An SSH tunnel from your machine then reaches the
+web UI, the gateway and the dashboard through the proxy:
+
+```mermaid
+flowchart LR
+  B["Browser"] --> T["ssh -L<br/>on your machine"]
+  T -- "SSH" --> P["proxy<br/>on the server's loopback"]
+  P --> UI["web-ui"]
+  P --> GW["gateway"]
+  P --> D["aspire-dashboard"]
+```
+
+The proxy is there because Berthy can't publish an image app's port on the server: a role's `port` is open only on the
+environment's network, and only managed ingress takes it further. A Compose app may publish ports, so `proxy` runs
+nginx on the network and publishes three ports on the server's loopback: 8080 for the web UI, 8081 for the gateway and
+18888 for the dashboard.
+
+Follow the steps above with `-e private` in place of `-e dev`, and with these changes:
+
+- **Make the manifests yours:** skip it. The `private` overlay names no domain, and the Cloudflare account goes with
+  the tunnel.
+- **Step 1:** on a server that already runs another environment, such as `dev`, leave out `--listen`. Setup adds
+  `private` beside it.
+- **Step 2:** the manifest names three secrets. There is no `CLOUDFLARE_API_TOKEN`.
+- **Step 3:** skip `berthy ingress apply`. The deploy deploys fourteen apps, the proxy after the three it serves.
+- **Step 4:** in place of the public addresses, open the SSH tunnel, with your own SSH login and server:
+
+::: code-group
+```sh [Bash]
+ssh -N -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 \
+  -L 18888:127.0.0.1:18888 -L 2114:127.0.0.1:2114 \
+  -L 15673:127.0.0.1:15673 ops@10.0.0.5
+```
+```powershell [PowerShell]
+ssh -N -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 `
+  -L 18888:127.0.0.1:18888 -L 2114:127.0.0.1:2114 `
+  -L 15673:127.0.0.1:15673 ops@10.0.0.5
+```
+:::
+
+While it is open, NCafe is on your machine:
+
+| Address | What it reaches |
+|---|---|
+| `http://localhost:8080` | The web UI. Follow [Try it out](/run/try-it) from here. |
+| `http://localhost:8081` | The gateway |
+| `http://localhost:18888` | The Aspire dashboard. The login link in its log works as it is. |
+| `http://localhost:2114` | The KurrentDB UI |
+| `http://localhost:15673` | RabbitMQ's management UI |
+
+`-N` keeps the tunnel open without a shell on the server, until you press Ctrl+C. The web UI and the gateway know their
+addresses as `http://localhost:8080` and `http://localhost:8081`, so keep those ports and the name `localhost`: the
+gateway answers only the page at `http://localhost:8080`. If a program on your machine already uses one of the ports,
+stop it while the tunnel is open.
+
+Every port that `private` opens on the server differs from `dev`'s, so the two environments can share a server: the
+data stores' pages are on 2114 and 15673, and the collector on 4319. The rest of this page works the same with
+`-e private`. To stop the apps, add `proxy` to the Compose apps in the second loop. To remove the environment, leave
+out `--tunnel` and the Cloudflare token.
 
 ## Ship a new version
 
@@ -362,14 +472,16 @@ The dashboard asks for a login token, and prints a link with it each time it sta
 berthy logs aspire-dashboard -e dev --tail 1000 --grep login
 ```
 
-The link starts with `http://localhost:18888`. Put `https://ncafe-dashboard-dev.skynet.homes` in its place and open it.
-The dashboard keeps everything in memory, so a restart or a new version of it starts empty, with a new token.
+The link starts with `http://localhost:18888`. Put the dashboard's address, such as
+`https://ncafe-dashboard-dev.skynet.homes`, in its place and open it. The dashboard keeps everything in memory, so a
+restart or a new version of it starts empty, with a new token.
 
 ### The KurrentDB and RabbitMQ pages
 
-In `dev`, the data stores' web pages are open to any machine on the server's home network: the KurrentDB UI at
-`http://192.168.0.186:2113`, and RabbitMQ's management UI at `http://192.168.0.186:15672`, where you log in as `ncafe`
-with `RABBITMQ_PASSWORD`. The `dev` overlay puts them there with `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`.
+In `dev`, the data stores' web pages are open to any machine on the server's home network. On the author's server,
+the KurrentDB UI is at `http://192.168.0.186:2113`, and RabbitMQ's management UI at `http://192.168.0.186:15672`,
+where you log in as `ncafe` with `RABBITMQ_PASSWORD`. The `dev` overlay puts them there with `KURRENTDB_UI_ADDRESS`
+and `RABBITMQ_UI_ADDRESS`.
 
 That leaves them open to everyone on that network, and the KurrentDB UI has no login. If you would rather not, leave
 both settings out of your overlay. The pages then stay on the server's loopback, as in `prod`, and an SSH tunnel from
@@ -382,7 +494,7 @@ ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
 While it is open, the KurrentDB UI is on `http://localhost:2113`, and RabbitMQ's on `http://localhost:15672`. If two
 environments share one server, their ports would collide: set `KURRENTDB_UI_PORT` and `RABBITMQ_UI_PORT` under the
 `eventstore` and `rabbitmq` apps in one overlay, and `OTEL_COLLECTOR_PORT` under `otel-collector` with the same port in
-`telemetry`'s `otlp_endpoint`.
+`telemetry`'s `otlp_endpoint`, as `berthy.private.yml` does.
 
 ### Run a command in a container
 

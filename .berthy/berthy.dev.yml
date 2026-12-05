@@ -1,9 +1,12 @@
 # The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes and the Aspire
 # dashboard at ncafe-dashboard-dev.skynet.homes.
+# The domain and the server's address below are those of NCafe's author. To deploy your own copy, change them, as
+# "Make the manifests yours" on the "Deploy with Berthy" page shows.
 apps:
   # The data stores' web pages listen on the server's address on the home network, so they open from any machine there:
-  # the KurrentDB UI at http://192.168.0.186:2113 and RabbitMQ's at http://192.168.0.186:15672. Leave these two
-  # settings out to keep them on the server's loopback, and reach them through an SSH tunnel instead.
+  # the KurrentDB UI at http://192.168.0.186:2113 and RabbitMQ's at http://192.168.0.186:15672. Put your server's
+  # address in its place, or leave these two settings out to keep the pages on the server's loopback, and reach them
+  # through an SSH tunnel instead.
   eventstore:
     env:
       plain:

@@ -1,0 +1,50 @@
+# The private environment: NCafe on your server with no domain and no Cloudflare account. Nothing is on the internet:
+# the proxy app puts the web UI, the gateway and the Aspire dashboard on the server's loopback, and an SSH tunnel
+# brings them to your machine as http://localhost:8080, http://localhost:8081 and http://localhost:18888. See "Deploy
+# without a domain" on the "Deploy with Berthy" page.
+
+# No Cloudflare Tunnel, so no CLOUDFLARE_API_TOKEN either.
+ingress: null
+
+# The collector listens on its own port, so this environment and dev can share a server.
+telemetry:
+  otlp_endpoint: http://127.0.0.1:4319
+
+apps:
+  # The data stores' pages and the collector take other ports than dev's, for the same reason. The pages stay on the
+  # server's loopback, so the same SSH tunnel reaches them.
+  eventstore:
+    env:
+      plain:
+        KURRENTDB_UI_PORT: "2114"
+
+  rabbitmq:
+    env:
+      plain:
+        RABBITMQ_UI_PORT: "15673"
+
+  otel-collector:
+    env:
+      plain:
+        OTEL_COLLECTOR_PORT: "4319"
+
+  gateway:
+    env:
+      plain:
+        # The host the browser names through the tunnel, the network alias that Berthy's deploy check calls, and the
+        # health check's address.
+        AllowedHosts: "localhost;gateway-web;127.0.0.1"
+        Cors__AllowedOrigins__0: http://localhost:8080
+
+  web-ui:
+    env:
+      plain:
+        ADMIN_BASE_ADDRESS: http://localhost:8081/admin
+        CASHIER_BASE_ADDRESS: http://localhost:8081/cashier
+        BARISTA_BASE_ADDRESS: http://localhost:8081/barista
+
+  # Publishes the web UI, the gateway and the dashboard on the server's loopback. Deployed after the three.
+  proxy:
+    kind: compose
+    file: compose/proxy.yml
+    depends_on: [aspire-dashboard, gateway, web-ui]

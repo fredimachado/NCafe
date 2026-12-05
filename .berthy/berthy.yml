@@ -1,6 +1,7 @@
 # NCafe on Berthy: the three data stores and an OpenTelemetry Collector as Compose apps, the services and the Aspire
 # dashboard as image apps (Swarm services).
-# This is the base manifest. berthy.dev.yml and berthy.prod.yml add each environment's public addresses.
+# This is the base manifest. berthy.dev.yml and berthy.prod.yml add each environment's public addresses, and
+# berthy.private.yml makes an environment with no domain, reached through an SSH tunnel.
 # Each environment gets its own network, ncafe-<environment>, where the apps reach each other by name: a Compose
 # service by the alias in its file (eventstore, rabbitmq, redis), an image app's role as <app>-<role>, such as
 # admin-api for the role api of the app admin.
@@ -24,7 +25,9 @@ secrets:
       format: hex
 
 # Public traffic reaches the web UI, the gateway and the Aspire dashboard through a Cloudflare Tunnel that Berthy
-# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames.
+# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames, and berthy.private.yml removes
+# the tunnel. account_id is the Cloudflare account of NCafe's author: to deploy your own copy, put your account's ID in
+# its place.
 ingress:
   cloudflare:
     account_id: e003651d3848c0753fc89927214d5533

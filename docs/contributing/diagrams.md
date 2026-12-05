@@ -1,9 +1,8 @@
 # Diagrams and the demo GIF
 
 ::: tip In short
-The animated flow diagrams, the CQRS diagram, the GIF of the app in use and the screenshots of Berthy's terminal UI
-all live in `images/`, and scripts make all of them. To change one, change its script and run it again. Never edit
-those files by hand.
+The animated flow diagrams, the CQRS diagram and the GIF of the app in use all live in `images/`, and scripts make all
+of them. To change one, change its script and run it again. Never edit the SVG or GIF files by hand.
 :::
 
 ## Made by scripts, not by hand
@@ -23,7 +22,6 @@ NCafe's pictures work the same way. Each one comes from a script in
 | `ncafe-when-things-fail.svg` | When RabbitMQ or a replica fails | `tools/diagrams/animations.mjs` |
 | `ncafe-cqrs-event-sourcing.svg` | CQRS and event sourcing, as a still picture | `tools/diagrams/cqrs.mjs` |
 | `ncafe-in-action.gif` | Admin, Cashier, Barista and Pickup in use | `tools/demo-gif/record.mjs` |
-| `berthy-ui-apps.png`, `berthy-ui-logs.png`, `berthy-ui-server.png` | Berthy's terminal UI on three of its tabs | `tools/berthy-ui/screenshots.mjs` |
 
 This site copies `images/` into its build, so a page links an image as `/images/ncafe-remake.svg`. See [Edit this site](/contributing/docs#diagrams-and-images).
 
@@ -176,26 +174,6 @@ change the script too.
 If Playwright says the browser executable does not exist, run `npx playwright install chromium` again.
 :::
 
-## Take the Berthy screenshots
-
-[`tools/berthy-ui/screenshots.mjs`](https://github.com/fredimachado/NCafe/blob/main/tools/berthy-ui/screenshots.mjs)
-takes the three pictures of Berthy's terminal UI on [Deploy with Berthy](/run/berthy#the-terminal-ui): its Apps, Logs
-and Server tabs. It writes a tape for [VHS](https://github.com/charmbracelet/vhs), a list of keys that VHS types into a
-real terminal, with a screenshot after each tab opens. Then ffmpeg saves each screenshot with a palette of 256 colors,
-which keeps every pixel of a terminal and makes the file about half as big.
-
-It needs VHS and the two programs VHS runs, ttyd and ffmpeg, on your PATH. It also needs the `berthy` CLI with a
-context for the environment, and every app of that environment running: the pictures show the environment as it is
-at that moment. From the repository root, for `dev`:
-
-```sh
-node tools/berthy-ui/screenshots.mjs
-```
-
-To take them in another environment, put its name after the script. The script ends by printing `Wrote ` and the path
-of each picture. The Logs picture follows Barista, the fourth app in the list. Never point it at `aspire-dashboard`:
-the dashboard's log holds its login link, token included.
-
 ## Redraw the web UI's icons
 
 [`tools/icons/render.mjs`](https://github.com/fredimachado/NCafe/blob/main/tools/icons/render.mjs) draws the browser
@@ -214,8 +192,7 @@ npm run render
 
 **Go deeper:** [Edit this site](/contributing/docs) explains how pages use these images. The scripts are in
 [`tools/diagrams`](https://github.com/fredimachado/NCafe/tree/main/tools/diagrams),
-[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif),
-[`tools/berthy-ui`](https://github.com/fredimachado/NCafe/tree/main/tools/berthy-ui) and
+[`tools/demo-gif`](https://github.com/fredimachado/NCafe/tree/main/tools/demo-gif) and
 [`tools/icons`](https://github.com/fredimachado/NCafe/tree/main/tools/icons).
 
 </div>
@@ -226,4 +203,3 @@ npm run render
 - Playwright, [Getting started](https://playwright.dev/docs/intro)
 - Playwright, [Browsers](https://playwright.dev/docs/browsers)
 - [ffmpeg documentation](https://ffmpeg.org/documentation.html)
-- Charm, [VHS](https://github.com/charmbracelet/vhs)
