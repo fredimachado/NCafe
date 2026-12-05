@@ -142,6 +142,7 @@ own Markdown renderer, so code is highlighted the same way as on the site. Chrom
 | `docs/book/client.js` | Runs in the browser: rewrites links, makes figures, draws the Mermaid diagrams |
 | `docs/book/book.css` | The print layout: page size, margins, running heads and the look of every block |
 | `docs/book/print.css` | The edition for printing on paper, on top of `book.css`: its page size, bleed and margins |
+| `docs/book/cover.css` | The printed book's cover: back, spine and front on one page |
 | `docs/book/locales/` | The text only the book has, per language: title, preface, part introductions |
 | `docs/book/edition.json` | The book's version and publication date |
 | `docs/book/CHANGELOG.md` | What changed in each version of the book |
@@ -168,13 +169,14 @@ The books in a release are made for reading on a screen. To order a printed copy
 npm run book -- --print
 ```
 
-It writes `NCafe-v1.0.0-en-print.pdf` and `NCafe-v1.0.0-pt-BR-print.pdf` next to the other books. A release and the
-Book workflow never build it, so it changes nothing in the books people download. It has the same text, with these
+It writes `NCafe-v1.0.0-en-print.pdf` and `NCafe-v1.0.0-pt-BR-print.pdf` next to the other books, and a cover for
+each, `NCafe-v1.0.0-en-print-cover.pdf` and `NCafe-v1.0.0-pt-BR-print-cover.pdf`. A release and the Book workflow never
+build them, so they change nothing in the books people download. The print edition has the same text, with these
 differences:
 
 - The page is 7 × 10 inches, the size Lulu calls Executive, with 0.125 inch of bleed on every side: paper that the
   printer trims off. Choose that size when you create the book at the shop.
-- There is no cover page. The shop prints the cover from a file of its own, which you upload or design on its site.
+- There is no cover page. The shop prints the cover from its own file, described below.
 - The inner margin is 1.125 inches, so that text near the binding of a book this thick stays easy to read.
 - Nothing is see-through and no page is filled with colour. The animated diagrams turn light, and they and the widest
   Mermaid diagrams lie across a page of their own, so that no label is smaller than 5 pt. No line is thinner than
@@ -185,6 +187,21 @@ differences:
   transparent parts turn white.
 
 The colours stay. Choose a colour interior at the shop, or black and white, which costs less and prints them as greys.
+
+The cover file is one page: the back cover, the spine and the front cover side by side, with 0.125 inch of bleed round
+them. The front is the downloaded book's first page. The back has a few paragraphs about the book, written in
+`backCover` in `docs/book/locales/`, and leaves its bottom right corner empty for the shop's ISBN barcode. The spine
+has the title and the author, read from top to bottom.
+
+The spine's width depends on the number of pages and on the paper. The build works it out for Lulu's standard paper,
+which is 1.119 inches for 470 pages. When the shop shows another width, for example for premium paper, build that
+language's cover again with it:
+
+```sh
+npm run book -- --print --lang en --spine 1.2
+```
+
+When you upload the cover, check that its size matches the size the shop asks for.
 
 ### Release a new version {#release-a-new-book-version}
 

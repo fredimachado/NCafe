@@ -8,7 +8,10 @@
 // Options:
 //   --lang en,pt-BR  only build these books (the `file` names in locales/)
 //   --sample         only the first two chapters of each part: a quick book for working on the layout
-//   --print          the edition for a print shop (Lulu) instead of the one released as a download; see print.css
+//   --print          the edition for a print shop (Lulu) instead of the one released as a download, and its cover;
+//                    see print.css and cover.css
+//   --spine 1.119    with --print and one --lang: the spine's width in inches, as the shop gives it. Without it the
+//                    width is worked out from the number of pages, for Lulu's standard paper.
 //
 // The version printed in the book comes from edition.json. The "Edit this site" page (contributing/docs.md) says how
 // to release a new one.
@@ -17,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { chromium, type Route } from 'playwright'
+import { chromium, type BrowserContext, type Route } from 'playwright'
 import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFNumber } from 'pdf-lib'
 import { createMarkdownRenderer, type MarkdownRenderer } from 'vitepress'
 import { structure, type PageNode } from '../.vitepress/structure.ts'
@@ -82,6 +85,7 @@ const { values: args } = parseArgs({
     lang: { type: 'string' },
     sample: { type: 'boolean', default: false },
     print: { type: 'boolean', default: false },
+    spine: { type: 'string' },
   },
 })
 
@@ -96,6 +100,10 @@ const wanted = args.lang?.split(',').map((name) => name.trim())
 const selected = wanted ? books.filter((book) => wanted.includes(book.file)) : books
 if (wanted && selected.length !== wanted.length) {
   throw new Error(`Unknown language in --lang ${args.lang}. Known: ${books.map((book) => book.file).join(', ')}.`)
+}
+const spine = args.spine === undefined ? undefined : Number(args.spine)
+if (spine !== undefined && !(spine > 0 && args.print && selected.length === 1)) {
+  throw new Error('--spine takes a width in inches, with --print and one language in --lang: each book has its own.')
 }
 
 if (!existsSync(join(docsDir, 'public', 'images'))) {
@@ -124,6 +132,8 @@ try {
     }
     for (const warning of pdf.layout.warnings) console.warn(`  warning: ${warning}`)
     console.log(`${file}: ${pdf.layout.pages} pages in ${Math.round((Date.now() - started) / 1000)} s`)
+    // A sample book is too thin for a spine with text on it.
+    if (args.print && !args.sample) await printCover(book, name, pdf.layout.pages)
   }
 } finally {
   await browser.close()
@@ -300,19 +310,7 @@ ${part.chapters
 </head>
 <body>
 
-${args.print ? '' : `<section class="cover">
-  <div class="cover-band">
-    <img class="cover-logo" src="/logo.svg" alt="">
-  </div>
-  <div class="cover-text">
-    <p class="cover-title">${book.title}</p>
-    <p class="cover-subtitle">${book.subtitle}</p>
-    <p class="cover-author">${book.author}</p>
-    <p class="cover-credit">${book.coverCredit}</p>
-  </div>
-  <p class="cover-description">${book.description}</p>
-  <p class="cover-version">${words.version} ${edition.version}</p>
-</section>`}
+${args.print ? '' : `<section class="cover">${frontCover(book)}</section>`}
 
 <section class="half-title">
   <p class="half-title-text">${book.title}</p>
@@ -356,6 +354,100 @@ ${body}
 </html>`
 }
 
+// The front cover: the first page of the downloaded book, and the right-hand side of the print edition's cover.
+function frontCover(book: BookLocale) {
+  return `
+  <div class="cover-band">
+    <img class="cover-logo" src="/logo.svg" alt="">
+  </div>
+  <div class="cover-text">
+    <p class="cover-title">${book.title}</p>
+    <p class="cover-subtitle">${book.subtitle}</p>
+    <p class="cover-author">${book.author}</p>
+    <p class="cover-credit">${book.coverCredit}</p>
+  </div>
+  <p class="cover-description">${book.description}</p>
+  <p class="cover-version">${book.words.version} ${edition.version}</p>
+`
+}
+
+// The print edition's cover (cover.css): the back, the spine and the front on one page, with bleed round them.
+function coverHtml(book: BookLocale, width: number, spineWidth: number) {
+  const site = (siteUrl + prefix(book) + '/').replace(/^https:\/\//, '')
+  return `<!doctype html>
+<html lang="${book.lang}">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(`${book.title}: ${book.subtitle}`)}</title>
+<link rel="stylesheet" href="/_book/fonts.css">
+<link rel="stylesheet" href="/_book/book.css">
+<link rel="stylesheet" href="/_book/cover.css">
+<style>
+@page { size: ${width}in 10.25in; }
+:root { --spine: ${spineWidth}in; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<section class="back">
+  <p class="back-heading">${book.backCover.heading}</p>
+  <div class="back-text">${book.backCover.html}</div>
+  <p class="back-site">${site}</p>
+</section>
+<section class="spine">
+  <p class="spine-text"><span class="spine-title">${book.title}</span><span class="spine-author">${book.author}</span></p>
+  <img class="spine-logo" src="/logo.svg" alt="">
+</section>
+<section class="front cover">${frontCover(book)}</section>
+</div>
+</body>
+</html>`
+}
+
+// Prints the cover for the book just built, which has `pages` pages. The spine's width depends on them and on the
+// paper: on Lulu's standard paper it is pages / 444 + 0.06 inches, the 1.119 inches Lulu gives for 470 pages. For
+// other paper, --spine gives the width the shop shows.
+async function printCover(book: BookLocale, name: string, pages: number) {
+  const spineWidth = spine ?? Math.round((pages / 444 + 0.06) * 1000) / 1000
+  const width = Math.round((2 * 7.125 + spineWidth) * 1000) / 1000
+  const context = await browser.newContext()
+  try {
+    const { page, problems } = await open(context, coverHtml(book, width, spineWidth))
+    await page.evaluate(() => document.fonts.ready)
+    if (problems.length) throw new Error(`The cover did not lay out cleanly:\n${problems.join('\n')}`)
+    const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true }))
+    pdf.setTitle(`${book.title}: ${book.subtitle}`, { showInWindowTitleBar: true })
+    pdf.setAuthor(book.author)
+    pdf.setLanguage(book.lang)
+    pdf.setCreator(`NCafe book ${edition.version} (${commit}${dirty ? ', with local changes' : ''})`)
+    setTrimBoxes(pdf)
+    const file = join(outDir, `${name}-cover.pdf`)
+    writeFileSync(file, await pdf.save())
+    console.log(`${file}: ${width} × 10.25 inches, spine ${spineWidth} inches`)
+  } finally {
+    await context.close()
+  }
+}
+
+// Opens html in a new page of context, served by serve(), and collects what goes wrong: errors in its scripts and
+// files that fail to load.
+async function open(context: BrowserContext, html: string) {
+  const page = await context.newPage()
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.stack || error.message || String(error)))
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(`${message.text()} (${message.location().url}:${message.location().lineNumber})`)
+    if (process.env.BOOK_DEBUG) console.log(message.type(), message.text())
+  })
+  page.on('requestfailed', (request) => problems.push(`${request.url()}: ${request.failure()?.errorText}`))
+  page.on('response', (response) => {
+    if (response.status() >= 400) problems.push(`${response.url()}: HTTP ${response.status()}`)
+  })
+  await context.route(`${origin}/**`, (route) => serve(route, html))
+  await page.goto(`${origin}/`)
+  return { page, problems }
+}
+
 // Serves the book's HTML, book/ and node_modules/ under /_book/ and /_modules/, and everything else from docs/public,
 // the way the website serves it.
 async function serve(route: Route, html: string) {
@@ -377,20 +469,7 @@ async function serve(route: Route, html: string) {
 async function print(html: string) {
   const context = await browser.newContext()
   try {
-    const page = await context.newPage()
-    const problems: string[] = []
-    page.on('pageerror', (error) => problems.push(error.stack || error.message || String(error)))
-    page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(`${message.text()} (${message.location().url}:${message.location().lineNumber})`)
-      if (process.env.BOOK_DEBUG) console.log(message.type(), message.text())
-    })
-    page.on('requestfailed', (request) => problems.push(`${request.url()}: ${request.failure()?.errorText}`))
-    page.on('response', (response) => {
-      if (response.status() >= 400) problems.push(`${response.url()}: HTTP ${response.status()}`)
-    })
-    await context.route(`${origin}/**`, (route) => serve(route, html))
-
-    await page.goto(`${origin}/`)
+    const { page, problems } = await open(context, html)
     await page.waitForFunction(() => (window as any).bookResult, undefined, { timeout: 15 * 60_000, polling: 1000 })
     const result: Layout & { error?: string } = await page.evaluate(() => (window as any).bookResult)
     if (result.error) problems.push(result.error)

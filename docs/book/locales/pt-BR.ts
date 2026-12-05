@@ -13,6 +13,20 @@ export default {
     'Uma pequena cafeteria feita com .NET. Cada pedido vai do balcão ao barista e ao balcão de retirada, e cada etapa ' +
     'mostra uma ideia que sistemas grandes usam.',
   keywords: ['microsserviços', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotência'],
+  backCover: {
+    heading: 'Acompanhe um pedido de café por um sistema de microsserviços de verdade.',
+    html: `
+<p>O NCafe é uma pequena cafeteria feita com .NET. O caixa registra o pedido, o barista prepara e o cliente retira.
+Por trás dessas três etapas estão as ideias das quais sistemas grandes dependem, e este livro mostra cada uma em código
+que você pode rodar no seu computador.</p>
+<ul>
+<li>Serviços donos dos próprios dados, que conversam por eventos</li>
+<li>Event sourcing com KurrentDB, e modelos de leitura feitos a partir dos eventos</li>
+<li>Mensagens com RabbitMQ, o outbox, e handlers que podem rodar duas vezes sem problema</li>
+<li>O que acontece quando uma parte falha, e como se recuperar</li>
+</ul>
+<p>Cada capítulo começa com a ideia em palavras do dia a dia e depois mostra o código. Leia até onde precisar.</p>`,
+  },
 
   words: {
     cover: 'Capa',

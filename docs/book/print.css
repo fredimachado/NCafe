@@ -3,7 +3,7 @@
 
    - The page is 7 × 10 inches, Lulu's Executive size, with 0.125 inch of bleed on every side, so each PDF page is
      7.25 × 10.25 inches. build.ts marks the trim box.
-   - There is no cover page: the print shop prints the cover separately.
+   - There is no cover page: the print shop prints the cover from a file of its own, made with cover.css.
    - The inner margin is 1.125 inches, Lulu's advice for a book of 400 to 600 pages, so no text disappears into the
      binding, and nothing important comes closer than 0.5 inch to the edge of the paper.
    - Nothing is see-through, no page is filled with colour, every line is at least 0.5 pt and no text is smaller than
