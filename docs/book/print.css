@@ -1,33 +1,16 @@
-/* The print edition (npm run book -- --print), loaded after book.css: the book a print shop such as Lulu prints and
-   binds. It differs from the PDF released as a download only where print needs it:
+/* The print edition (npm run book -- --print), loaded after book.css: the book a print shop such as Lulu or Mixam
+   prints and binds. It differs from the PDF released as a download only where print needs it:
 
-   - The page is 7 × 10 inches, Lulu's Executive size, with 0.125 inch of bleed on every side, so each PDF page is
-     7.25 × 10.25 inches. build.ts marks the trim box.
+   - The page has the shop's size, with its bleed on every side, and margins that keep text away from the trim and out
+     of the binding. build.ts sets them from its list of shops, after this file, and marks the trim box.
    - There is no cover page: the print shop prints the cover from a file of its own, made with cover.css.
-   - The inner margin is 1.125 inches, Lulu's advice for a book of 400 to 600 pages, so no text disappears into the
-     binding, and nothing important comes closer than 0.5 inch to the edge of the paper.
    - Nothing is see-through, no page is filled with colour, every line is at least 0.5 pt and no text is smaller than
-     5 pt. client.js turns the dark diagrams light and lays them across a page of their own. */
+     5 pt. client.js turns the dark diagrams light and lays them across a page of their own.
 
-@page {
-  size: 7in 10in;
-  bleed: 0.125in;
-  marks: none;
-  margin: 0.85in 0.625in 0.8in 1.125in;
-}
+   --text-height, set by build.ts, is the height of the text area: the page's less its top and bottom margins. */
 
-@page :right {
-  margin-left: 1.125in;
-  margin-right: 0.625in;
-}
-
-@page :left {
-  margin-left: 0.625in;
-  margin-right: 1.125in;
-}
-
-/* The page number at the foot of a chapter's first page sits near the top of the bottom margin, 0.65 inch from the
-   edge of the paper instead of 0.4. */
+/* The page number at the foot of a chapter's first page sits near the top of the bottom margin, away from the edge of
+   the paper. */
 @page chapter:first {
   @bottom-center {
     vertical-align: top;
@@ -47,19 +30,18 @@
   background: none;
 }
 
-/* The height of the text area: 10 inches less the top and bottom margins. */
 .title-page,
 .copyright {
-  height: 8.3in;
+  height: calc(var(--text-height) - 0.05in);
 }
 
 .half-title,
 .thanks {
-  padding-top: 2.6in;
+  padding-top: calc(var(--text-height) * 0.31);
 }
 
 .part {
-  padding-top: 2.2in;
+  padding-top: calc(var(--text-height) * 0.26);
 }
 
 td {
@@ -76,7 +58,7 @@ td {
   break-before: page;
   break-after: page;
   box-sizing: border-box;
-  height: 8.3in;
+  height: calc(var(--text-height) - 0.05in);
   margin: 0;
   display: flex;
   flex-direction: column;

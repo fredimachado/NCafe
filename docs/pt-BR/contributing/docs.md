@@ -138,7 +138,8 @@ Os livros ficam em `docs/book/dist/`, que o git ignora, com a versão no nome: `
 
 - `npm run book -- --lang pt-BR` gera um idioma só.
 - `npm run book -- --sample` gera um livro curto, com os dois primeiros capítulos de cada parte, em poucos segundos.
-- `npm run book -- --print` gera a edição para imprimir em papel, descrita [mais abaixo](#print-the-book).
+- `npm run book -- --print` gera a edição para imprimir em papel, e `--shop mixam` a faz para a Mixam em vez da Lulu.
+  As duas estão descritas [mais abaixo](#print-the-book).
 
 ### Como o livro é feito {#how-the-book-is-made}
 
@@ -153,7 +154,7 @@ de página que batem com os números impressos.
 | `docs/book/build.ts` | Junta as páginas, monta o HTML do livro, imprime o PDF e acrescenta os metadados |
 | `docs/book/client.js` | Roda no navegador: reescreve os links, monta as figuras, desenha os diagramas Mermaid |
 | `docs/book/book.css` | O layout de impressão: tamanho da página, margens, cabeçalhos e a aparência de cada bloco |
-| `docs/book/print.css` | A edição para imprimir em papel, por cima do `book.css`: tamanho da página, sangria e margens |
+| `docs/book/print.css` | A edição para imprimir em papel, por cima do `book.css`. O `build.ts` lista o tamanho da página, a sangria e as margens de cada gráfica |
 | `docs/book/cover.css` | A capa do livro impresso: quarta capa, lombada e capa numa página só |
 | `docs/book/locales/` | O texto que só o livro tem, por idioma: título, agradecimentos, prefácio, apresentação das partes, sobre o autor |
 | `docs/book/author.jpg` | A foto do autor, na última página |
@@ -176,22 +177,31 @@ título fecha uma página. Leia os avisos e depois abra o PDF e olhe as páginas
 
 ### Imprima o livro em papel {#print-the-book}
 
-Os livros de uma release são feitos para ler na tela. Para encomendar um exemplar impresso numa gráfica sob demanda,
-como a [Lulu](https://www.lulu.com/), gere a edição de impressão:
+Os livros de uma release são feitos para ler na tela. Para encomendar exemplares impressos numa gráfica sob demanda,
+gere a edição de impressão. Ela é feita para uma de duas gráficas, a [Lulu](https://www.lulu.com/) (a padrão) ou a
+[Mixam](https://mixam.com.au/):
 
 ```sh
 npm run book -- --print
+npm run book -- --print --shop mixam
 ```
 
-Ela grava `NCafe-v1.0.0-en-print.pdf` e `NCafe-v1.0.0-pt-BR-print.pdf` ao lado dos outros livros, e uma capa para
-cada um, `NCafe-v1.0.0-en-print-cover.pdf` e `NCafe-v1.0.0-pt-BR-print-cover.pdf`. Nem uma release nem o workflow Book
-geram esses arquivos, então eles não mudam nada nos livros que as pessoas baixam. O texto da edição de impressão é o
-mesmo, com estas diferenças:
+Cada comando grava um livro por idioma ao lado dos outros livros, com o nome da gráfica, como
+`NCafe-v1.0.0-pt-BR-lulu.pdf`, e uma capa para ele, como `NCafe-v1.0.0-pt-BR-lulu-cover.pdf`. Nem uma release nem o
+workflow Book geram esses arquivos, então eles não mudam nada nos livros que as pessoas baixam. O texto da edição de
+impressão é o mesmo, com estas diferenças:
 
-- A página tem 7 × 10 polegadas, o tamanho que a Lulu chama de Executive, com 0,125 polegada de sangria em cada lado:
-  papel que a gráfica corta fora. Escolha esse tamanho ao criar o livro na gráfica.
+- A página tem um tamanho que a gráfica oferece, com sangria em cada lado: papel que a gráfica corta fora. Escolha esse
+  tamanho ao fazer o pedido.
+
+  | Gráfica | Tamanho | Sangria | Margem na lombada |
+  |---|---|---|---|
+  | Lulu | Executive, 7 × 10 polegadas | 0,125 polegada | 1,125 polegada |
+  | Mixam | Royal, 156 × 234 mm | 3 mm | 22 mm |
+
+  As margens mantêm o texto fora das áreas de segurança de cada gráfica: 0,5 polegada do corte na Lulu e, na Mixam,
+  12 mm da lombada e 5 mm das outras bordas. A página menor da Mixam dá um livro com mais páginas.
 - Não há página de capa. A gráfica imprime a capa de um arquivo próprio, descrito mais abaixo.
-- A margem interna tem 1,125 polegada, para que o texto perto da lombada de um livro tão grosso continue fácil de ler.
 - Nada é transparente e nenhuma página é preenchida de cor. Os diagramas animados ficam claros, e eles e os diagramas
   Mermaid mais largos ficam deitados numa página só deles, para que nenhum rótulo fique menor que 5 pt. Nenhuma linha
   é mais fina que 0,5 pt.
@@ -201,19 +211,25 @@ mesmo, com estas diferenças:
   captura escura, como o terminal do Berthy, fica clara, e as partes transparentes de uma figura ficam brancas.
 
 As cores continuam. Escolha na gráfica o miolo colorido, ou o preto e branco, que custa menos e imprime as cores em
-tons de cinza.
+tons de cinza. As cores do PDF são RGB, como o Chromium as grava, e a gráfica as converte para a impressora. A Mixam
+prefere arquivos em CMYK, mas aceita RGB.
 
-O arquivo da capa é uma página só: a quarta capa, a lombada e a capa lado a lado, com 0,125 polegada de sangria em
-volta. A capa é a primeira página do livro para baixar. A quarta capa tem alguns parágrafos sobre o livro, escritos em
-`backCover` em `docs/book/locales/`, e deixa vazio o canto de baixo à direita para o código de barras do ISBN da
-gráfica. A lombada tem o título e o autor, lidos de cima para baixo.
+O arquivo da capa é uma página só: a quarta capa, a lombada e a capa lado a lado, com a sangria em volta. A capa é a
+primeira página do livro para baixar. A quarta capa tem alguns parágrafos sobre o livro, escritos em `backCover` em
+`docs/book/locales/`, e deixa vazio o canto de baixo à direita para o código de barras do ISBN da gráfica. A lombada
+tem o título e o autor, lidos de cima para baixo.
 
-A largura da lombada depende do número de páginas e do papel. O build calcula essa largura para o papel padrão da
-Lulu, que dá 1,119 polegada para 470 páginas. Quando a gráfica mostrar outra largura, por exemplo para papel premium,
-gere de novo a capa desse idioma com ela:
+A largura da lombada depende do número de páginas e do papel:
+
+- Para a Lulu, o build calcula essa largura para o papel padrão dela, que dá 1,119 polegada para 470 páginas.
+- A Mixam mostra a largura no carrinho de compras depois que você escolhe o papel e o número de páginas, então o
+  primeiro build não gera a capa e avisa isso.
+
+Quando a gráfica mostrar uma largura que o build não sabe, gere de novo a capa desse idioma com ela, em milímetros ou
+polegadas:
 
 ```sh
-npm run book -- --print --lang pt-BR --spine 1.2
+npm run book -- --print --shop mixam --lang pt-BR --spine 28.4mm
 ```
 
 Ao enviar a capa, confira se o tamanho dela é o tamanho que a gráfica pede.

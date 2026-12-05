@@ -5,10 +5,12 @@
 ;(() => {
   const settings = window.bookSettings
   // The text column and the most a diagram may take of a page's height, in CSS pixels (96 an inch). The print
-  // edition's page is taller and its column narrower (print.css).
+  // edition's text area depends on the shop (build.ts); a diagram that lies across a page is as long as that area is
+  // high (print.css).
   const inch = 96
-  const column = (settings.print ? 5.25 : 5.4) * inch
-  const diagramHeight = (settings.print ? 7.6 : 6.9) * inch
+  const column = (settings.print?.column ?? 5.4) * inch
+  const diagramHeight = settings.print ? (settings.print.textHeight - 0.75) * inch : 6.9 * inch
+  const turnedLength = settings.print ? (settings.print.textHeight - 0.05) * inch : 0
   // Mermaid would draw on its own as the page loads, before the fonts are ready. drawDiagrams() does it instead.
   mermaid.initialize({ startOnLoad: false })
   const warnings = []
@@ -149,6 +151,18 @@
         return option
       })
       code.replaceChildren(...nodes.flatMap((node, index) => (index ? [document.createElement('wbr'), node] : [node])))
+    }
+    // A long name in a table, such as CommunityToolkit.Aspire.Hosting.KurrentDB, may break after its dots too, or its
+    // column takes the width of the whole name and squeezes the others into tall, narrow rows.
+    for (const cell of chapter.querySelectorAll('td, th')) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+      const texts = []
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('code')) texts.push(walker.currentNode)
+      for (const node of texts) {
+        if (!/\S{16,}/.test(node.textContent)) continue
+        const parts = node.textContent.split(/(?<=\S[./_](?=\S))/)
+        node.replaceWith(...parts.flatMap((part, index) => (index ? [document.createElement('wbr'), part] : [part])))
+      }
     }
   }
 
@@ -362,14 +376,14 @@
       const { width: naturalWidth, height: naturalHeight } = svg.viewBox.baseVal
       const caption = holder.querySelector('figcaption')?.getBoundingClientRect().height ?? 0
       const largest = holder.classList.contains('mermaid') ? mermaidScale * naturalWidth : Infinity
-      const length = Math.min(8.3 * inch - caption - 0.2 * inch, (column * naturalWidth) / naturalHeight, largest)
-      const across = (length * naturalHeight) / naturalWidth
+      const length = Math.min(turnedLength - caption - 0.2 * inch, (column * naturalWidth) / naturalHeight, largest)
+      const thickness = (length * naturalHeight) / naturalWidth
       const turn = holder.querySelector('.landscape-turn')
       turn.style.width = `${column}px`
       turn.style.height = `${length}px`
       svg.style.width = `${length}px`
-      svg.style.height = `${across}px`
-      svg.style.left = `${(column - across) / 2}px`
+      svg.style.height = `${thickness}px`
+      svg.style.left = `${(column - thickness) / 2}px`
       svg.style.transform = `translateY(${length}px) rotate(-90deg)`
     }
     width.remove()
@@ -426,7 +440,7 @@
     const scale = Math.min(mermaidScale, column / naturalWidth, diagramHeight / naturalHeight)
     const smallest = 5.1 / 0.75 / 15
     if (settings.print && scale < smallest) {
-      const turned = Math.min(mermaidScale, (8.1 * inch) / naturalWidth, column / naturalHeight)
+      const turned = Math.min(mermaidScale, (turnedLength - 0.2 * inch) / naturalWidth, column / naturalHeight)
       if (turned > scale) {
         const turn = document.createElement('div')
         turn.className = 'landscape-turn'
@@ -574,8 +588,8 @@
   // A print shop flattens anything see-through, and the result may not look like the screen. So every shape's colour
   // is worked out here instead: what it looks like over the background, fully opaque. A dark diagram is worked out
   // over its own dark background, then turned light. Shapes that can't be seen at this moment are left out. Lines
-  // thinner than 0.5 pt can print faintly, so they get thicker, and the labels of a diagram from images/ are at least
-  // 11 of its units, 5 pt once laid across the page.
+  // thinner than 0.5 pt can print faintly, so they get thicker, and the labels of a diagram from images/ grow to 5 pt
+  // where the page is too small for them.
   function prepareForPrint(svg) {
     const dark = svg.classList.contains('diagram')
     const background = dark ? parseColor(getComputedStyle(svg.querySelector('rect')).fill) : [255, 255, 255]
@@ -602,7 +616,11 @@
         const points = Math.hypot(matrix.a, matrix.b) * width * 0.75
         if (points < 0.55) change.properties['stroke-width'] = `${(width * 0.55) / points}px`
       }
-      if (dark && element.tagName === 'text' && parseFloat(style.fontSize) < 11) change.properties['font-size'] = '11px'
+      if (dark && element.tagName === 'text' && matrix) {
+        const size = parseFloat(style.fontSize)
+        const points = Math.hypot(matrix.a, matrix.b) * size * 0.75
+        if (points < 5.1) change.properties['font-size'] = `${(size * 5.1) / points}px`
+      }
       // Mermaid leaves specks, such as the box of a label with no text. A print shop reads one as a line too thin to
       // print.
       const box = element.getBoundingClientRect()

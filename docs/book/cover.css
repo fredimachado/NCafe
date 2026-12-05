@@ -1,10 +1,11 @@
 /* The print edition's cover (npm run book -- --print), loaded after book.css. A print shop such as Lulu prints the
    cover from a file of its own: one page with the back cover, the spine and the front cover side by side, as they lie
-   when the book is opened flat, face down. build.ts sets the page's size and --spine, the spine's width, which grows
+   when the book is opened flat, face down. build.ts sets the page's size and, from the shop, --trim-width and
+   --trim-height (the size of each cover, the same as the pages), --bleed, and --spine, the spine's width, which grows
    with the number of pages.
 
-   - Each cover is 7 × 10 inches, like the pages, and 0.125 inch of bleed goes round the whole page.
-   - Nothing important comes closer than 0.5 inch to the edge of the paper or to the folds of the spine.
+   - The bleed goes round the whole page.
+   - Nothing important comes closer than 0.75 inch to the edge of the paper or to the folds of the spine.
    - The bottom right of the back cover stays empty: the shop prints the ISBN barcode there.
    - Like the pages, nothing is see-through: every colour is solid. */
 
@@ -13,8 +14,9 @@
 }
 
 .wrap {
+  --page-height: calc(var(--trim-height) + 2 * var(--bleed));
   display: flex;
-  height: 10.25in;
+  height: var(--page-height);
   overflow: hidden;
   background: var(--espresso);
   color: var(--cream);
@@ -25,8 +27,8 @@
   position: relative;
   flex: none;
   box-sizing: border-box;
-  width: 7.125in;
-  height: 10.25in;
+  width: calc(var(--trim-width) + var(--bleed));
+  height: var(--page-height);
 }
 
 /* The thin line across the top of each cover: cream at 35% over espresso, worked out, so that it is solid. */
@@ -34,18 +36,18 @@
 .front::before {
   content: '';
   position: absolute;
-  top: 0.725in;
+  top: calc(var(--bleed) + 0.6in);
   border-top: 1pt solid rgb(114 101 91);
 }
 
 /* ---------- back ---------- */
 
 .back {
-  padding: 1.45in 0.75in 0.875in 0.875in;
+  padding: calc(var(--bleed) + 1.325in) 0.75in calc(var(--bleed) + 0.75in) calc(var(--bleed) + 0.75in);
 }
 
 .back::before {
-  left: 0.875in;
+  left: calc(var(--bleed) + 0.75in);
   right: 0.75in;
 }
 
@@ -87,8 +89,8 @@
 
 .back-site {
   position: absolute;
-  left: 0.875in;
-  bottom: 0.875in;
+  left: calc(var(--bleed) + 0.75in);
+  bottom: calc(var(--bleed) + 0.75in);
   margin: 0;
   font: 500 9.5pt var(--sans);
   letter-spacing: 0.12em;
@@ -104,8 +106,8 @@
   flex: none;
   box-sizing: border-box;
   width: var(--spine);
-  height: 10.25in;
-  padding: 0.875in 0;
+  height: var(--page-height);
+  padding: calc(var(--bleed) + 0.75in) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -144,12 +146,12 @@
 
 .front.cover {
   page: auto;
-  height: 10.25in;
-  padding: 1.375in 0.975in 0.925in 0.85in;
+  height: var(--page-height);
+  padding: calc(var(--bleed) + 1.25in) calc(var(--bleed) + 0.85in) calc(var(--bleed) + 0.8in) 0.85in;
   background: none;
 }
 
 .front.cover::before {
   left: 0.85in;
-  right: 0.975in;
+  right: calc(var(--bleed) + 0.85in);
 }

@@ -132,7 +132,8 @@ The books land in `docs/book/dist/`, which git ignores, with the version in thei
 
 - `npm run book -- --lang pt-BR` builds one language.
 - `npm run book -- --sample` builds a short book with the first two chapters of each part, in a few seconds.
-- `npm run book -- --print` builds the edition for printing on paper, described [below](#print-the-book).
+- `npm run book -- --print` builds the edition for printing on paper, and `--shop mixam` makes it for Mixam instead of
+  Lulu. Both are described [below](#print-the-book).
 
 ### How the book is made
 
@@ -146,7 +147,7 @@ own Markdown renderer, so code is highlighted the same way as on the site. Chrom
 | `docs/book/build.ts` | Collects the pages, builds the book's HTML, prints the PDF and adds its metadata |
 | `docs/book/client.js` | Runs in the browser: rewrites links, makes figures, draws the Mermaid diagrams |
 | `docs/book/book.css` | The print layout: page size, margins, running heads and the look of every block |
-| `docs/book/print.css` | The edition for printing on paper, on top of `book.css`: its page size, bleed and margins |
+| `docs/book/print.css` | The edition for printing on paper, on top of `book.css`. `build.ts` lists each shop's page size, bleed and margins |
 | `docs/book/cover.css` | The printed book's cover: back, spine and front on one page |
 | `docs/book/locales/` | The text only the book has, per language: title, thanks, preface, part introductions, about the author |
 | `docs/book/author.jpg` | The author's photo, on the last page |
@@ -168,22 +169,30 @@ heading ends a page. Read the warnings, then open the PDF and look at the pages 
 
 ### Print the book on paper {#print-the-book}
 
-The books in a release are made for reading on a screen. To order a printed copy from a print-on-demand shop such as
-[Lulu](https://www.lulu.com/), build the print edition instead:
+The books in a release are made for reading on a screen. To order printed copies from a print-on-demand shop, build the
+print edition instead. It is made for one of two shops, [Lulu](https://www.lulu.com/) (the default) or
+[Mixam](https://mixam.com.au/):
 
 ```sh
 npm run book -- --print
+npm run book -- --print --shop mixam
 ```
 
-It writes `NCafe-v1.0.0-en-print.pdf` and `NCafe-v1.0.0-pt-BR-print.pdf` next to the other books, and a cover for
-each, `NCafe-v1.0.0-en-print-cover.pdf` and `NCafe-v1.0.0-pt-BR-print-cover.pdf`. A release and the Book workflow never
-build them, so they change nothing in the books people download. The print edition has the same text, with these
-differences:
+Each writes a book per language next to the other books, named after the shop, such as `NCafe-v1.0.0-en-lulu.pdf`, and
+a cover for it, such as `NCafe-v1.0.0-en-lulu-cover.pdf`. A release and the Book workflow never build them, so they
+change nothing in the books people download. The print edition has the same text, with these differences:
 
-- The page is 7 × 10 inches, the size Lulu calls Executive, with 0.125 inch of bleed on every side: paper that the
-  printer trims off. Choose that size when you create the book at the shop.
+- The page has a size the shop offers, with bleed on every side: paper that the printer trims off. Choose that size
+  when you order.
+
+  | Shop | Size | Bleed | Margin at the binding |
+  |---|---|---|---|
+  | Lulu | Executive, 7 × 10 inches | 0.125 inch | 1.125 inches |
+  | Mixam | Royal, 156 × 234 mm | 3 mm | 22 mm |
+
+  The margins keep text out of each shop's quiet areas: 0.5 inch from the trim at Lulu, and at Mixam 12 mm from the
+  binding and 5 mm from the other edges. Mixam's smaller page makes a book of more pages.
 - There is no cover page. The shop prints the cover from its own file, described below.
-- The inner margin is 1.125 inches, so that text near the binding of a book this thick stays easy to read.
 - Nothing is see-through and no page is filled with colour. The animated diagrams turn light, and they and the widest
   Mermaid diagrams lie across a page of their own, so that no label is smaller than 5 pt. No line is thinner than
   0.5 pt.
@@ -193,18 +202,25 @@ differences:
   transparent parts turn white.
 
 The colours stay. Choose a colour interior at the shop, or black and white, which costs less and prints them as greys.
+The PDF's colours are RGB, as Chromium writes them, and the shop converts them for its press. Mixam prefers CMYK files
+but takes RGB.
 
-The cover file is one page: the back cover, the spine and the front cover side by side, with 0.125 inch of bleed round
-them. The front is the downloaded book's first page. The back has a few paragraphs about the book, written in
-`backCover` in `docs/book/locales/`, and leaves its bottom right corner empty for the shop's ISBN barcode. The spine
-has the title and the author, read from top to bottom.
+The cover file is one page: the back cover, the spine and the front cover side by side, with the bleed round them. The
+front is the downloaded book's first page. The back has a few paragraphs about the book, written in `backCover` in
+`docs/book/locales/`, and leaves its bottom right corner empty for the shop's ISBN barcode. The spine has the title and
+the author, read from top to bottom.
 
-The spine's width depends on the number of pages and on the paper. The build works it out for Lulu's standard paper,
-which is 1.119 inches for 470 pages. When the shop shows another width, for example for premium paper, build that
-language's cover again with it:
+The spine's width depends on the number of pages and on the paper:
+
+- For Lulu the build works it out for its standard paper, which is 1.119 inches for 470 pages.
+- Mixam shows it in the shopping cart once you choose the paper and the number of pages, so the first build has no
+  cover and says so.
+
+When the shop shows a width the build doesn't know, build that language's cover again with it, in millimetres or
+inches:
 
 ```sh
-npm run book -- --print --lang en --spine 1.2
+npm run book -- --print --shop mixam --lang en --spine 28.4mm
 ```
 
 When you upload the cover, check that its size matches the size the shop asks for.

@@ -8,10 +8,11 @@
 // Options:
 //   --lang en,pt-BR  only build these books (the `file` names in locales/)
 //   --sample         only the first two chapters of each part: a quick book for working on the layout
-//   --print          the edition for a print shop (Lulu) instead of the one released as a download, and its cover;
-//                    see print.css and cover.css
-//   --spine 1.119    with --print and one --lang: the spine's width in inches, as the shop gives it. Without it the
-//                    width is worked out from the number of pages, for Lulu's standard paper.
+//   --print          the edition for a print shop instead of the one released as a download, and its cover; see
+//                    print.css, cover.css and `shops` below
+//   --shop mixam     with --print: which shop's size and rules, lulu (the default) or mixam
+//   --spine 28.4mm   with --print and one --lang: the spine's width, as the shop gives it, in mm or inches (1.119in).
+//                    Without it Lulu's is worked out from the number of pages; Mixam's has to be given.
 //
 // The version printed in the book comes from edition.json. The "Edit this site" page (contributing/docs.md) says how
 // to release a new one.
@@ -86,6 +87,7 @@ const { values: args } = parseArgs({
     lang: { type: 'string' },
     sample: { type: 'boolean', default: false },
     print: { type: 'boolean', default: false },
+    shop: { type: 'string' },
     spine: { type: 'string' },
   },
 })
@@ -102,9 +104,63 @@ const selected = wanted ? books.filter((book) => wanted.includes(book.file)) : b
 if (wanted && selected.length !== wanted.length) {
   throw new Error(`Unknown language in --lang ${args.lang}. Known: ${books.map((book) => book.file).join(', ')}.`)
 }
-const spine = args.spine === undefined ? undefined : Number(args.spine)
-if (spine !== undefined && !(spine > 0 && args.print && selected.length === 1)) {
-  throw new Error('--spine takes a width in inches, with --print and one language in --lang: each book has its own.')
+// The print shops the print edition is made for. Sizes are in inches, measured where the paper is trimmed: the PDF's
+// pages are larger by the bleed on every side. The margins keep text away from the trim and out of the binding.
+interface Shop {
+  width: number
+  height: number
+  bleed: number
+  margin: { top: number; bottom: number; inner: number; outer: number }
+  // The spine's width for a number of pages, when the shop says how to work it out.
+  spine?: (pages: number) => number
+}
+
+const mm = (value: number) => value / 25.4
+
+const shops: Record<string, Shop> = {
+  // Lulu's Executive size, 7 × 10 inches. Bleed 0.125 inch, nothing closer than 0.5 inch to the trim, and an inner
+  // margin of 1.125 inches for a book of 400 to 600 pages. On its standard paper the spine is pages / 444 + 0.06 inches:
+  // 1.119 inches for 470 pages, as Lulu gives it.
+  lulu: {
+    width: 7,
+    height: 10,
+    bleed: 0.125,
+    margin: { top: 0.85, bottom: 0.8, inner: 1.125, outer: 0.625 },
+    spine: (pages) => pages / 444 + 0.06,
+  },
+  // Mixam's Royal size, 156 × 234 mm. Bleed 3 mm, and a quiet area of 12 mm at the binding and 5 mm at the other
+  // edges. Mixam shows the spine's width in the shopping cart.
+  mixam: {
+    width: mm(156),
+    height: mm(234),
+    bleed: mm(3),
+    margin: { top: 0.75, bottom: 0.7, inner: 0.875, outer: 0.55 },
+  },
+}
+
+const shopName = args.shop ?? 'lulu'
+const shop = shops[shopName]
+if (!shop) throw new Error(`Unknown shop in --shop ${args.shop}. Known: ${Object.keys(shops).join(', ')}.`)
+if (args.shop && !args.print) throw new Error('--shop is for the print edition: add --print.')
+// The text area of a page of the print edition.
+const textWidth = shop.width - shop.margin.inner - shop.margin.outer
+const textHeight = shop.height - shop.margin.top - shop.margin.bottom
+
+const spine = args.spine === undefined ? undefined : inches(args.spine)
+if (spine !== undefined && !(args.print && selected.length === 1)) {
+  throw new Error('--spine is for the print edition, with one language in --lang: each book has its own.')
+}
+
+// A length such as 28.4mm, 1.119in or 1.119 (inches), in inches.
+function inches(text: string) {
+  const match = /^(\d+(?:\.\d+)?)(mm|in)?$/.exec(text.trim())
+  if (!match) throw new Error(`"${text}" is not a length like 28.4mm or 1.119in.`)
+  return match[2] === 'mm' ? mm(Number(match[1])) : Number(match[1])
+}
+
+// Rounds a length in inches for CSS and messages.
+function round(value: number) {
+  return Math.round(value * 1000) / 1000
 }
 
 if (!existsSync(join(docsDir, 'public', 'images'))) {
@@ -120,7 +176,7 @@ const browser = await chromium.launch()
 try {
   for (const book of selected) {
     const started = Date.now()
-    const name = `NCafe-v${edition.version}-${book.file}${args.print ? '-print' : ''}${args.sample ? '-sample' : ''}`
+    const name = `NCafe-v${edition.version}-${book.file}${args.print ? `-${shopName}` : ''}${args.sample ? '-sample' : ''}`
     const html = bookHtml(book, parts(book, md))
 
     const pdf = await print(html)
@@ -308,7 +364,8 @@ ${part.chapters
 
   const settings = {
     lang: book.lang,
-    print: args.print,
+    // The print edition's text area in inches, which sizes its figures; null for the downloaded book.
+    print: args.print ? { column: round(textWidth), textHeight: round(textHeight) } : null,
     sitePrefix: prefix(book),
     figure: words.figure,
     animated: words.animated,
@@ -324,7 +381,7 @@ ${part.chapters
 <meta charset="utf-8">
 <title>${escapeHtml(`${book.title}: ${book.subtitle}`)}</title>
 <link rel="stylesheet" href="/_book/fonts.css">
-<link rel="stylesheet" href="/_book/book.css">${args.print ? '\n<link rel="stylesheet" href="/_book/print.css">' : ''}
+<link rel="stylesheet" href="/_book/book.css">${args.print ? `\n<link rel="stylesheet" href="/_book/print.css">\n<style>${printPage()}</style>` : ''}
 <script>window.bookSettings = ${JSON.stringify(settings)}</script>
 </head>
 <body>
@@ -384,6 +441,18 @@ ${body}
 </html>`
 }
 
+// The print edition's page, from the shop's size (print.css has the rest): the trim size and bleed, and the margins,
+// the wider one at the binding. --text-height is the height of the text area.
+function printPage() {
+  const { top, bottom, inner, outer } = shop.margin
+  return `
+@page { size: ${round(shop.width)}in ${round(shop.height)}in; bleed: ${round(shop.bleed)}in; marks: none; margin: ${top}in ${outer}in ${bottom}in ${inner}in; }
+@page :right { margin-left: ${inner}in; margin-right: ${outer}in; }
+@page :left { margin-left: ${outer}in; margin-right: ${inner}in; }
+:root { --text-height: ${round(textHeight)}in; }
+`
+}
+
 // The front cover: the first page of the downloaded book, and the right-hand side of the print edition's cover.
 function frontCover(book: BookLocale) {
   return `
@@ -413,8 +482,13 @@ function coverHtml(book: BookLocale, width: number, spineWidth: number) {
 <link rel="stylesheet" href="/_book/book.css">
 <link rel="stylesheet" href="/_book/cover.css">
 <style>
-@page { size: ${width}in 10.25in; }
-:root { --spine: ${spineWidth}in; }
+@page { size: ${width}in ${round(shop.height + 2 * shop.bleed)}in; }
+:root {
+  --trim-width: ${round(shop.width)}in;
+  --trim-height: ${round(shop.height)}in;
+  --bleed: ${round(shop.bleed)}in;
+  --spine: ${spineWidth}in;
+}
 </style>
 </head>
 <body>
@@ -435,14 +509,19 @@ function coverHtml(book: BookLocale, width: number, spineWidth: number) {
 }
 
 // Prints the cover for the book just built, which has `pages` pages. The spine's width depends on them and on the
-// paper: on Lulu's standard paper it is pages / 444 + 0.06 inches, the 1.119 inches Lulu gives for 470 pages. For
-// other paper, --spine gives the width the shop shows.
+// paper: --spine gives the width the shop shows, or the shop's own rule works it out (`shops`).
 async function printCover(book: BookLocale, name: string, pages: number) {
-  const spineWidth = spine ?? Math.round((pages / 444 + 0.06) * 1000) / 1000
-  const width = Math.round((2 * 7.125 + spineWidth) * 1000) / 1000
+  const width = spine ?? shop.spine?.(pages)
+  if (width === undefined) {
+    console.log(`No cover yet: ${shopName} gives the spine's width for ${pages} pages. Build again with it:`)
+    console.log(`  npm run book -- --print --shop ${shopName} --lang ${book.file} --spine <width, such as 28.4mm>`)
+    return
+  }
+  const spineWidth = round(width)
+  const coverWidth = round(2 * (shop.width + shop.bleed) + spineWidth)
   const context = await browser.newContext()
   try {
-    const { page, problems } = await open(context, coverHtml(book, width, spineWidth))
+    const { page, problems } = await open(context, coverHtml(book, coverWidth, spineWidth))
     await page.evaluate(() => document.fonts.ready)
     if (problems.length) throw new Error(`The cover did not lay out cleanly:\n${problems.join('\n')}`)
     const pdf = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true }))
@@ -453,7 +532,8 @@ async function printCover(book: BookLocale, name: string, pages: number) {
     setTrimBoxes(pdf)
     const file = join(outDir, `${name}-cover.pdf`)
     writeFileSync(file, await pdf.save())
-    console.log(`${file}: ${width} × 10.25 inches, spine ${spineWidth} inches`)
+    const size = `${coverWidth} × ${round(shop.height + 2 * shop.bleed)} inches`
+    console.log(`${file}: ${size} (${Math.round(coverWidth * 25.4)} mm wide), spine ${spineWidth} inches (${Math.round(spineWidth * 254) / 10} mm)`)
   } finally {
     await context.close()
   }
@@ -545,9 +625,9 @@ async function finish(bytes: Buffer, layout: Layout, book: BookLocale) {
 }
 
 // A print shop trims each page to the book's size and needs to know where: the trim box is the page less the bleed on
-// every side (print.css). Chromium writes only the media box.
+// every side (`shops`). Chromium writes only the media box.
 function setTrimBoxes(pdf: PDFDocument) {
-  const bleed = 0.125 * 72
+  const bleed = shop.bleed * 72
   for (const page of pdf.getPages()) {
     const { width, height } = page.getSize()
     page.setBleedBox(0, 0, width, height)
