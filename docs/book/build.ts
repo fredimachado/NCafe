@@ -305,6 +305,7 @@ ${part.chapters
     <p class="cover-title">${book.title}</p>
     <p class="cover-subtitle">${book.subtitle}</p>
     <p class="cover-author">${book.author}</p>
+    <p class="cover-credit">${book.coverCredit}</p>
   </div>
   <p class="cover-description">${book.description}</p>
   <p class="cover-version">${words.version} ${edition.version}</p>

@@ -11,6 +11,9 @@ export interface BookLocale {
   title: string
   subtitle: string
   author: string
+  // A lighter line under the author's name, on the cover only. The title page, the copyright line and the PDF's
+  // metadata name the author alone.
+  coverCredit: string
   // One sentence for the back of the title page and the PDF's subject.
   description: string
   keywords: string[]

@@ -312,6 +312,14 @@ h5 code {
   text-align: left;
 }
 
+.cover-credit {
+  margin: 0.07in 0 0;
+  font: italic 300 12pt/1.3 var(--serif);
+  color: #e7c9a3;
+  text-align: left;
+  hyphens: none;
+}
+
 .cover-description {
   margin: auto 0 0.3in;
   max-width: 4in;

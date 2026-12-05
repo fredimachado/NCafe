@@ -8,6 +8,7 @@ export default {
   title: 'NCafe',
   subtitle: 'Aprenda microsserviços acompanhando um pedido de café',
   author: 'Fredi Machado',
+  coverCredit: 'e o Claude, que digitou quase tudo',
   description:
     'Uma pequena cafeteria feita com .NET. Cada pedido vai do balcão ao barista e ao balcão de retirada, e cada etapa ' +
     'mostra uma ideia que sistemas grandes usam.',

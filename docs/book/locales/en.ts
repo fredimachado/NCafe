@@ -8,6 +8,7 @@ export default {
   title: 'NCafe',
   subtitle: 'Learn microservices by following a coffee order',
   author: 'Fredi Machado',
+  coverCredit: 'and Claude, who did most of the typing',
   description:
     'A small café built with .NET. Every order goes from the counter to the barista to the pickup shelf, and each step ' +
     'shows one idea that large systems use.',
