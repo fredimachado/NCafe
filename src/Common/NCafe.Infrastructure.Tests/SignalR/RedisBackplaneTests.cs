@@ -64,7 +64,8 @@ public class RedisBackplaneTests(RedisFixture redis) : IClassFixture<RedisFixtur
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ConnectionStrings:redis"] = redis.ConnectionString,
+            // Disposing the host unsubscribes synchronously, which can take more than a second on a busy CI runner.
+            ["ConnectionStrings:redis"] = redis.DefaultTimeoutsConnectionString,
         });
         builder.Services.AddSignalR().AddRedisBackplane(builder.Configuration, "redis", prefix);
 
