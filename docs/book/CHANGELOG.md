@@ -3,6 +3,16 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.2.0
+
+Published 5 December 2026.
+
+- In "Deploy with Berthy", the KurrentDB and RabbitMQ web pages can listen on the server's address on your home network,
+  as they do in the `dev` environment. The chapter says how to keep them on the server's loopback and reach them
+  through an SSH tunnel instead, and how to read RabbitMQ's password, which Berthy hides.
+- The tech stack page now lists MediatR 12.5.0, the last version under the Apache 2.0 license, and says not to
+  upgrade it.
+
 ## 1.1.0
 
 Published 5 December 2026.
