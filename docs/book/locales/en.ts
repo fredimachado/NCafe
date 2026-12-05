@@ -13,6 +13,20 @@ export default {
     'A small café built with .NET. Every order goes from the counter to the barista to the pickup shelf, and each step ' +
     'shows one idea that large systems use.',
   keywords: ['microservices', 'event sourcing', 'CQRS', '.NET', 'RabbitMQ', 'KurrentDB', 'outbox', 'idempotency'],
+  backCover: {
+    heading: 'Follow one coffee order through a real microservices system.',
+    html: `
+<p>NCafe is a small café built with .NET. A cashier takes the order, a barista makes it, and the customer picks it
+up. Behind those three steps are the ideas that large systems depend on, and this book shows each one in code you can
+run on your own computer.</p>
+<ul>
+<li>Services that own their data and talk through events</li>
+<li>Event sourcing with KurrentDB, and read models built from the events</li>
+<li>Messages with RabbitMQ, the outbox, and handlers that are safe to run twice</li>
+<li>What happens when a part fails, and how to recover</li>
+</ul>
+<p>Every chapter starts with the idea in everyday words, then shows the code. Read as far as you need.</p>`,
+  },
 
   words: {
     cover: 'Cover',

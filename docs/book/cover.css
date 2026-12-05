@@ -1,0 +1,155 @@
+/* The print edition's cover (npm run book -- --print), loaded after book.css. A print shop such as Lulu prints the
+   cover from a file of its own: one page with the back cover, the spine and the front cover side by side, as they lie
+   when the book is opened flat, face down. build.ts sets the page's size and --spine, the spine's width, which grows
+   with the number of pages.
+
+   - Each cover is 7 × 10 inches, like the pages, and 0.125 inch of bleed goes round the whole page.
+   - Nothing important comes closer than 0.5 inch to the edge of the paper or to the folds of the spine.
+   - The bottom right of the back cover stays empty: the shop prints the ISBN barcode there.
+   - Like the pages, nothing is see-through: every colour is solid. */
+
+@page {
+  margin: 0;
+}
+
+.wrap {
+  display: flex;
+  height: 10.25in;
+  overflow: hidden;
+  background: var(--espresso);
+  color: var(--cream);
+}
+
+.back,
+.front {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 7.125in;
+  height: 10.25in;
+}
+
+/* The thin line across the top of each cover: cream at 35% over espresso, worked out, so that it is solid. */
+.back::before,
+.front::before {
+  content: '';
+  position: absolute;
+  top: 0.725in;
+  border-top: 1pt solid rgb(114 101 91);
+}
+
+/* ---------- back ---------- */
+
+.back {
+  padding: 1.45in 0.75in 0.875in 0.875in;
+}
+
+.back::before {
+  left: 0.875in;
+  right: 0.75in;
+}
+
+.back-heading {
+  text-wrap: balance;
+  margin: 0 0 0.35in;
+  max-width: 5.2in;
+  font: 600 21pt/1.25 var(--sans);
+  color: #fffaf3;
+  text-align: left;
+  hyphens: none;
+}
+
+.back-text p,
+.back-text li {
+  font-size: 11.5pt;
+  line-height: 1.6;
+  color: var(--cream);
+  text-align: left;
+  hyphens: none;
+}
+
+.back-text p {
+  margin: 0 0 0.2in;
+}
+
+.back-text ul {
+  margin: 0.05in 0 0.25in;
+}
+
+.back-text li {
+  margin: 0.06in 0;
+  color: #e7c9a3;
+}
+
+.back-text li::marker {
+  color: var(--brand-light);
+}
+
+.back-site {
+  position: absolute;
+  left: 0.875in;
+  bottom: 0.875in;
+  margin: 0;
+  font: 500 9.5pt var(--sans);
+  letter-spacing: 0.12em;
+  color: #cbb39a;
+  text-align: left;
+}
+
+/* ---------- spine ---------- */
+
+/* Read from top to bottom, the way books in English and Portuguese have it, so that the title reads the right way up
+   when the book lies on its back. */
+.spine {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--spine);
+  height: 10.25in;
+  padding: 0.875in 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.spine-text {
+  writing-mode: vertical-rl;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4in;
+  text-align: left;
+  hyphens: none;
+}
+
+.spine-title {
+  font: 700 26pt/1 var(--sans);
+  letter-spacing: -0.01em;
+  color: #fffaf3;
+}
+
+.spine-author {
+  font: 600 10pt/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #e7c9a3;
+}
+
+.spine-logo {
+  width: min(0.5in, calc(var(--spine) - 0.3in));
+  height: auto;
+}
+
+/* ---------- front: the cover page of the downloaded book (book.css), on the larger page ---------- */
+
+.front.cover {
+  page: auto;
+  height: 10.25in;
+  padding: 1.375in 0.975in 0.925in 0.85in;
+  background: none;
+}
+
+.front.cover::before {
+  left: 0.85in;
+  right: 0.975in;
+}

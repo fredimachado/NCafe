@@ -17,6 +17,8 @@ export interface BookLocale {
   // One sentence for the back of the title page and the PDF's subject.
   description: string
   keywords: string[]
+  // The back of the printed cover, which only the print edition has (npm run book -- --print): a heading, then HTML.
+  backCover: { heading: string; html: string }
 
   // Labels the book prints around the site's content.
   words: {

@@ -4,6 +4,11 @@
 // When it is done it sets window.bookResult, which build.ts waits for.
 ;(() => {
   const settings = window.bookSettings
+  // The text column and the most a diagram may take of a page's height, in CSS pixels (96 an inch). The print
+  // edition's page is taller and its column narrower (print.css).
+  const inch = 96
+  const column = (settings.print ? 5.25 : 5.4) * inch
+  const diagramHeight = (settings.print ? 7.6 : 6.9) * inch
   // Mermaid would draw on its own as the page loads, before the fonts are ready. drawDiagrams() does it instead.
   mermaid.initialize({ startOnLoad: false })
   const warnings = []
@@ -168,9 +173,9 @@
   // follows it, so no page break comes between them, as long as that is short enough to move to the next page whole
   // (measured here at the width of the text column).
   function keepBlocksTogether() {
-    const column = document.createElement('style')
-    column.textContent = 'section.chapter { width: 5.4in; }'
-    document.head.append(column)
+    const width = document.createElement('style')
+    width.textContent = `section.chapter { width: ${column}px; }`
+    document.head.append(width)
     const maxHeight = 1.2 * 96
     const pairs = []
     for (const heading of document.querySelectorAll('section.chapter :is(h3, h4, h5, .custom-block-title, .code-title)')) {
@@ -187,7 +192,7 @@
     const paragraphs = [...document.querySelectorAll('section.chapter :is(p, li)')].filter(
       (element) => !element.querySelector('p, ul, ol, div, pre, table') && lineCount(element) <= 3,
     )
-    column.remove()
+    width.remove()
     for (const element of [...short, ...paragraphs]) element.classList.add('keep-together')
     for (const [heading, next] of pairs) {
       const pair = document.createElement('div')
@@ -215,7 +220,7 @@
   }
 
   // An animated SVG goes inline, so that after layout it can be stopped at one moment (freezeAnimations).
-  async function inlineAnimation(image, svgText) {
+  function inlineSvg(image, svgText, animated) {
     const holder = document.createElement('div')
     holder.innerHTML = svgText.replace(/<\?xml[^>]*\?>/, '')
     const svg = holder.querySelector('svg')
@@ -224,7 +229,7 @@
     svg.removeAttribute('width')
     svg.removeAttribute('height')
     svg.setAttribute('aria-label', image.alt)
-    svg.classList.add('animation')
+    if (animated) svg.classList.add('animation')
     return svg
   }
 
@@ -267,12 +272,13 @@
         animated = true
       } else if (image.src.endsWith('.svg')) {
         const text = await fetchText(image.src)
-        if (/<animate/.test(text)) {
-          shown = await inlineAnimation(image, text)
-          animated = true
-        }
+        animated = /<animate/.test(text)
+        // In print every diagram goes inline, so that it can be turned light and laid across a page (print.css).
+        if (animated || settings.print) shown = inlineSvg(image, text, animated)
+        if (settings.print) shown.classList.add('diagram')
       }
       if (!animated && /\.(png|jpe?g)$/.test(image.src)) shown.classList.add('screenshot')
+      if (settings.print && shown.tagName === 'IMG') await preparePicture(shown)
 
       const caption = document.createElement('figcaption')
       const number = document.createElement('span')
@@ -289,9 +295,83 @@
         note.append(settings.animated, ' ', link, '.')
         caption.append(note)
       }
-      figure.append(shown, caption)
+      if (shown.classList.contains('diagram')) {
+        const turn = document.createElement('div')
+        turn.className = 'landscape-turn'
+        turn.append(shown)
+        figure.classList.add('landscape')
+        figure.append(turn, caption)
+      } else {
+        figure.append(shown, caption)
+      }
       paragraph.replaceWith(figure)
     }
+  }
+
+  // What a print shop needs from a picture:
+  // - At least 200 pixels to the inch, or it looks blurred. A picture that has fewer at the width of the column prints
+  //   smaller, but not smaller than 3 inches wide. One that is still short of 200 there is enlarged smoothly: that adds
+  //   no detail, but the printer would enlarge it anyway, less smoothly.
+  // - Nothing see-through: a PNG's transparent parts are painted white.
+  // - Little ink: a dark screenshot, such as a terminal's, is turned light the way the dark diagrams are.
+  async function preparePicture(image) {
+    await image.decode()
+    const width = Math.min(column, Math.max(3 * inch, (image.naturalWidth / 200) * inch))
+    image.style.maxWidth = `${width}px`
+    const enlarge = Math.max(1, Math.ceil((200 * width) / inch / image.naturalWidth))
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth * enlarge
+    canvas.height = image.naturalHeight * enlarge
+    const context = canvas.getContext('2d')
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+    const data = pixels.data
+    let lightness = 0
+    for (let index = 0; index < data.length; index += 4) {
+      lightness += (Math.max(data[index], data[index + 1], data[index + 2]) + Math.min(data[index], data[index + 1], data[index + 2])) / 510
+    }
+    if (lightness / (data.length / 4) < 0.35) {
+      for (let index = 0; index < data.length; index += 4) {
+        const [r, g, b] = relight([data[index], data[index + 1], data[index + 2]])
+        ;[data[index], data[index + 1], data[index + 2]] = [r, g, b]
+      }
+      context.putImageData(pixels, 0, 0)
+    }
+    image.src = canvas.toDataURL('image/png')
+    await image.decode()
+  }
+
+  // In print a diagram from images/, or a Mermaid diagram whose labels would print smaller than 5 pt, lies across a
+  // page of its own, its top to the left (print.css). It is as long as the page's height less its caption, and no wider
+  // than the text column. A heading just before it would be left alone at the foot of the page before, so the diagram
+  // moves down past the paragraph that follows the heading.
+  function turnDiagrams() {
+    const width = document.createElement('style')
+    width.textContent = `section.chapter { width: ${column}px; }`
+    document.head.append(width)
+    for (const holder of document.querySelectorAll('.landscape')) {
+      const previous = holder.previousElementSibling
+      const next = holder.nextElementSibling
+      if (previous?.matches('h3, h4, h5, h6') && next && !next.matches('h3, h4, h5, h6, .landscape')) next.after(holder)
+
+      const svg = holder.querySelector('svg')
+      const { width: naturalWidth, height: naturalHeight } = svg.viewBox.baseVal
+      const caption = holder.querySelector('figcaption')?.getBoundingClientRect().height ?? 0
+      const largest = holder.classList.contains('mermaid') ? mermaidScale * naturalWidth : Infinity
+      const length = Math.min(8.3 * inch - caption - 0.2 * inch, (column * naturalWidth) / naturalHeight, largest)
+      const across = (length * naturalHeight) / naturalWidth
+      const turn = holder.querySelector('.landscape-turn')
+      turn.style.width = `${column}px`
+      turn.style.height = `${length}px`
+      svg.style.width = `${length}px`
+      svg.style.height = `${across}px`
+      svg.style.left = `${(column - across) / 2}px`
+      svg.style.transform = `translateY(${length}px) rotate(-90deg)`
+    }
+    width.remove()
   }
 
   async function drawDiagrams() {
@@ -334,14 +414,28 @@
     for (const svg of document.querySelectorAll('div.mermaid > svg')) fitDiagram(svg)
   }
 
-  // Mermaid draws at the size of its text. In the book a diagram's labels print at 9 pt, smaller than the text around
-  // it, and a diagram too wide or too tall for the page shrinks until it fits, keeping its shape.
+  // Mermaid draws its labels at 15 px. In the book they print at 80% of that, 9 pt, smaller than the text around them.
+  const mermaidScale = 0.8
+
+  // A diagram too wide or too tall for the page shrinks until it fits, keeping its shape. In print one that would
+  // shrink so far that its labels print smaller than 5 pt lies across a page instead (turnDiagrams), if that makes it
+  // larger.
   function fitDiagram(svg) {
-    const inch = 96
-    const column = 5.4 * inch
-    const height = 6.9 * inch
     const { width: naturalWidth, height: naturalHeight } = svg.viewBox.baseVal
-    const scale = Math.min(0.8, column / naturalWidth, height / naturalHeight)
+    const scale = Math.min(mermaidScale, column / naturalWidth, diagramHeight / naturalHeight)
+    const smallest = 5.1 / 0.75 / 15
+    if (settings.print && scale < smallest) {
+      const turned = Math.min(mermaidScale, (8.1 * inch) / naturalWidth, column / naturalHeight)
+      if (turned > scale) {
+        const turn = document.createElement('div')
+        turn.className = 'landscape-turn'
+        svg.removeAttribute('style')
+        svg.replaceWith(turn)
+        turn.append(svg)
+        turn.parentElement.classList.add('landscape')
+        return
+      }
+    }
     svg.removeAttribute('style')
     svg.setAttribute('width', String(naturalWidth * scale))
     svg.setAttribute('height', String(naturalHeight * scale))
@@ -415,6 +509,7 @@
         await makeFigures(chapter)
       }
       await drawDiagrams()
+      if (settings.print) turnDiagrams()
       keepBlocksTogether()
     } catch (error) {
       window.bookResult = { error: describe(error) }
@@ -433,6 +528,104 @@
       svg.pauseAnimations()
       svg.setCurrentTime(loop - 1)
     }
+  }
+
+  // ---------- print only: what a print shop needs from every drawing ----------
+
+  // [red, green, blue, alpha] from a computed colour such as rgb(1, 2, 3) or rgba(1, 2, 3, 0.5); null for none, a
+  // gradient or anything else that is not one colour.
+  function parseColor(value) {
+    const match = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(value)
+    return match ? [+match[1], +match[2], +match[3], match[4] === undefined ? 1 : +match[4]] : null
+  }
+
+  const rgb = ([r, g, b]) => `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`
+  const over = (color, alpha, under) => color.slice(0, 3).map((value, index) => under[index] + alpha * (value - under[index]))
+
+  // A dark diagram turns light: every colour keeps its hue and saturation and takes the opposite lightness, so light
+  // text on a dark box becomes dark text on a light box. The darkest backgrounds become white, the other dark
+  // boxes pale tints, so that a page of diagram needs little ink, and the bright colours of labels dark enough to read
+  // on paper.
+  function relight([r, g, b]) {
+    ;[r, g, b] = [r / 255, g / 255, b / 255]
+    const max = Math.max(r, g, b)
+    const min = Math.min(r, g, b)
+    const lightness = (max + min) / 2
+    if (lightness < 0.12) return [255, 255, 255]
+    const delta = max - min
+    const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1))
+    let hue = 0
+    if (delta) {
+      if (max === r) hue = ((g - b) / delta) % 6
+      else if (max === g) hue = (b - r) / delta + 2
+      else hue = (r - g) / delta + 4
+    }
+    const light = lightness < 0.4 ? 1 - 0.55 * lightness : Math.min(1 - lightness, 0.38)
+    const chroma = (1 - Math.abs(2 * light - 1)) * saturation
+    const x = chroma * (1 - Math.abs((hue % 2) - 1))
+    const m = light - chroma / 2
+    const [r1, g1, b1] = [[chroma, x, 0], [x, chroma, 0], [0, chroma, x], [0, x, chroma], [x, 0, chroma], [chroma, 0, x]][
+      Math.floor((hue + 6) % 6)
+    ]
+    return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255]
+  }
+
+  // A print shop flattens anything see-through, and the result may not look like the screen. So every shape's colour
+  // is worked out here instead: what it looks like over the background, fully opaque. A dark diagram is worked out
+  // over its own dark background, then turned light. Shapes that can't be seen at this moment are left out. Lines
+  // thinner than 0.5 pt can print faintly, so they get thicker, and the labels of a diagram from images/ are at least
+  // 11 of its units, 5 pt once laid across the page.
+  function prepareForPrint(svg) {
+    const dark = svg.classList.contains('diagram')
+    const background = dark ? parseColor(getComputedStyle(svg.querySelector('rect')).fill) : [255, 255, 255]
+    const paint = (color, alpha) => {
+      const flat = over(color, alpha, background)
+      return rgb(dark ? relight(flat) : flat)
+    }
+    const changes = []
+    for (const element of svg.querySelectorAll('rect, circle, ellipse, path, line, polyline, polygon, text, tspan')) {
+      let alpha = 1
+      for (let node = element; node !== svg; node = node.parentElement) alpha *= parseFloat(getComputedStyle(node).opacity)
+      const style = getComputedStyle(element)
+      const change = { element, properties: {} }
+      for (const property of ['fill', 'stroke']) {
+        const color = parseColor(style.getPropertyValue(property))
+        if (!color) continue
+        const opacity = alpha * color[3] * parseFloat(style.getPropertyValue(`${property}-opacity`))
+        change.properties[property] = opacity < 0.02 ? 'none' : paint(color, opacity)
+        change.properties[`${property}-opacity`] = '1'
+      }
+      const width = parseFloat(style.strokeWidth)
+      const matrix = element.getScreenCTM()
+      if (change.properties.stroke && change.properties.stroke !== 'none' && width && matrix) {
+        const points = Math.hypot(matrix.a, matrix.b) * width * 0.75
+        if (points < 0.55) change.properties['stroke-width'] = `${(width * 0.55) / points}px`
+      }
+      if (dark && element.tagName === 'text' && parseFloat(style.fontSize) < 11) change.properties['font-size'] = '11px'
+      // Mermaid leaves specks, such as the box of a label with no text. A print shop reads one as a line too thin to
+      // print.
+      const box = element.getBoundingClientRect()
+      const stroked = change.properties.stroke && change.properties.stroke !== 'none'
+      if (element.tagName !== 'text' && element.tagName !== 'tspan' && !stroked && Math.min(box.width, box.height) * 0.75 < 0.2) {
+        change.properties.display = 'none'
+      }
+      changes.push(change)
+    }
+    // Mermaid writes its labels as HTML.
+    for (const element of svg.querySelectorAll('foreignObject *')) {
+      const style = getComputedStyle(element)
+      const change = { element, properties: {} }
+      for (const property of ['color', 'background-color']) {
+        const color = parseColor(style.getPropertyValue(property))
+        if (color && color[3] < 1) change.properties[property] = color[3] < 0.02 ? 'transparent' : paint(color, color[3])
+      }
+      changes.push(change)
+    }
+    for (const { element, properties } of changes) {
+      for (const [property, value] of Object.entries(properties)) element.style.setProperty(property, value, 'important')
+    }
+    svg.querySelectorAll('animate[attributeName="opacity"]').forEach((animation) => animation.remove())
+    for (const element of [svg, ...svg.querySelectorAll('*')]) element.style.setProperty('opacity', '1', 'important')
   }
 
   // Paged.js 0.4.3 writes each running head's text as a CSS string without its closing quote, which swallows
@@ -520,6 +713,7 @@
   function finish(flow) {
     try {
       freezeAnimations()
+      if (settings.print) document.querySelectorAll('.pagedjs_page svg').forEach(prepareForPrint)
       const pages = [...document.querySelectorAll('.pagedjs_page')]
       const indexOf = (selector) => pages.findIndex((page) => page.querySelector(selector))
       closeRunningHeads(pages)

@@ -134,6 +134,7 @@ Os livros ficam em `docs/book/dist/`, que o git ignora, com a versão no nome: `
 
 - `npm run book -- --lang pt-BR` gera um idioma só.
 - `npm run book -- --sample` gera um livro curto, com os dois primeiros capítulos de cada parte, em poucos segundos.
+- `npm run book -- --print` gera a edição para imprimir em papel, descrita [mais abaixo](#print-the-book).
 
 ### Como o livro é feito {#how-the-book-is-made}
 
@@ -148,6 +149,8 @@ de página que batem com os números impressos.
 | `docs/book/build.ts` | Junta as páginas, monta o HTML do livro, imprime o PDF e acrescenta os metadados |
 | `docs/book/client.js` | Roda no navegador: reescreve os links, monta as figuras, desenha os diagramas Mermaid |
 | `docs/book/book.css` | O layout de impressão: tamanho da página, margens, cabeçalhos e a aparência de cada bloco |
+| `docs/book/print.css` | A edição para imprimir em papel, por cima do `book.css`: tamanho da página, sangria e margens |
+| `docs/book/cover.css` | A capa do livro impresso: quarta capa, lombada e capa numa página só |
 | `docs/book/locales/` | O texto que só o livro tem, por idioma: título, prefácio, apresentação das partes |
 | `docs/book/edition.json` | A versão do livro e a data de publicação |
 | `docs/book/CHANGELOG.md` | O que mudou em cada versão do livro |
@@ -165,6 +168,50 @@ Algumas coisas ficam diferentes no papel:
 O build avisa quando um link sai do livro para o site, quando algo é mais largo que a coluna de texto, quando um texto
 passa do pé da página (o PDF o deixaria de fora), quando um parágrafo deixa uma linha sozinha numa página e quando um
 título fecha uma página. Leia os avisos e depois abra o PDF e olhe as páginas que você mudou.
+
+### Imprima o livro em papel {#print-the-book}
+
+Os livros de uma release são feitos para ler na tela. Para encomendar um exemplar impresso numa gráfica sob demanda,
+como a [Lulu](https://www.lulu.com/), gere a edição de impressão:
+
+```sh
+npm run book -- --print
+```
+
+Ela grava `NCafe-v1.0.0-en-print.pdf` e `NCafe-v1.0.0-pt-BR-print.pdf` ao lado dos outros livros, e uma capa para
+cada um, `NCafe-v1.0.0-en-print-cover.pdf` e `NCafe-v1.0.0-pt-BR-print-cover.pdf`. Nem uma release nem o workflow Book
+geram esses arquivos, então eles não mudam nada nos livros que as pessoas baixam. O texto da edição de impressão é o
+mesmo, com estas diferenças:
+
+- A página tem 7 × 10 polegadas, o tamanho que a Lulu chama de Executive, com 0,125 polegada de sangria em cada lado:
+  papel que a gráfica corta fora. Escolha esse tamanho ao criar o livro na gráfica.
+- Não há página de capa. A gráfica imprime a capa de um arquivo próprio, descrito mais abaixo.
+- A margem interna tem 1,125 polegada, para que o texto perto da lombada de um livro tão grosso continue fácil de ler.
+- Nada é transparente e nenhuma página é preenchida de cor. Os diagramas animados ficam claros, e eles e os diagramas
+  Mermaid mais largos ficam deitados numa página só deles, para que nenhum rótulo fique menor que 5 pt. Nenhuma linha
+  é mais fina que 0,5 pt.
+- Uma captura de tela com menos de 200 pixels por polegada sai menor, mas nunca com menos de 3 polegadas de largura.
+  Uma figura que ainda fica abaixo de 200 assim, como a `architecture.png` em
+  [Clean Architecture](/pt-BR/concepts/clean-architecture), é ampliada suavemente, o que não acrescenta detalhe. Uma
+  captura escura, como o terminal do Berthy, fica clara, e as partes transparentes de uma figura ficam brancas.
+
+As cores continuam. Escolha na gráfica o miolo colorido, ou o preto e branco, que custa menos e imprime as cores em
+tons de cinza.
+
+O arquivo da capa é uma página só: a quarta capa, a lombada e a capa lado a lado, com 0,125 polegada de sangria em
+volta. A capa é a primeira página do livro para baixar. A quarta capa tem alguns parágrafos sobre o livro, escritos em
+`backCover` em `docs/book/locales/`, e deixa vazio o canto de baixo à direita para o código de barras do ISBN da
+gráfica. A lombada tem o título e o autor, lidos de cima para baixo.
+
+A largura da lombada depende do número de páginas e do papel. O build calcula essa largura para o papel padrão da
+Lulu, que dá 1,119 polegada para 470 páginas. Quando a gráfica mostrar outra largura, por exemplo para papel premium,
+gere de novo a capa desse idioma com ela:
+
+```sh
+npm run book -- --print --lang pt-BR --spine 1.2
+```
+
+Ao enviar a capa, confira se o tamanho dela é o tamanho que a gráfica pede.
 
 ### Publique uma nova versão {#release-a-new-book-version}
 
