@@ -3,6 +3,12 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.2.2
+
+Published 5 December 2026.
+
+- The cover credits Claude, under the author's name, for doing most of the typing.
+
 ## 1.2.1
 
 Published 5 December 2026.
