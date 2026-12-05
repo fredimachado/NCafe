@@ -353,6 +353,50 @@ berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate
 
 Then repeat [Step 3](#step-3-deploy), versions included. RabbitMQ creates its user again with the stored password.
 
+## Remove the environment
+
+When you no longer need an environment, three steps take it off the server and off Cloudflare.
+
+::: warning This deletes the data
+`--volumes` deletes the apps' volumes: every event in KurrentDB, every message in RabbitMQ and everything in Redis.
+That is fine for NCafe, whose data is only there to try it out. For a project whose data matters, back it up first.
+Berthy can do that: a `backups` entry in the manifest sends a volume, or the output of a command such as a database
+dump, to an S3-compatible bucket. `berthy backup run <name> -e dev` runs one, `berthy restore` brings it back, and
+`berthy docs` describes the keys.
+:::
+
+First, remove everything Berthy created for the environment. Read the plan before you run it for real:
+
+```sh
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel --dry-run
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
+```
+
+That removes the thirteen apps and their volumes, the routes and DNS records of the three public hostnames, the
+tunnel's connector, and, because of `--tunnel`, the Cloudflare Tunnel itself. It keeps the secrets, Berthy's state and
+history, and the shared network.
+
+Then delete the four secrets:
+
+```sh
+berthy secret delete REDIS_PASSWORD -e dev
+berthy secret delete OTLP_API_KEY -e dev
+berthy secret delete RABBITMQ_PASSWORD -e dev
+berthy secret delete CLOUDFLARE_API_TOKEN -e dev
+```
+
+The Cloudflare API token still works at Cloudflare. If nothing else uses it, delete it on Cloudflare's API Tokens page.
+
+Last, take the environment off the server, with its state:
+
+```sh
+berthy setup --remove -e dev --host ops@10.0.0.5 --purge --dry-run
+berthy setup --remove -e dev --host ops@10.0.0.5 --purge
+```
+
+Berthy refuses this for the last environment on a server, and it has no command that uninstalls its agent. If `dev` is
+the only environment there, the agent and its record of `dev` stay on the server.
+
 <div class="deeper">
 
 **Go deeper:** [Try it out](/run/try-it) takes you through an order. Berthy's

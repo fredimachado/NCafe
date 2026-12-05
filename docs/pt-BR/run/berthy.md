@@ -363,6 +363,52 @@ berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate
 
 Depois repita o [Passo 3](#step-3-deploy), com as versões. O RabbitMQ cria o usuário de novo com a senha guardada.
 
+## Remova o ambiente {#remove-the-environment}
+
+Quando você não precisar mais de um ambiente, três passos o tiram do servidor e da Cloudflare.
+
+::: warning Isto apaga os dados
+O `--volumes` apaga os volumes dos apps: todos os eventos do KurrentDB, todas as mensagens do RabbitMQ e tudo o que
+está no Redis. Para o NCafe isso não é problema, porque os dados dele só servem para experimentar. Num projeto em que
+os dados importam, faça um backup antes. O Berthy ajuda nisso: uma entrada em `backups` no manifesto envia um volume,
+ou a saída de um comando como o dump de um banco, para um bucket compatível com S3. O
+`berthy backup run <name> -e dev` roda um backup, o `berthy restore` o traz de volta, e o `berthy docs` descreve as
+chaves.
+:::
+
+Primeiro, remova tudo o que o Berthy criou para o ambiente. Leia o plano antes de rodar de verdade:
+
+```sh
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel --dry-run
+berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
+```
+
+Isso remove os treze apps e os volumes deles, as rotas e os registros DNS dos três hostnames públicos, o conector do
+túnel e, por causa do `--tunnel`, o próprio Cloudflare Tunnel. Ficam os segredos, o estado e o histórico do Berthy, e a
+rede compartilhada.
+
+Depois apague os quatro segredos:
+
+```sh
+berthy secret delete REDIS_PASSWORD -e dev
+berthy secret delete OTLP_API_KEY -e dev
+berthy secret delete RABBITMQ_PASSWORD -e dev
+berthy secret delete CLOUDFLARE_API_TOKEN -e dev
+```
+
+O token de API da Cloudflare continua valendo na Cloudflare. Se nada mais o usa, apague-o na página API Tokens da
+Cloudflare.
+
+Por último, tire o ambiente do servidor, junto com o estado dele:
+
+```sh
+berthy setup --remove -e dev --host ops@10.0.0.5 --purge --dry-run
+berthy setup --remove -e dev --host ops@10.0.0.5 --purge
+```
+
+O Berthy recusa isso para o último ambiente de um servidor, e não tem um comando que desinstale o agente dele. Se o
+`dev` é o único ambiente ali, o agente e o registro do `dev` ficam no servidor.
+
 <div class="deeper">
 
 **Para ir mais fundo:** [Experimente](/pt-BR/run/try-it) guia você por um pedido. O
