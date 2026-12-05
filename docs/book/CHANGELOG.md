@@ -3,6 +3,18 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 1.3.0
+
+Published 5 December 2026.
+
+The books of 1.2.3, under the version their new sections call for:
+
+- "Deploy with Berthy" says that you need a domain of your own on Cloudflare, and "Make the manifests yours" shows
+  what to change. "What Berthy is" explains what the Cloudflare Tunnel gives you.
+- "Deploy without a domain" runs NCafe in a `private` environment, reached through an SSH tunnel.
+- "Look inside" covers `berthy logs` and Berthy's terminal UI, and "Stop and start again" stops every app and keeps
+  the data.
+
 ## 1.2.3
 
 Published 5 December 2026.
