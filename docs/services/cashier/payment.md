@@ -51,9 +51,12 @@ and its answer depends only on the token you send:
 | `tok_approve`, or any other token | **Charge**, which shows the total | Approved | Refunded |
 | `tok_decline` | **Use declining test card** | Declined, `Card declined (test card).` | Not reached, nothing was paid |
 | `tok_refund_fail` | **Use refund-failing test card** | Approved | The first refund fails with `Refund failed (test card).`, later ones work |
+| `tok_unreachable` | **Use unreachable test card** | The first call fails as if the gateway could not be reached. Sent again, Approved | Refunded |
 
-The fake keeps no memory. Sent twice, the same request gets the same answer, on any copy of the API and after a
-restart. That makes it behave like a gateway that honours idempotency keys. **Pay later** closes the dialog, and
+The fake keeps no memory, with one exception. Sent twice, the same request gets the same answer, on any copy of the API
+and after a restart. That makes it behave like a gateway that honours idempotency keys. The unreachable card is the
+exception: the fake remembers, until it stops, each charge key it has already failed once, so the next call with that
+key gets through. That lets you watch an [unresolved charge](#unresolved-charges) being resolved. **Pay later** closes the dialog, and
 **Take payment** on the order's row opens it again.
 
 ## One pay call
@@ -135,6 +138,10 @@ again, with its stored key and its stored token, and stores the answer it gets.
 
 While a charge is unresolved, a new token sent with **Take payment** is ignored. Cashier replays the request exactly as
 stored, because the gateway only promises the first answer for the same key and the same token.
+
+You can make one with **Use unreachable test card**. The cashier sees "Couldn't take payment from {name}", the dialog
+closes and the row stays **Unpaid**. Click **Take payment** again and press any button: Cashier resends the stored
+request, with the unreachable card's token, and this time the fake approves it.
 
 ::: details Deeper: the lost-answer story, step by step
 1. The cashier clicks **Charge** for Sam's latte. Cashier stores `OrderChargeRequested`, attempt 1, with Sam's token.

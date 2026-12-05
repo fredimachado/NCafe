@@ -80,6 +80,10 @@ produto chegar à que a API devolveu. O código é `waitForProducts` em
 [`products.ts`](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/src/features/admin/products.ts).
 :::
 
+O Admin não verifica se um nome é único: dois produtos podem se chamar `Latte`.
+[Consistência eventual](/pt-BR/concepts/consistency) explica por que uma regra entre vários agregados é difícil e as
+formas usuais de garanti-la.
+
 ## Versões: a prova de que você viu a mais recente {#versions-proof-that-you-saw-the-latest}
 
 Duas pessoas podem abrir o mesmo produto ao mesmo tempo. Se as duas salvarem, o segundo salvamento desfaria o primeiro

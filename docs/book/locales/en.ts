@@ -74,13 +74,16 @@ idempotency. This book follows those orders through the code.</p>
 <p>The book goes from simple to detailed. You can stop at any level.</p>
 <ol>
 <li><strong>Start here</strong> explains what NCafe does in everyday words. If you only read four chapters, read these.</li>
-<li><strong>Run it</strong> gets the café running on your computer, so you can try each idea as you read about it.</li>
+<li><strong>Run it</strong> gets the café running on your computer, so you can try each idea as you read about it, and
+ends with exercises that break it on purpose.</li>
 <li><strong>Concepts</strong> teaches one idea per chapter. Each chapter starts with the idea in general, then shows how
 NCafe uses it.</li>
 <li><strong>The services</strong> and <strong>Reference</strong> describe the real code: every endpoint, event, message
 and setting.</li>
-<li><strong>When things go wrong</strong> shows what NCafe does when a part fails and how you recover.
-<strong>Contributing</strong> shows how to run the checks and change NCafe or its documentation.</li>
+<li><strong>When things go wrong</strong> shows what NCafe does when a part fails and how you recover.</li>
+<li><strong>Beyond NCafe</strong> covers what NCafe chose not to do and a real system needs: changing events safely,
+deadlines, load, monitoring, backups, security and personal data. Each chapter says what NCafe would add first.</li>
+<li><strong>Contributing</strong> shows how to run the checks and change NCafe.</li>
 </ol>
 
 <h2>Reading it</h2>
@@ -103,7 +106,10 @@ animation, the book shows one moment of it and gives the address of the page tha
       'the source.',
     operations:
       'What happens when RabbitMQ or Redis stops, how retries and dead-letter queues work, and how to reset the data.',
+    beyond:
+      'What a real system adds that NCafe leaves out: where to split services, changing events, calling services ' +
+      'directly, deadlines, load, monitoring, backups, security and personal data.',
     reference: 'API endpoints, messages, settings, ports, the folder map and a glossary of every term in this book.',
-    contributing: 'How to run the checks, how the pipelines work, and how to change the contracts, the diagrams and the documentation.',
+    contributing: 'How to run the checks, how the pipelines work, and how to change a message contract.',
   },
 } satisfies BookLocale

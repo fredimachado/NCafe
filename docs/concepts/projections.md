@@ -195,6 +195,9 @@ rebuilds the read model.
 An idle worker notices nothing until the next event arrives, so until then the API serves the older data. To rebuild a
 read model on purpose, delete its key and restart the worker. [Reset and rebuild data](/operations/reset) shows how.
 
+[Backups and high availability](/beyond/backup) explains which stores a real system backs up, and what a restore to
+an older point breaks.
+
 ## Cashier's catalog: a read model with no checkpoint
 
 Cashier needs product names and prices to fill a cart. Products belong to Admin, and a service never reads another
@@ -269,6 +272,9 @@ Each screen copes in its own way:
 [Workers](/services/workers) shows what else runs next to each projection.
 
 </div>
+
+[Eventual consistency](/concepts/consistency) explains which data is always current, and how each screen shows you
+your own changes.
 
 ## Learn more
 

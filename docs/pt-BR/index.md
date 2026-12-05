@@ -54,8 +54,10 @@ O site vai do simples ao detalhado. Você pode parar em qualquer nível.
 2. **Rode o projeto** coloca a cafeteria para rodar no seu computador, para você testar cada ideia enquanto lê sobre ela.
 3. **Conceitos** ensina uma ideia por página. Cada página começa pela ideia em geral e depois mostra como o NCafe a usa.
 4. **Os serviços** e **Referência** descrevem o código de verdade: cada endpoint, evento, mensagem e configuração.
-5. **Quando algo dá errado** mostra o que o NCafe faz quando uma parte falha e como você se recupera. **Como contribuir**
-   mostra como rodar as verificações e alterar o NCafe ou este site.
+5. **Quando algo dá errado** mostra o que o NCafe faz quando uma parte falha e como você se recupera.
+6. **Além do NCafe** trata do que o NCafe escolheu não fazer e um sistema de verdade precisa, de mudar eventos com
+   segurança a backups e dados pessoais. **Como contribuir** mostra como rodar as verificações e alterar o NCafe ou
+   este site.
 
 Palavras que talvez você não conheça têm um link na primeira vez que aparecem numa página. O [glossário](/pt-BR/reference/glossary)
 reúne todas elas num só lugar.

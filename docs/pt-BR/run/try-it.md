@@ -226,3 +226,10 @@ Os números de versão nos exemplos são só ilustrativos. Sempre copie os das s
 todos os endpoints e erros.
 
 </div>
+
+<div class="deeper">
+
+**Para ir mais fundo:** [Quebre você mesmo](/pt-BR/run/break-it) para partes do NCafe enquanto você usa e mostra como
+cada falha se resolve.
+
+</div>

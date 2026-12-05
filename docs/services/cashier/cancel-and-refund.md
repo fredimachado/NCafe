@@ -43,6 +43,9 @@ compensation. [Remake](/services/cashier/remake) is the retry.
 
 ![Canceling a paid order stores OrderCanceled and OrderRefunded, and every Barista tab drops the ticket](/images/ncafe-cancel-and-refund.svg)
 
+Together, these steps across Cashier and Barista make a [saga](/concepts/sagas), and the refund is its compensating
+action.
+
 ## A refund in the same request
 
 When the cashier cancels a paid order, Cashier stores the cancel first and then refunds, all in one request:

@@ -76,9 +76,11 @@ O NCafe é código de exemplo. O autor o criou como um sandbox para praticar ess
 
 - **Não há login.** Qualquer pessoa que consiga abrir as páginas pode usar todas as telas. A autenticação ficou de fora
   de propósito, porque ela acrescentaria muito código sem ensinar nada sobre as ideias acima.
+  [Segurança num sistema de verdade](/pt-BR/beyond/security) diz o que um sistema de verdade acrescentaria.
 - **O pagamento é falso.** Um gateway de pagamento é o serviço externo que cobra um cartão. O Cashier usa um falso,
   embutido no próprio serviço. Ele aprova todos os cartões, menos um cartão de teste que ele recusa de propósito. Um
-  segundo cartão de teste é aprovado, mas o primeiro reembolso dele falha. Nenhum dinheiro de verdade se move.
+  segundo cartão de teste é aprovado, mas o primeiro reembolso dele falha. Com um terceiro, a primeira cobrança falha
+  como se o gateway estivesse fora de alcance. Nenhum dinheiro de verdade se move.
 - **Os dados podem ser descartados.** O NCafe não migra dados antigos. Quando o formato dos dados muda, você apaga tudo
   e começa de novo. [Apague e reconstrua os dados](/pt-BR/operations/reset) mostra como.
 

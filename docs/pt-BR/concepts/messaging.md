@@ -59,6 +59,35 @@ Toda mensagem é um record C# que implementa `IBusMessage`. Quem envia e quem re
 record, no seu próprio projeto Domain. As duas cópias precisam concordar nos nomes e nos campos, e os
 [testes de contrato](/pt-BR/concepts/contract-testing) verificam isso. [Mensagens entre serviços](/pt-BR/reference/messages) lista todos os campos.
 
+## O que uma mensagem leva {#what-a-message-carries}
+
+Uma mensagem pode dizer muito pouco ou bastante. Martin Fowler
+[descreve dois estilos](https://martinfowler.com/articles/201701-event-driven.html), entre outros:
+
+- Uma **notificação de evento** (event notification) é magra. Ela diz "o produto 42 mudou", e quem recebe e quer os
+  detalhes pergunta a quem enviou. A mensagem fica pequena e quem recebe sempre lê os dados mais recentes. Mas quem
+  recebe depende de quem envia estar no ar, e cada mudança custa uma chamada de volta.
+- A **transferência de estado levada pelo evento** (event-carried state transfer) é gorda. A mensagem leva os dados de
+  que quem recebe precisa, então quem recebe guarda a sua própria cópia e nunca chama de volta. Ele continua
+  funcionando enquanto quem envia está fora do ar. Em troca, a cópia só tem
+  [consistência eventual](/pt-BR/concepts/consistency), os mesmos dados ficam em dois lugares, e cada campo da mensagem
+  é algo que quem envia precisa continuar enviando.
+
+A [regra de integração](/pt-BR/concepts/microservices) do NCafe proíbe chamar de volta, então as mensagens levam o que
+quem recebe precisa. Um `ProductChangedMessage` leva o produto inteiro, nome, descrição, preço e `Version`, mesmo
+quando a edição mudou só o preço. O [catálogo](/pt-BR/services/cashier/catalog) do Cashier é montado só com essas
+mensagens, o que é transferência de estado levada pelo evento. `OrderPlacedMessage` leva cada linha, com o id do
+produto, o nome, a quantidade e o preço, e o nome do cliente, então o Barista nunca precisa do cardápio.
+`OrderCanceledMessage` leva só o id do pedido e o horário, porque o fato em si é tudo de que o Barista precisa.
+
+Uma mensagem também não é o evento por trás dela. O [outbox mapper](/pt-BR/concepts/outbox#which-events-become-messages)
+de cada serviço transforma alguns eventos privados em records de mensagem. O `OrderPlaced` do Cashier guarda um
+`Customer`, e o mapper envia só `CustomerName`. O domain-driven design chama esse formato compartilhado e documentado
+entre serviços de [published language](https://www.domainlanguage.com/ddd/reference/) (linguagem publicada). Um
+serviço pode mudar os próprios eventos à vontade, desde que o mapper continue produzindo as mesmas mensagens. Mudar as
+próprias mensagens pede mais cuidado, porque o código de outro time as lê.
+[Mudar eventos e mensagens](/pt-BR/beyond/changing-events) trata disso.
+
 ## Como o NCafe dá nome às coisas {#how-ncafe-names-things}
 
 O NCafe monta todos os nomes a partir da classe da mensagem, então nada precisa ser configurado por mensagem:
@@ -205,6 +234,41 @@ Cada fila principal é declarada com estes argumentos:
 A fila de dead letters é uma quorum queue simples, sem outros argumentos.
 ([código-fonte](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Infrastructure/MessageBrokers/RabbitMQ/RabbitMqConsumerService.cs))
 :::
+
+## Mensagens podem chegar fora de ordem {#messages-can-arrive-out-of-order}
+
+Uma fila guarda as mensagens na ordem em que foram publicadas. Isso não quer dizer que elas são tratadas nessa ordem. A
+página do RabbitMQ sobre a [semântica do broker](https://www.rabbitmq.com/docs/semantics) diz isso. Com mais de um
+consumidor numa fila, cada consumidor pode ver as mensagens fora de ordem. No NCafe, três coisas mudam a ordem:
+
+- **Consumidores concorrentes.** As duas cópias do Barista se revezam. A cópia A pega a mensagem 1 e a cópia B pega a
+  mensagem 2. Com prefetch 1, cada uma trabalha em uma mensagem por vez, e a B pode terminar primeiro.
+- **Novas tentativas.** Uma mensagem que falha espera no seu consumidor pela próxima tentativa. Enquanto isso, a outra
+  cópia pega as mensagens de trás.
+- **Reentrega.** Uma mensagem cujo consumidor caiu volta depois que outras mais novas já foram tratadas. Uma mensagem
+  em dead letter pode ser reenviada horas depois.
+
+Além disso, cada tipo de mensagem tem a sua própria fila, então duas mensagens sobre um pedido viajam separadas. O
+NCafe não tenta restaurar a ordem. Todo handler chega ao resultado certo em qualquer ordem de chegada, como
+[Duplicatas e idempotência](/pt-BR/concepts/idempotency#out-of-order-too) mostra.
+
+Sistemas que precisam da ordem a mantêm por chave, como por id do pedido, com uma destas opções:
+
+- **Particionar por chave.** Enviar todas as mensagens de uma chave para a mesma fila e dar a cada fila um único
+  consumidor. A [consistent hash exchange](https://github.com/rabbitmq/rabbitmq-server/tree/main/deps/rabbitmq_consistent_hash_exchange)
+  do RabbitMQ, um plugin que vem com o RabbitMQ mas precisa ser ativado, escolhe a fila por um hash da routing key ou
+  de um header. No [Kafka](https://kafka.apache.org/documentation/), mensagens com a mesma chave vão para a mesma
+  partição, e cada partição é lida em ordem por um consumidor do grupo.
+- **Single active consumer.** Uma fila declarada com `x-single-active-consumer` igual a `true` entrega para um
+  consumidor por vez, e outro assume se ele sair. A ordem se mantém, mas essa fila perde o trabalho em paralelo. Veja
+  [Consumers](https://www.rabbitmq.com/docs/consumers#single-active-consumer).
+- **Streams.** Um [stream do RabbitMQ](https://www.rabbitmq.com/docs/streams) é um log que os consumidores leem por
+  posição, sem remover as mensagens. Super streams o dividem em partições, cada uma lida em ordem por um consumidor
+  ativo. [Filas e logs](/pt-BR/beyond/log-brokers) compara os dois modelos.
+
+Cada escolha tem um custo. Uma mensagem que continua falhando bloqueia todas as mensagens de trás com a mesma chave,
+assim como um evento que falha trava uma [projeção](/pt-BR/concepts/projections#when-a-projection-fails). E a ordem só
+vale dentro de uma chave, nunca entre chaves.
 
 ## Publicando mensagens {#publishing-messages}
 

@@ -5,6 +5,8 @@ import type { PlacedOrder } from './orders'
 export const decliningTestCard = 'tok_decline'
 export const approvingTestCard = 'tok_approve'
 export const refundFailingTestCard = 'tok_refund_fail'
+// Contract with FakePaymentGateway.UnreachableToken: the first charge fails as if the gateway could not be reached.
+export const unreachableTestCard = 'tok_unreachable'
 export const payKey = ['cashier', 'pay']
 
 export const paymentOutcomeSchema = z.object({

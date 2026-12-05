@@ -200,6 +200,9 @@ Um worker parado não percebe nada até o próximo evento chegar, então até l�
 reconstruir um modelo de leitura de propósito, apague a chave dele e reinicie o worker.
 [Apague e reconstrua os dados](/pt-BR/operations/reset) mostra como.
 
+[Backups e alta disponibilidade](/pt-BR/beyond/backup) explica de quais armazenamentos um sistema de verdade faz
+backup e o que uma restauração para um ponto antigo quebra.
+
 ## O catálogo do Cashier: um modelo de leitura sem checkpoint {#cashier-s-catalog-a-read-model-with-no-checkpoint}
 
 O Cashier precisa de nomes e preços de produtos para preencher um carrinho. Os produtos pertencem ao Admin, e um
@@ -277,6 +280,9 @@ Cada tela lida com isso do seu jeito:
 [Workers](/pt-BR/services/workers) mostra o que mais roda ao lado de cada projeção.
 
 </div>
+
+[Consistência eventual](/pt-BR/concepts/consistency) explica quais dados estão sempre em dia e como cada tela mostra as
+suas próprias mudanças.
 
 ## Para saber mais {#learn-more}
 

@@ -167,6 +167,8 @@ The [gateway page](/services/gateway#cors-which-pages-may-call-the-gateway) expl
   YARP, the library the gateway is built on, and then answers 504.
 - **Fix.** Start a `barista-api` copy from the dashboard, then retry. New orders waited in Barista's queues, so the
   copy picks them up when it starts.
+- **Why 100 seconds.** Nothing in NCafe sets a shorter limit.
+  [Calling another service directly](/beyond/calling-services) explains why every layer of a real system needs a timeout.
 
 [When no Barista copy is running](/services/gateway#when-no-barista-copy-is-running) and
 [Both copies stop](/operations/failures#both-copies-stop) have more.

@@ -221,3 +221,10 @@ The version numbers in the examples are only placeholders. Always copy the ones 
 [Barista API reference](/reference/barista) list every endpoint and error.
 
 </div>
+
+<div class="deeper">
+
+**Go deeper:** [Break it yourself](/run/break-it) stops parts of NCafe while you use it, and shows how each failure
+heals.
+
+</div>

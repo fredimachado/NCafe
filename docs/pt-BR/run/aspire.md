@@ -19,6 +19,24 @@ peça do NCafe e o que cada uma precisa. O Aspire chama cada peça de **resource
 O Aspire CLI encontra o AppHost pelo
 [`aspire.config.json`](https://github.com/fredimachado/NCafe/blob/main/aspire.config.json) na raiz do repositório.
 
+Esta é a entrada da API do Cashier no AppHost:
+
+```csharp
+var cashierApi = builder.AddDotnetProject("cashier-api", "../../Cashier/NCafe.Cashier.Api/NCafe.Cashier.Api.csproj")
+    .WithReference(eventStore)
+    .WithReference(rabbitMq)
+    .WithReference(redis)
+    .WaitFor(eventStore)
+    .WaitFor(rabbitMq)
+    .WaitFor(redis)
+    .WithHttpHealthCheck("/alive");
+```
+
+Cada linha é um fato sobre o resource. `WithReference` entrega à API do Cashier o endereço e a senha do KurrentDB, do
+RabbitMQ e do Redis como uma connection string, então nenhum endereço fica escrito nas configurações da própria API.
+`WaitFor` segura a API até esses três estarem saudáveis. `WithHttpHealthCheck` diz ao Aspire como verificar se a
+própria API do Cashier está saudável. As próximas seções explicam a ordem que isso cria.
+
 ## Suba o sistema {#start-it}
 
 Confira se o Docker está rodando e, na raiz do repositório, rode:
@@ -97,6 +115,34 @@ do AppHost:
 A página **Resources** lista cada resource com o seu estado e os seus endpoints, os endereços em que ele escuta. Clique
 num endpoint para abri-lo. Outras páginas mostram a saída do console, os logs estruturados, os traces e as métricas.
 [Olhe por dentro](/pt-BR/run/look-inside) passa por cada uma.
+
+## Por que o Aspire vale a pena {#why-aspire-is-worth-it}
+
+Subir uma dúzia de programas é a menor parte do que o Aspire dá ao NCafe.
+
+- **O sistema inteiro num arquivo que você consegue ler.** O AppHost é C#, então a lista de peças e do que cada uma
+  precisa passa pelo compilador, é revisada em pull requests e é a mesma em toda máquina. Quem chega ao projeto roda
+  um comando em vez de seguir uma página de passos.
+- **Telemetria sem configurar nada.** O Aspire aponta cada programa .NET que ele sobe para o painel, pela configuração
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, e dá um nome a cada um. Os
+  [service defaults](/pt-BR/concepts/observability#what-ncafe-s-service-defaults-add) do NCafe fazem o resto. Você
+  tem logs, métricas e traces desde a primeira execução, sem instalar um servidor de telemetria.
+- **Pacotes de cliente que já vêm instrumentados.** Os serviços do NCafe se conectam aos seus armazenamentos pelos
+  pacotes de cliente do Aspire: `Aspire.RabbitMQ.Client`, `Aspire.StackExchange.Redis` e
+  `CommunityToolkit.Aspire.KurrentDB`. Cada um lê a connection string que o AppHost entrega e acrescenta health checks
+  e spans próprios.
+- **Um painel que liga os sinais.** Logs, traces e métricas não são três ferramentas separadas. Uma linha de log
+  escrita durante uma requisição leva o trace id dessa requisição, então você pula do log para o trace dele. A tela
+  do trace marca cada linha de log no span em que ela foi escrita, e o span mostra as suas tags.
+
+A tela de traces do painel é a parte que muda o seu jeito de trabalhar. Uma requisição no NCafe passa por até cinco
+programas, um banco de dados e um broker de mensagens. No painel ela vira uma imagem só: cada passo, em qual programa,
+em que ordem e por quanto tempo. [Olhe por dentro](/pt-BR/run/look-inside#follow-one-order-in-a-trace) percorre um
+trace, passo a passo.
+
+O Aspire também consegue publicar o mesmo modelo para um deploy de verdade, por exemplo como um arquivo do Docker
+Compose, ou no Kubernetes ou no Azure. O NCafe não usa isso: o [Berthy](/pt-BR/run/berthy) faz o deploy num servidor
+caseiro e roda lá o mesmo painel, sozinho.
 
 ## O Barista roda duas vezes {#barista-runs-twice}
 

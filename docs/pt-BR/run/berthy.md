@@ -401,6 +401,9 @@ Uma mudança num arquivo Compose ou nas configurações de um banco de dados che
 `berthy deploy <app> -e dev`. Se ela fosse recriar o contêiner de um banco de dados, o Berthy recusa até você acrescentar
 `--allow-recreate`. Os dados continuam no volume, mas o banco fica fora do ar enquanto o contêiner dele é trocado.
 
+[Deploy sem parar o sistema](/pt-BR/beyond/deploying) explica o que roda lado a lado durante um deploy e o que um
+sistema de verdade faz para versões antigas e novas conviverem.
+
 ## Olhe por dentro {#look-inside}
 
 O Berthy mostra os logs dos apps e os números do servidor, na linha de comando ou na interface de terminal dele. O

@@ -94,7 +94,9 @@ from its own `ActivitySource`, and the service defaults list both sources.
 Both spans carry the tags `messaging.message.id` and `messaging.message.conversation_id`. The message id is the id of
 the stored event the message came from. The conversation id is the id of the order or product the message is about.
 Both spans also carry `messaging.system` (`rabbitmq`), `messaging.destination` (the exchange) and
-`messaging.rabbitmq.routing_key`.
+`messaging.rabbitmq.routing_key`, and a `message` tag with the whole message as text. That makes a span easy to read in
+the dashboard, but it also copies the message's data, such as a customer's name, into the telemetry.
+[Personal data in an event log](/beyond/personal-data) explains why a real system would think twice about that.
 
 The consumer also puts `MessageId` and `CorrelationId` in its log scope. Every log line written while it handles a
 message carries the same two ids, so you can find them in the structured logs.
@@ -184,6 +186,30 @@ standalone dashboard if you want traces there too.
 the whole telemetry setup in about a hundred lines.
 
 </div>
+
+## OpenTelemetry beyond the dashboard
+
+Aspire's dashboard is made for one developer's machine. It keeps the telemetry in memory, so it is gone when the
+dashboard stops, and it has no alerts. A real system sends the same data somewhere that keeps it. Because NCafe speaks
+OpenTelemetry, that is a change of settings, not of code.
+
+- **The Collector.** The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) is a program that receives
+  OTLP from every service, then filters, batches and forwards it. Services point `OTEL_EXPORTER_OTLP_ENDPOINT` at the
+  Collector, and the Collector decides where the data goes. Changing the tool later means changing the Collector's
+  settings, not every service.
+- **Any backend.** The same traces can go to [Jaeger](https://www.jaegertracing.io/) or Grafana Tempo, metrics to
+  Prometheus, logs to Loki, or all three to a hosted service such as Azure Monitor, Honeycomb or Datadog. Each one reads
+  OTLP.
+- **Shared names.** OpenTelemetry's
+  [semantic conventions](https://opentelemetry.io/docs/specs/semconv/) fix the names of common tags, such as
+  `http.request.method` or `messaging.destination`. NCafe's own spans use them, which is why the dashboard knows the
+  relay span is messaging and shows it with `MSG` in front. Any other tool reads them the same way.
+- **Sampling.** A busy system makes far more traces than anyone reads. **Head sampling** decides at the start of a
+  request to keep, say, one trace in ten. **Tail sampling**, done in the Collector, waits until a trace is complete and
+  keeps every trace with an error or a slow step. NCafe keeps every trace, which is right for a demo.
+
+[What to watch in production](/beyond/monitoring) says which of these numbers matter once real customers depend on the
+system.
 
 ## Learn more
 

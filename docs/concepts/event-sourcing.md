@@ -122,7 +122,8 @@ After the last event, the object holds the current state. No database row stores
 whatever the last `ProductCreated` or `ProductChanged` said.
 
 Each NCafe stream covers one product or one order, so it stays short. The repository replays the whole stream on every
-load, and NCafe keeps no snapshots.
+load, and NCafe keeps no snapshots. [Long streams and snapshots](#long-streams-and-snapshots) explains when that would
+change.
 
 ::: details Deeper: how `Apply` is found, and the version check
 `AggregateRoot` calls `this.AsDynamic().Apply(@event)`, using the [ReflectionMagic](https://github.com/davidebbo/ReflectionMagic)
@@ -137,6 +138,40 @@ the version of an aggregate is always the version of its last event, and the fir
 [Source](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Core/Domain/AggregateRoot.cs) and
 [repository](https://github.com/fredimachado/NCafe/blob/main/src/Common/NCafe.Infrastructure/EventStore/EventStoreRepository.cs)
 :::
+
+## Long streams and snapshots
+
+Replaying is cheap while a stream is short. A typical Cashier order has about ten events: `OrderCreated`, one
+`OrderItemAdded` for each tap on a product, `OrderPlaced`, `OrderChargeRequested`, `OrderPaid`,
+`OrderPreparationStarted`, `OrderCompleted` and `OrderHandedOver`. A remake or a cancel adds a few more. A product has
+its create, its edits and perhaps a delete. Reading that many small events is quick.
+
+Now picture a stream that never ends, such as a bank account open for twenty years, or a café till that records every
+sale. Each load would replay tens of thousands of events, and loading would get slower every day.
+
+The usual fix is a [snapshot](https://learn.microsoft.com/azure/architecture/patterns/event-sourcing). Every so often,
+say every 500 events, the code saves the aggregate's state as it stands after a known version. A load then reads the
+newest snapshot and replays only the events after it. The events stay the record of truth, and the snapshot is only a
+shortcut.
+
+The shortcut has costs:
+
+- **Snapshots have a shape.** A snapshot stores the aggregate's fields. When the class gains, loses or renames a field,
+  old snapshots no longer fit. Each snapshot needs a version of its own, and the code must ignore or rebuild the old
+  ones.
+- **It is a second thing to keep right.** A bug in the snapshot code, or a change to an `Apply` method, can make the
+  snapshot disagree with what replaying the events would give. Loads still work, so nobody notices.
+
+So NCafe has none. Its streams are short because of how it draws them, one per order and one per product, not one per
+customer or per till.
+
+That is also the usual alternative: keep streams short by design. Accountants **close the books** at the end of each
+period. They carry the closing balance into the new period and stop writing in the old one. A till would get one
+stream per shift, ending with an event such as "shift closed" that carries the cash total the next shift starts from.
+NCafe has no till, so this is only an example. Kurrent's
+[Keep your streams short!](https://kurrentdb.kurrent.io/blog/keep-your-streams-short-temporal-modelling-for-fast-reads-and-optimal-data-retention)
+describes the pattern, and its article on [snapshots](https://kurrentdb.kurrent.io/blog/snapshots-in-event-sourcing)
+calls them a last resort.
 
 ## KurrentDB, the event store
 
@@ -222,6 +257,10 @@ data. [Reset and rebuild data](/operations/reset) shows how.
 other.
 
 </div>
+
+[Changing events and messages](/beyond/changing-events) shows how a real system changes an event's shape without
+wiping its data, and [Personal data in an event log](/beyond/personal-data) covers what to do when the law says
+something must be erased.
 
 ## Learn more
 

@@ -4,11 +4,11 @@ import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { apiFetch, isVersionConflict } from '@/lib/api'
+import { ApiError, apiFetch, isVersionConflict } from '@/lib/api'
 import { useConfig } from '@/lib/config-context'
 import { formatCurrency } from '@/lib/format'
 import { noOrders, ordersKey, recordAnswer, type OrdersData } from './orders'
-import { approvingTestCard, decliningTestCard, payKey, paymentOutcomeSchema, refundFailingTestCard, type PayableOrder } from './payment'
+import { approvingTestCard, decliningTestCard, payKey, paymentOutcomeSchema, refundFailingTestCard, unreachableTestCard, type PayableOrder } from './payment'
 
 export function PayDialog({ order, onOrderChange, onClose }: {
   order: PayableOrder | null
@@ -21,7 +21,7 @@ export function PayDialog({ order, onOrderChange, onClose }: {
     mutationKey: payKey,
     mutationFn: async ({ order, paymentToken }: {
       order: PayableOrder
-      paymentToken: typeof approvingTestCard | typeof decliningTestCard | typeof refundFailingTestCard
+      paymentToken: typeof approvingTestCard | typeof decliningTestCard | typeof refundFailingTestCard | typeof unreachableTestCard
     }) => paymentOutcomeSchema.parse(await apiFetch<unknown>(cashierBaseAddress, '/orders/pay', {
       method: 'POST',
       body: { orderId: order.id, version: order.version, paymentToken },
@@ -50,6 +50,12 @@ export function PayDialog({ order, onOrderChange, onClose }: {
         return
       }
       toast.error(`Couldn’t take payment from ${order.customerName}`, { description: error.message })
+      // A server error or a lost connection may come after Cashier stored the charge request, which moved the order's
+      // version on. The list is reloaded so the next Take payment sends the current version and resends that request.
+      if (!(error instanceof ApiError) || error.status >= 500) {
+        onClose()
+        void queryClient.refetchQueries({ queryKey: ordersKey, exact: true }, { cancelRefetch: false })
+      }
     },
   })
   const pending = pay.isPending
@@ -89,6 +95,15 @@ export function PayDialog({ order, onOrderChange, onClose }: {
               >
                 {pendingToken === refundFailingTestCard && <LoaderCircle className="animate-spin" aria-hidden />}
                 Use refund-failing test card
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => pay.mutate({ order, paymentToken: unreachableTestCard })}
+              >
+                {pendingToken === unreachableTestCard && <LoaderCircle className="animate-spin" aria-hidden />}
+                Use unreachable test card
               </Button>
               <Button
                 type="button"

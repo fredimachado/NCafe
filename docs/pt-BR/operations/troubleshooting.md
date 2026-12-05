@@ -172,6 +172,9 @@ A [página do gateway](/pt-BR/services/gateway#cors-which-pages-may-call-the-gat
   YARP, a biblioteca sobre a qual o gateway é construído, e então responde 504.
 - **Correção.** Inicie uma cópia de `barista-api` pelo painel e tente de novo. Os pedidos novos esperaram nas filas do
   Barista, então a cópia os pega quando inicia.
+- **Por que 100 segundos.** Nada no NCafe define um limite menor.
+  [Chamar outro serviço diretamente](/pt-BR/beyond/calling-services) explica por que cada camada de um sistema de
+  verdade precisa de um timeout.
 
 [Quando nenhuma cópia do Barista está rodando](/pt-BR/services/gateway#when-no-barista-copy-is-running) e
 [As duas cópias param](/pt-BR/operations/failures#both-copies-stop) têm mais detalhes.

@@ -102,6 +102,9 @@ worked, but it broke the rule. NCafe moved to messages for these reasons:
 - Cashier and Barista already talk through RabbitMQ, so all service-to-service traffic uses one transport.
 :::
 
+Today only code review enforces this rule. [Security in a real system](/beyond/security) shows how the broker and
+Redis could enforce it too.
+
 ## Talking without waiting
 
 Services in NCafe never call each other's APIs. They send messages through [RabbitMQ](/concepts/messaging), and the
@@ -110,6 +113,10 @@ The message waits in Barista's queue until a Barista copy takes it.
 
 This is what Gregor Hohpe's coffee shop does. The cashier writes the order on a cup and moves on. It also means each
 service can be stopped, restarted or scaled without the others noticing, apart from messages arriving a little later.
+
+[Sagas](/concepts/sagas) explains how a process that spans services works without a shared transaction.
+[Calling another service directly](/beyond/calling-services) covers what to add when a service must wait for an
+answer.
 
 ## What it costs
 
@@ -127,6 +134,9 @@ Microservices are not free. NCafe shows the costs as clearly as the benefits:
 
 For a real café of this size, a monolith would be simpler. NCafe is split on purpose so you can see these problems
 and their solutions in a small codebase.
+
+[Where to split services](/beyond/boundaries) covers how to choose the lines between services, and the signs that
+they were drawn in the wrong place.
 
 ## Learn more
 

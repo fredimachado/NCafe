@@ -113,9 +113,9 @@ part of the book and each page a chapter, in the sidebar's order. The book adds 
 title page, a page of thanks, a contents list with page numbers, running heads at the top of each page, numbered
 figures, and a last page about the author.
 
-A page marked `book: false` in `structure.ts` stays on the site but not in the books, as this page and
-[Translate this site](/contributing/translations) do: they are about the website. A link to it from a chapter goes to
-the website.
+A page marked `book: false` in `structure.ts` stays on the site but not in the books. This page,
+[Translate this site](/contributing/translations) and [Diagrams and the demo GIF](/contributing/diagrams) are marked
+so: they are about making the website. A link to such a page from a chapter goes to the website.
 
 The build drives a real browser, [Chromium](https://www.chromium.org/), through
 [Playwright](https://playwright.dev/). Install it once, then build:

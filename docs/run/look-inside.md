@@ -50,23 +50,55 @@ Docker Compose and `dotnet run` have no dashboard.
 A **trace** is the record of one piece of work as it moves through the system. Each step inside it is a **span**, with
 a name, a start time and a duration. [Observability](/concepts/observability) explains both from zero.
 
-Placing an order produces one trace that runs from the Cashier request to Barista's message consumer, even though the
-work happens in four programs and at different times. To find it:
+Placing an order produces one trace that runs from the gateway to Barista, even though the work happens in five
+programs and at different times. To find it:
 
 1. Place an order in the web UI, as [Try it out](/run/try-it) shows.
 2. Open **Traces** in the dashboard.
-3. Type `OrderPlaced relay` in the filter box. That is the name of the span Cashier's worker creates when it
-   publishes the order.
-4. Open the newest trace in the list.
+3. Type `POST /cashier` in the filter box. The filter matches trace names, and every request to Cashier is a trace
+   named after the gateway's span: `gateway: POST /cashier/{**catch-all}`.
+4. Open the newest trace whose **Spans** column lists a `barista-api` copy. Placing an order is the only Cashier request
+   whose work reaches Barista.
 
-You should see spans from these resources, in this order:
+![The trace of one order in the Aspire dashboard: sixteen spans from the gateway, the Cashier API, the Cashier worker, a Barista copy and the Barista worker, drawn as bars on a timeline](/images/aspire-trace.png)
+
+### Read the trace view
+
+The dashboard draws the trace as a waterfall, one row per span. Read it like this:
+
+- **Indentation shows what caused what.** A row under another row and pushed to the right is its child: work done
+  because of it. `POST /orders/place` in `cashier-api` sits under the gateway's forwarded call, and the append to
+  KurrentDB sits under the request.
+- **The bars show time.** Each bar starts when its span started and is as long as the span lasted, on the scale at the
+  top. In the picture the whole order took 0.84 seconds, but the Cashier request was over after 17 milliseconds. The
+  rest is the order's trip through the outbox and RabbitMQ to Barista, after the cashier already had an answer.
+- **The prefix says what kind of work it was.** The dashboard puts `DATA` in front of a database call, `MSG` in front
+  of messaging and `HTTP` in front of an outgoing HTTP call, and names some spans after the system they talk to. The
+  first `MSG rabbitmq` row is the relay span, `OrderPlaced relay`. The span's details show its full name.
+- **The circles are log lines.** Each circle on a bar is a log entry written during that span. Point at it to read it.
+- **The header sums it up**: the duration, the number of resources, how deep the spans nest and how many there are.
+
+Select a row to open the span's details beside the waterfall: its name, its kind, how long it took and every tag it
+carries. Here is the relay span:
+
+![The details of the OrderPlaced relay span: its name, its kind Consumer, and tags such as messaging.destination cashier, messaging.message.conversation_id and messaging.rabbitmq.routing_key order_placed_message](/images/aspire-trace-span.png)
+
+This one picture answers the questions that are hard in a distributed system. Did the order reach Barista? Which copy
+took it? Where did the time go? Did a step fail? A step that failed is marked in red, and its program's log lines are
+on its bar. Without the trace you would read the logs of five programs and match them up by time.
+
+The trace holds spans from these resources, in this order:
 
 | Resource | Span | Created by |
 |---|---|---|
 | `gateway` | The browser's `POST` to `/cashier/orders/place`, and the call it forwards | ASP.NET Core and HTTP client instrumentation |
 | `cashier-api` | The `POST /orders/place` request, and the append of `OrderPlaced` to KurrentDB | ASP.NET Core instrumentation and the KurrentDB client |
-| `cashier-worker` | `OrderPlaced relay`, and the publish to RabbitMQ inside it | Source `NCafe.MessageBus.OutboxRelay`, and the RabbitMQ client |
-| `barista-api` | `order_placed_message receive`, on one of the two copies | Source `NCafe.MessageBus.Consumer` |
+| `cashier-worker` | The event arriving on its subscriptions, `OrderPlaced relay`, and the publish to RabbitMQ inside it | The KurrentDB client, source `NCafe.MessageBus.OutboxRelay`, and the RabbitMQ client |
+| `barista-api` | The delivery from RabbitMQ and `order_placed_message receive`, on one of the two copies, with the append of the new ticket to KurrentDB | The RabbitMQ client, source `NCafe.MessageBus.Consumer`, and the KurrentDB client |
+| `barista-worker` | The ticket's event arriving on its subscriptions | The KurrentDB client |
+
+The last rows, `HTTP POST 200` to `eventstore`, are calls the KurrentDB client makes over HTTP/2, recorded by .NET's
+HTTP client instrumentation.
 
 The two NCafe spans carry tags you can read in the span's details:
 
@@ -230,6 +262,9 @@ too:
 [When things go wrong](/operations/failures) uses these tools to follow failures.
 
 </div>
+
+[What to watch in production](/beyond/monitoring) explains the difference between a liveness check and a readiness
+check, and which numbers a real system watches.
 
 ## Learn more
 

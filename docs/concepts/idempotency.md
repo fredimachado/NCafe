@@ -52,6 +52,33 @@ order travel on different queues and can overtake each other:
 
 Retries make this more likely. A message that fails and waits for its next attempt lets later messages pass it.
 
+## Why exactly-once delivery does not exist
+
+It would be simpler if every message arrived exactly once. No broker can promise that, and an old puzzle called the
+[two generals problem](https://en.wikipedia.org/wiki/Two_Generals%27_Problem) shows why.
+
+Two generals on two hills must attack at the same time. Their only way to talk is a messenger who crosses a valley
+where he can be caught. General A sends "attack at dawn". General B replies "agreed", but B cannot know whether the
+reply arrived, so B is not sure A will attack. A could confirm the reply, but then A does not know whether that
+confirmation arrived. Every message needs another one to confirm it, and no number of messages makes both sides sure.
+
+The outbox relay is general A. It publishes a message and waits for RabbitMQ's confirm. If the confirm never comes, the
+relay cannot tell whether RabbitMQ has the message. It can send it again, which risks a duplicate, or not, which risks a
+loss. A consumer that crashes between its work and its acknowledgement is in the same spot. So every system picks
+at-most-once, which can lose messages, or at-least-once, which can repeat them.
+
+What you can get is an **exactly-once effect**. That is at-least-once delivery plus a receiver that treats a repeat
+as a no-op. That is what NCafe does, and the rest of this page shows how.
+
+Some brokers do advertise exactly-once. Kafka's version, described in its
+[design documentation](https://kafka.apache.org/42/design/design/), combines a producer whose retries do not
+duplicate messages with transactions that commit a consumer's position and the messages it produced together. That
+holds while the work reads from Kafka and writes back to Kafka. A charge to a card, a row in another database or an
+email sits outside that transaction, and Kafka's own documentation says such systems need to cooperate, for example by
+storing the consumer's position next to their own data. NCafe's projections use the same trick. Each one writes its
+checkpoint in the same Redis step as the item, as
+[the commit script](/concepts/projections#the-checkpoint-and-the-commit-script) shows.
+
 ## The idempotent receiver
 
 The [idempotent receiver](https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html)

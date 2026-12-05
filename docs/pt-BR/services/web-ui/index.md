@@ -295,10 +295,12 @@ Todos os caminhos vão para o endereço base do Cashier.
 | **Remake** em uma linha, depois **Remake order** | `POST /orders/remake` | `{orderId, version}` | `{version, remake}` |
 :::
 
-O diálogo **Take payment** (receber pagamento) tem quatro botões. **Charge** mostra o total, por exemplo
+O diálogo **Take payment** (receber pagamento) tem cinco botões. **Charge** mostra o total, por exemplo
 **Charge $4.50**, e envia o token `tok_approve`. **Use declining test card** envia `tok_decline`.
-**Use refund-failing test card** envia `tok_refund_fail`. **Pay later** fecha o diálogo. Nenhum dinheiro de verdade se
-move. [Pagamento](/pt-BR/services/cashier/payment) explica o gateway de cartão falso.
+**Use refund-failing test card** envia `tok_refund_fail`. **Use unreachable test card** envia `tok_unreachable`.
+**Pay later** fecha o diálogo. Nenhum dinheiro de verdade se move. Quando o pagamento falha com um erro do servidor ou
+uma conexão perdida, o diálogo fecha e a lista Orders recarrega: o Cashier pode ter guardado o pedido de cobrança, o que
+avançou a versão do pedido. [Pagamento](/pt-BR/services/cashier/payment) explica o gateway de cartão falso.
 
 A lista Orders mostra os botões conforme o estado. **Take payment** aparece para um pedido Unpaid ou Declined que não
 está cancelado. **Remake** aparece para um pedido Completed ou Handed over. **Cancel** aparece para um pedido Placed,

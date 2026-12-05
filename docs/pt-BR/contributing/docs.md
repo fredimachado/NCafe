@@ -119,9 +119,9 @@ lateral vira uma parte do livro e cada página um capítulo, na ordem da barra l
 impresso tem: uma capa, uma folha de rosto, uma página de agradecimentos, um sumário com números de página, cabeçalhos
 no alto de cada página, figuras numeradas e uma última página sobre o autor.
 
-Uma página marcada com `book: false` no `structure.ts` fica no site, mas não nos livros, como esta página e
-[Traduza este site](/pt-BR/contributing/translations): elas tratam do site. Um link de um capítulo para ela vai para o
-site.
+Uma página marcada com `book: false` no `structure.ts` fica no site, mas não nos livros. Esta página,
+[Traduza este site](/pt-BR/contributing/translations) e [Diagramas e o GIF de demonstração](/pt-BR/contributing/diagrams)
+são marcadas assim: elas tratam de como fazer o site. Um link de um capítulo para uma dessas páginas vai para o site.
 
 O build usa um navegador de verdade, o [Chromium](https://www.chromium.org/), por meio do
 [Playwright](https://playwright.dev/). Instale uma vez e depois faça o build:
