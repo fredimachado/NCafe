@@ -14,7 +14,8 @@
     <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.0" />
     <PackageVersion Include="Aspire.StackExchange.Redis" Version="17.0.0" />
     <PackageVersion Include="GitHubActionsTestLogger" Version="3.0.6" />
-    <PackageVersion Include="MediatR" Version="15.0.0" />
+    <!-- 12.5.0 is MediatR's last Apache-2.0 release. 13.0.0 and later need a commercial license key: don't upgrade. -->
+    <PackageVersion Include="MediatR" Version="[12.5.0]" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="11.0.0" />
