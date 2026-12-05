@@ -8,6 +8,7 @@
 // Options:
 //   --lang en,pt-BR  only build these books (the `file` names in locales/)
 //   --sample         only the first two chapters of each part: a quick book for working on the layout
+//   --print          the edition for a print shop (Lulu) instead of the one released as a download; see print.css
 //
 // The version printed in the book comes from edition.json. The "Edit this site" page (contributing/docs.md) says how
 // to release a new one.
@@ -80,6 +81,7 @@ const { values: args } = parseArgs({
   options: {
     lang: { type: 'string' },
     sample: { type: 'boolean', default: false },
+    print: { type: 'boolean', default: false },
   },
 })
 
@@ -109,7 +111,7 @@ const browser = await chromium.launch()
 try {
   for (const book of selected) {
     const started = Date.now()
-    const name = `NCafe-v${edition.version}-${book.file}${args.sample ? '-sample' : ''}`
+    const name = `NCafe-v${edition.version}-${book.file}${args.print ? '-print' : ''}${args.sample ? '-sample' : ''}`
     const html = bookHtml(book, parts(book, md))
 
     const pdf = await print(html)
@@ -259,7 +261,7 @@ ${part.chapters
     .map(
       (part) => `
 <section class="part${part.number === 1 ? ' first-part' : ''}" id="${part.id}">
-  <h1 class="part-heading"><span class="part-label">${words.part} ${roman(part.number)}</span><span class="part-separator">:&#160;</span><span class="part-title">${part.title}</span></h1>
+  <h1 class="part-heading"><span class="part-label">${words.part} ${roman(part.number)}</span>${args.print ? '' : '<span class="part-separator">:&#160;</span>'}<span class="part-title">${part.title}</span></h1>
   <p class="part-intro">${book.parts[part.key]}</p>
 </section>
 ${part.chapters
@@ -279,6 +281,7 @@ ${part.chapters
 
   const settings = {
     lang: book.lang,
+    print: args.print,
     sitePrefix: prefix(book),
     figure: words.figure,
     animated: words.animated,
@@ -292,12 +295,12 @@ ${part.chapters
 <meta charset="utf-8">
 <title>${escapeHtml(`${book.title}: ${book.subtitle}`)}</title>
 <link rel="stylesheet" href="/_book/fonts.css">
-<link rel="stylesheet" href="/_book/book.css">
+<link rel="stylesheet" href="/_book/book.css">${args.print ? '\n<link rel="stylesheet" href="/_book/print.css">' : ''}
 <script>window.bookSettings = ${JSON.stringify(settings)}</script>
 </head>
 <body>
 
-<section class="cover">
+${args.print ? '' : `<section class="cover">
   <div class="cover-band">
     <img class="cover-logo" src="/logo.svg" alt="">
   </div>
@@ -309,7 +312,7 @@ ${part.chapters
   </div>
   <p class="cover-description">${book.description}</p>
   <p class="cover-version">${words.version} ${edition.version}</p>
-</section>
+</section>`}
 
 <section class="half-title">
   <p class="half-title-text">${book.title}</p>
@@ -422,10 +425,23 @@ async function finish(bytes: Buffer, layout: Layout, book: BookLocale) {
     return [PDFNumber.of(start), context.obj(entries as never)]
   }
   const nums = PDFArray.withContext(context)
-  const ranges = [label(0, undefined, book.words.cover), label(layout.frontStart, 'r'), label(layout.bodyStart, 'D')]
+  const ranges = [label(layout.frontStart, 'r'), label(layout.bodyStart, 'D')]
+  if (layout.frontStart > 0) ranges.unshift(label(0, undefined, book.words.cover))
   for (const item of ranges.flat()) nums.push(item as never)
   catalog.set(PDFName.of('PageLabels'), context.obj({ Nums: nums }))
   if (catalog.get(PDFName.of('Outlines'))) catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'))
 
+  if (args.print) setTrimBoxes(pdf)
   return pdf.save()
+}
+
+// A print shop trims each page to the book's size and needs to know where: the trim box is the page less the bleed on
+// every side (print.css). Chromium writes only the media box.
+function setTrimBoxes(pdf: PDFDocument) {
+  const bleed = 0.125 * 72
+  for (const page of pdf.getPages()) {
+    const { width, height } = page.getSize()
+    page.setBleedBox(0, 0, width, height)
+    page.setTrimBox(bleed, bleed, width - 2 * bleed, height - 2 * bleed)
+  }
 }

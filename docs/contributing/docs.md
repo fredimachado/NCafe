@@ -127,6 +127,7 @@ The books land in `docs/book/dist/`, which git ignores, with the version in thei
 
 - `npm run book -- --lang pt-BR` builds one language.
 - `npm run book -- --sample` builds a short book with the first two chapters of each part, in a few seconds.
+- `npm run book -- --print` builds the edition for printing on paper, described [below](#print-the-book).
 
 ### How the book is made
 
@@ -140,6 +141,7 @@ own Markdown renderer, so code is highlighted the same way as on the site. Chrom
 | `docs/book/build.ts` | Collects the pages, builds the book's HTML, prints the PDF and adds its metadata |
 | `docs/book/client.js` | Runs in the browser: rewrites links, makes figures, draws the Mermaid diagrams |
 | `docs/book/book.css` | The print layout: page size, margins, running heads and the look of every block |
+| `docs/book/print.css` | The edition for printing on paper, on top of `book.css`: its page size, bleed and margins |
 | `docs/book/locales/` | The text only the book has, per language: title, preface, part introductions |
 | `docs/book/edition.json` | The book's version and publication date |
 | `docs/book/CHANGELOG.md` | What changed in each version of the book |
@@ -156,6 +158,32 @@ A few things look different in print:
 The build warns when a link leaves the book for the website, when something is wider than the text column, when text
 falls past the foot of a page (the PDF would leave it out), when a paragraph leaves one line alone on a page, and when a
 heading ends a page. Read the warnings, then open the PDF and look at the pages you changed.
+
+### Print the book on paper {#print-the-book}
+
+The books in a release are made for reading on a screen. To order a printed copy from a print-on-demand shop such as
+[Lulu](https://www.lulu.com/), build the print edition instead:
+
+```sh
+npm run book -- --print
+```
+
+It writes `NCafe-v1.0.0-en-print.pdf` and `NCafe-v1.0.0-pt-BR-print.pdf` next to the other books. A release and the
+Book workflow never build it, so it changes nothing in the books people download. It has the same text, with these
+differences:
+
+- The page is 7 × 10 inches, the size Lulu calls Executive, with 0.125 inch of bleed on every side: paper that the
+  printer trims off. Choose that size when you create the book at the shop.
+- There is no cover page. The shop prints the cover from a file of its own, which you upload or design on its site.
+- The inner margin is 1.125 inches, so that text near the binding of a book this thick stays easy to read.
+- Nothing is see-through and no page is filled with colour. The animated diagrams turn light, and they and the widest
+  Mermaid diagrams lie across a page of their own, so that no label is smaller than 5 pt. No line is thinner than
+  0.5 pt.
+- A screenshot with fewer than 200 pixels to the inch prints smaller, but not smaller than 3 inches wide.
+
+The colours stay. Choose a colour interior at the shop, or black and white, which costs less and prints them as greys.
+Lulu still warns about one picture, `architecture.png` in [Clean Architecture](/concepts/clean-architecture). It is
+only 320 pixels wide, so it prints at about 107 pixels to the inch. That warning is optional: the book prints as it is.
 
 ### Release a new version {#release-a-new-book-version}
 

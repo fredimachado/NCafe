@@ -1,0 +1,102 @@
+/* The print edition (npm run book -- --print), loaded after book.css: the book a print shop such as Lulu prints and
+   binds. It differs from the PDF released as a download only where print needs it:
+
+   - The page is 7 × 10 inches, Lulu's Executive size, with 0.125 inch of bleed on every side, so each PDF page is
+     7.25 × 10.25 inches. build.ts marks the trim box.
+   - There is no cover page: the print shop prints the cover separately.
+   - The inner margin is 1.125 inches, Lulu's advice for a book of 400 to 600 pages, so no text disappears into the
+     binding, and nothing important comes closer than 0.5 inch to the edge of the paper.
+   - Nothing is see-through, no page is filled with colour, every line is at least 0.5 pt and no text is smaller than
+     5 pt. client.js turns the dark diagrams light and lays them across a page of their own. */
+
+@page {
+  size: 7in 10in;
+  bleed: 0.125in;
+  marks: none;
+  margin: 0.85in 0.625in 0.8in 1.125in;
+}
+
+@page :right {
+  margin-left: 1.125in;
+  margin-right: 0.625in;
+}
+
+@page :left {
+  margin-left: 0.625in;
+  margin-right: 1.125in;
+}
+
+/* The page number at the foot of a chapter's first page sits near the top of the bottom margin, 0.65 inch from the
+   edge of the paper instead of 0.4. */
+@page chapter:first {
+  @bottom-center {
+    vertical-align: top;
+    padding-top: 0.15in;
+  }
+}
+
+@page front:first {
+  @bottom-center {
+    vertical-align: top;
+    padding-top: 0.15in;
+  }
+}
+
+/* A page filled with cream would need much more ink, and turns a muddy grey in black and white. */
+@page part {
+  background: none;
+}
+
+/* The height of the text area: 10 inches less the top and bottom margins. */
+.title-page,
+.copyright {
+  height: 8.3in;
+}
+
+.half-title {
+  padding-top: 2.6in;
+}
+
+.part {
+  padding-top: 2.2in;
+}
+
+td {
+  border-bottom-width: 0.5pt;
+}
+
+/* ---------- diagrams laid across a page ----------
+
+   A diagram from images/ is wider than it is tall, and at the width of the text column its smallest labels would
+   print at 3.5 pt. Some Mermaid diagrams are as wide. So it gets a page of its own and lies across it, its top to
+   the left, the way books print a wide table, and its labels print at 5 pt or more. client.js sets the sizes. */
+
+.landscape {
+  break-before: page;
+  break-after: page;
+  box-sizing: border-box;
+  height: 8.3in;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.landscape-turn {
+  position: relative;
+  flex: none;
+}
+
+.landscape .landscape-turn svg {
+  position: absolute;
+  top: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  transform-origin: top left;
+}
+
+.landscape figcaption {
+  margin-top: 0;
+}
