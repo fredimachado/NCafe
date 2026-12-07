@@ -22,8 +22,8 @@ when it does:
 - Under [Docker Compose](/run/docker), which runs each part in a container,
   [`services-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/services-compose.yaml) sets
   `deploy: { replicas: 2 }` and publishes the two copies on ports 5030 and 5031.
-- Under [Berthy](/run/berthy), which deploys NCafe to a server,
-  [`.berthy/berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) sets `replicas: 2` on the
+- Under [Kedgr](/run/kedgr), which deploys NCafe to a server,
+  [`.kedgr/kedgr.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.yml) sets `replicas: 2` on the
   `barista` app's `api` role.
 
 Only the API runs twice. `barista-worker`, which builds the ticket list and publishes progress to Cashier, runs once.
@@ -160,8 +160,8 @@ gateway.WithEnvironment("Upstream__PooledConnectionLifetime", "00:00:00");
 Each forwarded request and each hub connection then opens a new connection, and the proxy spreads them across both
 copies.
 
-Under Berthy, Docker Swarm puts one virtual address in front of the two copies, and it too picks a copy per
-connection. So the Berthy manifest gives the gateway the same setting.
+Under Kedgr, Docker Swarm puts one virtual address in front of the two copies, and it too picks a copy per
+connection. So the Kedgr manifest gives the gateway the same setting.
 
 ## Starting up
 

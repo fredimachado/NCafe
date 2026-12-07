@@ -74,8 +74,8 @@ sets the dashboard's own addresses. `aspire run` prints the dashboard link with 
 | `https` | `https://localhost:17129` | `https://localhost:21182` | `https://localhost:22264` |
 | `http` | `http://localhost:15064` | `http://localhost:19224` | `http://localhost:20043` |
 
-Under [Berthy](/run/berthy), the dashboard runs as the app `aspire-dashboard`. Its page listens on `18888`, which the
-tunnel publishes, and the services send OTLP over gRPC to `aspire-dashboard-web:18889`. Berthy's agent sends its own
+Under [Kedgr](/run/kedgr), the dashboard runs as the app `aspire-dashboard`. Its page listens on `18888`, which the
+tunnel publishes, and the services send OTLP over gRPC to `aspire-dashboard-web:18889`. Kedgr's agent sends its own
 telemetry to the `otel-collector` app on the server's loopback, port `4318`.
 
 ## Paths every service answers
@@ -89,7 +89,7 @@ telemetry to the `otel-collector` app on the server's loopback, port `4318`.
 | `/config.json` | The web UI | Always. It tells the page the gateway's address for each service. |
 
 The setups on your machine run the services in `Development`. Open Swagger on each API's own address, not through the
-gateway. [Berthy](/run/berthy) runs them in `Production`, so its health checks call `/healthz`.
+gateway. [Kedgr](/run/kedgr) runs them in `Production`, so its health checks call `/healthz`.
 
 ## Gateway paths
 
@@ -118,8 +118,8 @@ These logins are for running NCafe on your own machine. They are not secret, and
   [Data and passwords](/run/aspire#data-and-passwords) explains where Aspire keeps them.
 - KurrentDB runs in insecure mode (`KURRENTDB_INSECURE=true` in Compose), which turns off TLS, authentication and
   authorization. Its connection strings end in `tls=false` and carry no user.
-- A [Berthy](/run/berthy) deployment runs on a server, so it does not use these logins. RabbitMQ's user is `ncafe`, with
-  the password stored in `RABBITMQ_PASSWORD`, and Redis asks for `REDIS_PASSWORD`, which Berthy generates. Nothing has a
+- A [Kedgr](/run/kedgr) deployment runs on a server, so it does not use these logins. RabbitMQ's user is `ncafe`, with
+  the password stored in `RABBITMQ_PASSWORD`, and Redis asks for `REDIS_PASSWORD`, which Kedgr generates. Nothing has a
   port on the server's public address: the web UI and the gateway have public hostnames, and the KurrentDB and RabbitMQ
   UIs listen on the server's loopback.
 

@@ -1,4 +1,4 @@
-# A reverse proxy for the private environment, which has no domain. Berthy deploys this file as the Compose app
+# A reverse proxy for the private environment, which has no domain. Kedgr deploys this file as the Compose app
 # "proxy". An image app can't publish a port on the server, so nginx joins the environment's network and puts the web
 # UI, the gateway and the Aspire dashboard on the server's loopback, where an SSH tunnel from your machine reaches them.
 services:
@@ -11,7 +11,7 @@ services:
         target: /etc/nginx/conf.d/default.conf
     ports:
       # On the server's loopback only. The web UI and the gateway know these ports as http://localhost:8080 and
-      # http://localhost:8081 (berthy.private.yml), so the tunnel must keep the same numbers on your machine.
+      # http://localhost:8081 (kedgr.private.yml), so the tunnel must keep the same numbers on your machine.
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:8081:8081"
       - "127.0.0.1:18888:18888"
@@ -84,8 +84,8 @@ configs:
         }
       }
 
-# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+# The environment's network, which kedgr setup created. Kedgr writes its name to the Compose .env file.
 networks:
   ncafe:
     external: true
-    name: ${BERTHY_NETWORK}
+    name: ${KEDGR_NETWORK}

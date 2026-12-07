@@ -72,11 +72,11 @@ Each way of running NCafe fills in those settings differently:
 | [Aspire](/run/aspire) | The AppHost, the project that tells Aspire what to start, references the three APIs, and Aspire passes their addresses | Chosen by Aspire |
 | [Docker Compose](/run/docker) | The `environment` block of the `gateway` service in `services-compose.yaml` | `http://cashier:8080` |
 | [Standalone](/run/standalone) | The `NCafe.Gateway` profile in the gateway's `launchSettings.json` | `http://localhost:5020` |
-| [Berthy](/run/berthy) | No setting. DNS answers, because Berthy calls the Cashier API `cashier-api` on its network | `http://cashier-api:8080` |
+| [Kedgr](/run/kedgr) | No setting. DNS answers, because Kedgr calls the Cashier API `cashier-api` on its network | `http://cashier-api:8080` |
 
 Environment variables write the setting with `__` in place of `:`, as `services__cashier-api__http__0`, because `:`
-cannot appear in environment variable names on every platform. Berthy accepts only letters, digits and `_` in a
-variable's name, so it cannot set that variable at all. The DNS fallback needs none.
+cannot appear in environment variable names on every platform. The Kedgr manifest sets no such variable, because the
+DNS fallback needs none.
 
 ## CORS: which pages may call the gateway
 
@@ -100,7 +100,7 @@ the browser first sends a **preflight** request, an `OPTIONS` request that asks 
 | Aspire | The `web-ui` endpoint, whatever port Aspire picks | The AppHost passes `Cors__AllowedOrigins__0` |
 | Docker Compose | `http://localhost:5000` and `http://localhost:5173` | `services-compose.yaml` |
 | Standalone | `http://localhost:5173` | The gateway's `launchSettings.json` |
-| Berthy | The web UI's public address, such as `https://ncafe-dev.skynet.homes` | The environment's overlay, such as `.berthy/berthy.dev.yml` |
+| Kedgr | The web UI's public address, such as `https://ncafe-dev.skynet.homes` | The environment's overlay, such as `.kedgr/kedgr.dev.yml` |
 
 The gateway also removes any `Access-Control-*` header an API sends back, so only the gateway's policy reaches the
 browser. A code comment says older API images could still send wildcard CORS headers during a rollout.
@@ -182,7 +182,8 @@ Start a Barista copy from the dashboard and try again.
 | `/alive` | Whether the gateway responds | `Development` only |
 
 `/health` and `/alive` come from NCafe's shared service defaults, which [Observability](/concepts/observability)
-describes. Every NCafe setup runs the gateway in `Development`.
+describes. Aspire, Docker Compose and the launch profile run the gateway in `Development`. The
+[Kedgr](/run/kedgr) manifest runs it in `Production`, so only `/healthz` answers there.
 
 ## Tests
 

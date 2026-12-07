@@ -38,7 +38,7 @@ web UI, e mostra um link para o painel dele. Abra o endpoint `web-ui` por lá. A
 [Rode com o Aspire](https://fredimachado.github.io/NCafe/pt-BR/run/aspire) explica o que sobe e em que ordem. Para rodar
 com o Docker Compose, ou para subir cada parte por conta própria, comece por
 [O que instalar](https://fredimachado.github.io/NCafe/pt-BR/run/prerequisites). Para publicar o NCafe no seu próprio
-servidor, veja [Publique com o Berthy](https://fredimachado.github.io/NCafe/pt-BR/run/berthy).
+servidor, veja [Publique com o Kedgr](https://fredimachado.github.io/NCafe/pt-BR/run/kedgr).
 [Experimente](https://fredimachado.github.io/NCafe/pt-BR/run/try-it) é um passeio guiado pelas telas.
 
 ![O NCafe em uso: criar e editar um produto, fazer e pagar o pedido do Sam, começar e concluir o pedido no Barista, entregar no Pickup](images/ncafe-in-action.gif?raw=true)

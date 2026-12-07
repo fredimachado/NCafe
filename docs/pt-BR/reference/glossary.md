@@ -88,11 +88,6 @@ isso com alarmes e controle de fluxo, que bloqueiam quem publica. No NCafe o sin
 o caixa continua fazendo pedidos. [RabbitMQ: flow control](https://www.rabbitmq.com/docs/flow-control). Veja
 [Carga e backpressure](/pt-BR/beyond/load).
 
-### Berthy {#berthy}
-Uma ferramenta que publica apps nos seus próprios servidores Linux: apps de imagem como serviços do Docker Swarm e
-bancos de dados como apps do Docker Compose, descritos num manifesto no repositório. Os manifestos do NCafe ficam em
-`.berthy/`. [Berthy](https://berthy.pages.dev/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
-
 ### Binding {#binding}
 Uma regra do RabbitMQ que liga uma fila a uma exchange para uma routing key. As mensagens publicadas na exchange com
 essa key são copiadas para a fila. [RabbitMQ tutorial](https://www.rabbitmq.com/tutorials/tutorial-four-dotnet). Veja
@@ -174,9 +169,9 @@ Veja [Clean Architecture](/pt-BR/concepts/clean-architecture).
 
 ### Cloudflare Tunnel {#cloudflare-tunnel}
 Uma conexão que um programa no seu servidor, o `cloudflared`, abre de dentro para fora até a Cloudflare. Os visitantes
-chegam ao seu site pela Cloudflare e pelo túnel, então o servidor não abre nenhuma porta pública. O Berthy roda o do
+chegam ao seu site pela Cloudflare e pelo túnel, então o servidor não abre nenhuma porta pública. O Kedgr roda o do
 NCafe. [Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/). Veja
-[Publique com o Berthy](/pt-BR/run/berthy).
+[Publique com o Kedgr](/pt-BR/run/kedgr).
 
 ### Comando (Command) {#command}
 Uma requisição para mudar algo, como `PlaceOrder` ou `StartOrder`. Um **command handler** carrega o agregado, pede que
@@ -242,9 +237,9 @@ criptografa o nome do cliente. [Wikipedia](https://en.wikipedia.org/wiki/Crypto-
 
 ### Painel (Dashboard) {#dashboard}
 O painel do Aspire (Aspire dashboard), uma página web que lista cada peça do NCafe em execução, com endereço, logs,
-traces e métricas. O AppHost mostra o link quando sobe. O Berthy roda o mesmo painel sozinho no servidor.
+traces e métricas. O AppHost mostra o link quando sobe. O Kedgr roda o mesmo painel sozinho no servidor.
 [Aspire: dashboard overview](https://aspire.dev/dashboard/overview/). Veja [Rode com o Aspire](/pt-BR/run/aspire) e
-[Publique com o Berthy](/pt-BR/run/berthy).
+[Publique com o Kedgr](/pt-BR/run/kedgr).
 
 ### Fila de dead letters (Dead-letter queue) {#dead-letter-queue}
 Uma fila que guarda mensagens que não puderam ser tratadas, para que uma pessoa as examine em vez de elas se perderem
@@ -273,8 +268,8 @@ Uma ferramenta que sobe vários containers a partir de um arquivo YAML. O NCafe 
 
 ### Docker Swarm {#docker-swarm}
 O modo do Docker para rodar **serviços**: um serviço mantém um número de cópias de um contêiner rodando e as troca uma
-por uma quando a imagem muda. O Berthy roda as APIs, os workers, o gateway e a web UI do NCafe como serviços do
-Swarm. [Docker docs](https://docs.docker.com/engine/swarm/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
+por uma quando a imagem muda. O Kedgr roda as APIs, os workers, o gateway e a web UI do NCafe como serviços do
+Swarm. [Docker docs](https://docs.docker.com/engine/swarm/). Veja [Publique com o Kedgr](/pt-BR/run/kedgr).
 
 ### Problema da escrita dupla (Dual-write problem) {#dual-write-problem}
 Gravar a mesma mudança em dois sistemas, como um banco de dados e um message broker, sem nada que garanta que as duas
@@ -389,7 +384,7 @@ Veja [Projeções e modelos de leitura](/pt-BR/concepts/projections).
 
 ### Health check {#health-check}
 Um endpoint que diz se um serviço está vivo. Todo serviço .NET do NCafe responde em `/healthz`, e também em `/health` e
-`/alive` no ambiente Development. As verificações de saúde dos contêineres no Berthy chamam `/healthz`. Um
+`/alive` no ambiente Development. As verificações de saúde dos contêineres no Kedgr chamam `/healthz`. Um
 [liveness check](#liveness-check) e um [readiness check](#readiness-check) fazem perguntas diferentes.
 [Microsoft Learn](https://learn.microsoft.com/aspnet/core/host-and-deploy/health-checks). Veja
 [Rode com o Aspire](/pt-BR/run/aspire) e [O que vigiar em produção](/pt-BR/beyond/monitoring#liveness-readiness-and-startup).
@@ -454,6 +449,12 @@ Veja [APIs HTTP](/pt-BR/concepts/http-apis).
 
 ## K {#k}
 
+### Kedgr {#kedgr}
+Uma ferramenta que publica apps nos seus próprios servidores Linux: apps de imagem como serviços do Docker Swarm e
+bancos de dados como apps do Docker Compose, descritos num manifesto no repositório. Os manifestos do NCafe ficam em
+`.kedgr/`. Um pacote, o `Kedgr.Aspire.Hosting`, consegue escrever o manifesto a partir de um AppHost do Aspire.
+[Kedgr](https://kedgr.pages.dev/). Veja [Publique com o Kedgr](/pt-BR/run/kedgr).
+
 ### KurrentDB {#kurrentdb}
 O event store que o NCafe usa. Ele se chamava EventStoreDB, e é por isso que o código ainda diz `EventStore` em nomes de
 tipos e em configurações. [kurrent.io](https://www.kurrent.io/). Veja [Event sourcing](/pt-BR/concepts/event-sourcing).
@@ -484,14 +485,14 @@ um espera. Invertida, ela dá a espera: o acúmulo dividido pela velocidade com 
 [Wikipedia](https://en.wikipedia.org/wiki/Little%27s_law). Veja [Carga e backpressure](/pt-BR/beyond/load).
 
 ### Liveness check {#liveness-check}
-Check de liveness: um health check que responde se um programa travou de vez. Se a resposta é não, a plataforma mata o
+Check de liveness: um health check que responde se um programa ainda funciona. Se a resposta é não, a plataforma mata o
 programa e sobe outro, então o check deve olhar só o próprio programa, nunca os armazenamentos. O `/alive` do NCafe é
 um deles. [Kubernetes: liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/).
 Veja [O que vigiar em produção](/pt-BR/beyond/monitoring#liveness-readiness-and-startup).
 
 ### Descarte de carga (Load shedding) {#load-shedding}
 Recusar parte do trabalho de propósito quando o sistema inteiro está sobrecarregado, para que o resto continue sendo
-atendido. O serviço responde na hora com 503, muitas vezes com um header `Retry-After`. Um bom descarte joga fora
+atendido. O serviço responde na hora com 503, muitas vezes com um cabeçalho `Retry-After`. Um bom descarte joga fora
 primeiro o trabalho menos importante.
 [Google SRE book: handling overload](https://sre.google/sre-book/handling-overload/). Veja
 [Carga e backpressure](/pt-BR/beyond/load).
@@ -551,7 +552,7 @@ Um único programa, publicado como uma unidade só, com o código dividido em m�
 pode virar um serviço. [Martin Fowler: MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html). Veja
 [Onde dividir os serviços](/pt-BR/beyond/boundaries#start-with-a-modular-monolith).
 
-### Monólito (Monolith) {#monolith}
+### Monolito (Monolith) {#monolith}
 Um sistema construído como um único programa com um único banco de dados. [Wikipedia](https://en.wikipedia.org/wiki/Monolithic_application).
 Veja [Microsserviços](/pt-BR/concepts/microservices) e [Onde dividir os serviços](/pt-BR/beyond/boundaries).
 
@@ -579,9 +580,9 @@ painel do Aspire mostra o resultado. [opentelemetry.io](https://opentelemetry.io
 [Observabilidade](/pt-BR/concepts/observability).
 
 ### OpenTelemetry Collector {#opentelemetry-collector}
-Um programa que recebe telemetria por OTLP e a repassa. Quando o Berthy publica o NCafe, um deles leva a telemetria do
-próprio Berthy até o painel do Aspire, que o agente do Berthy não alcança sozinho.
-[OpenTelemetry: Collector](https://opentelemetry.io/docs/collector/). Veja [Publique com o Berthy](/pt-BR/run/berthy).
+Um programa que recebe telemetria por OTLP e a repassa. Quando o Kedgr publica o NCafe, um deles leva a telemetria do
+próprio Kedgr até o painel do Aspire, que o agente do Kedgr não alcança sozinho.
+[OpenTelemetry: Collector](https://opentelemetry.io/docs/collector/). Veja [Publique com o Kedgr](/pt-BR/run/kedgr).
 
 ### Concorrência otimista (Optimistic concurrency) {#optimistic-concurrency}
 Deixar qualquer um tentar gravar e rejeitar a escrita se os dados mudaram desde que quem grava os leu. O NCafe compara
@@ -608,7 +609,7 @@ Pickup leem dele. Veja [Cashier](/pt-BR/services/cashier/).
 
 ### OTLP {#otlp}
 O protocolo do OpenTelemetry, o formato que os programas usam para enviar logs, traces e métricas para um coletor. Sob o
-Aspire e o Berthy, cada programa do NCafe envia OTLP para o painel no endereço que está em
+Aspire e o Kedgr, cada programa do NCafe envia OTLP para o painel no endereço que está em
 `OTEL_EXPORTER_OTLP_ENDPOINT`.
 [OpenTelemetry: OTLP](https://opentelemetry.io/docs/specs/otlp/). Veja [Observabilidade](/pt-BR/concepts/observability).
 
@@ -804,7 +805,7 @@ Um servidor que recebe requisições e as encaminha para outros servidores. O ga
 
 ### Rolling deploy {#rolling-deploy}
 Trocar as cópias de um serviço uma de cada vez: subir uma cópia nova, esperar ela ficar saudável, mandar tráfego para
-ela e só então parar uma cópia antiga. Enquanto isso, as versões antiga e nova rodam lado a lado. O Berthy publica os
+ela e só então parar uma cópia antiga. Enquanto isso, as versões antiga e nova rodam lado a lado. O Kedgr publica os
 serviços do NCafe assim. [Docker docs: rolling updates](https://docs.docker.com/engine/swarm/swarm-tutorial/rolling-update/).
 Veja [Deploy sem parar o sistema](/pt-BR/beyond/deploying).
 
@@ -843,7 +844,7 @@ RabbitMQ 4.4 têm esse recurso, mas o NCafe não o usa.
 
 ### Descoberta de serviços (Service discovery) {#service-discovery}
 Encontrar o endereço de outro serviço pelo nome, em vez de deixá-lo fixo no código. O Aspire fornece os endereços, e o
-gateway os consulta. Sem endereço definido, ele pergunta o nome ao DNS, como no Berthy. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). Veja
+gateway os consulta. Sem endereço definido, ele pergunta o nome ao DNS, como no Kedgr. [Microsoft Learn](https://learn.microsoft.com/dotnet/core/extensions/service-discovery). Veja
 [Gateway](/pt-BR/services/gateway).
 
 ### SignalR {#signalr}

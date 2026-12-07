@@ -7,15 +7,15 @@ Esta página compara os dois, mostra o que o replay mudaria no NCafe e quanto el
 outro jeito de construir um relay de outbox.
 :::
 
-## O trilho de comandas e o livro de pedidos {#the-ticket-rail-and-the-order-book}
+## O trilho de comandas e o caderno de pedidos {#the-ticket-rail-and-the-order-book}
 
 Um café tem dois jeitos de passar os pedidos adiante. O primeiro é o trilho de comandas. O caixa prende uma comanda, um
 barista a pega, faz a bebida e joga a comanda fora. Depois que ela está no lixo, ninguém consegue ler de novo.
 
-O segundo é o livro de pedidos. O caixa escreve cada pedido na próxima linha e nunca arranca uma página. Cada leitor
+O segundo é o caderno de pedidos. O caixa escreve cada pedido na próxima linha e nunca arranca uma página. Cada leitor
 guarda o próprio marcador: o do barista está na linha 41, o do contador na linha 12. Um funcionário novo pode começar
 da primeira página. Uma [fila de mensagens](https://en.wikipedia.org/wiki/Message_queue) funciona como o trilho, e um
-log como o livro.
+log como o caderno.
 
 ## Filas: a mensagem some depois de tratada {#queues-gone-once-handled}
 
@@ -26,7 +26,7 @@ as filas são boas para distribuir trabalho:
 - O RabbitMQ entrega cada mensagem a um entre vários consumidores, e é assim que as duas cópias do Barista dividem os
   pedidos.
 - Uma mensagem que falhou pode ganhar nova tentativa ou ir para uma
-  [fila de dead letter](/pt-BR/operations/dead-letters) sozinha, enquanto as mensagens atrás dela continuam andando.
+  [fila de dead letters](/pt-BR/operations/dead-letters) sozinha, enquanto as mensagens atrás dela continuam andando.
 - Exchanges e bindings levam cada mensagem às filas que pediram por ela.
 
 O que uma fila não consegue é lembrar. Um serviço que começa a consumir hoje só vê as mensagens enviadas de hoje em
@@ -121,7 +121,7 @@ leitor escolhe onde começar com `x-stream-offset`: `first`, `last`, `next`, um 
 - **Sem roteamento por mensagem.** Um leitor recebe todas as mensagens das suas partições e pula as que não quer.
 - **Sem dead letter embutido.** Uma mensagem que sempre falha trava a sua partição, porque o offset não consegue passar
   dela. Os times criam os próprios tópicos de retry e de dead letter, ou um framework faz isso por eles. O RabbitMQ
-  Streams também não aceita dead-letter exchanges.
+  Streams também não aceita exchanges de dead letters.
 
 O Kafka 4.2 deixou os **share groups** prontos para produção. Eles entregam registros um a um, com uma confirmação para
 cada, mais parecido com uma fila, mas abrem mão da ordem dentro da partição.

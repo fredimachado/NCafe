@@ -77,7 +77,7 @@ O mesmo app roda de cinco formas, e cada uma gera o `config.json` do seu jeito.
 | `npm run dev` sozinho | O Vite serve o arquivo `public/config.json` como ele está | `http://localhost:5050` |
 | [Aspire](/pt-BR/run/aspire) | Um pequeno plugin em `vite.config.ts` monta o arquivo a cada requisição | O endereço do gateway que o Aspire passa |
 | [Docker Compose](/pt-BR/run/docker) | Um script no contêiner o escreve na inicialização a partir de variáveis de ambiente | `http://localhost:5050`, vindo de `.env-local` |
-| [Berthy](/pt-BR/run/berthy) | O mesmo script, na mesma imagem | O endereço público do gateway, vindo do overlay do ambiente |
+| [Kedgr](/pt-BR/run/kedgr) | O mesmo script, na mesma imagem | O endereço público do gateway, vindo do overlay do ambiente |
 | `npm run preview` | O Vite serve o arquivo `public/config.json` como ele está | `http://localhost:5050` |
 
 ::: details Para ir mais fundo: as versões do Aspire e do Docker
@@ -299,7 +299,7 @@ O diálogo **Take payment** (receber pagamento) tem cinco botões. **Charge** mo
 **Charge $4.50**, e envia o token `tok_approve`. **Use declining test card** envia `tok_decline`.
 **Use refund-failing test card** envia `tok_refund_fail`. **Use unreachable test card** envia `tok_unreachable`.
 **Pay later** fecha o diálogo. Nenhum dinheiro de verdade se move. Quando o pagamento falha com um erro do servidor ou
-uma conexão perdida, o diálogo fecha e a lista Orders recarrega: o Cashier pode ter guardado o pedido de cobrança, o que
+uma conexão perdida, o diálogo fecha e a lista Orders recarrega: o Cashier pode ter guardado a solicitação de cobrança, o que
 avançou a versão do pedido. [Pagamento](/pt-BR/services/cashier/payment) explica o gateway de cartão falso.
 
 A lista Orders mostra os botões conforme o estado. **Take payment** aparece para um pedido Unpaid ou Declined que não

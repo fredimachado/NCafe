@@ -71,13 +71,17 @@ does not erase the charge. Both stay on record, and together they leave the cust
 describes this.
 
 Microsoft's [Saga pattern](https://learn.microsoft.com/azure/architecture/patterns/saga) sorts the steps of a saga into
-three kinds, and NCafe's order has all of them:
+three kinds. NCafe's order has the first kind, and its hand-over comes close to the second:
 
 | Kind | Meaning | In NCafe |
 |---|---|---|
 | Compensable | Can be made up for later | Placing and paying. A cancel and a refund make up for them. |
-| Pivot | The point of no return | The hand-over. Cashier refuses to cancel a handed-over order with `409 Conflict`. |
-| Retryable | Comes after the pivot and is safe to repeat until it works | A [remake](/services/cashier/remake), allowed after the hand-over too. |
+| Pivot | The point of no return: after it, the saga only goes forward | The hand-over comes closest. Cashier refuses to cancel a handed-over order with `409 Conflict`. |
+| Retryable | Comes after the pivot and is safe to repeat until it works | None. Nothing in NCafe has to happen after the hand-over. |
+
+The hand-over is not a strict pivot. If the customer brings the drink back, a [remake](/services/cashier/remake) puts
+the order back to Placed, and a cancel then gives the money back.
+[Cancel after a remake](/services/cashier/remake#cancel-after-a-remake) shows that path.
 
 Hohpe's article uses café words for the same ideas: a **write-off** throws the drink away, a **retry** makes it again
 and a **compensation** gives the money back.

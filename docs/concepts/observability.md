@@ -3,7 +3,7 @@
 ::: tip In short
 Observability means you can see what a running system is doing from the logs, metrics and traces it reports. NCafe's
 services report all three through OpenTelemetry, and Aspire's dashboard shows them, on your machine and on the server
-that [Berthy](/run/berthy) deploys to. NCafe also
+that [Kedgr](/run/kedgr) deploys to. NCafe also
 carries one trace from the Cashier request, through KurrentDB and RabbitMQ, to Barista, so you can follow one order
 across three programs.
 :::
@@ -66,7 +66,7 @@ a small shared project, so all services report the same way.
 [Aspire](/run/aspire), the tool that starts all of NCafe on your machine, sets `OTEL_EXPORTER_OTLP_ENDPOINT` for
 every service it starts and points it at its dashboard. It also sets
 `OTEL_SERVICE_NAME` and a `service.instance.id`, so the dashboard can tell the two Barista copies apart. The
-[Berthy](/run/berthy) manifest sets the same variables and points them at a dashboard that runs on its own. Under Docker
+[Kedgr](/run/kedgr) manifest sets the same variables and points them at a dashboard that runs on its own. Under Docker
 Compose or `dotnet run` nothing sets the endpoint, so the services export nothing.
 
 Aspire's client packages for RabbitMQ and KurrentDB add spans of their own, for example when the RabbitMQ client
@@ -172,8 +172,8 @@ setup that exports no traces. [Messaging with RabbitMQ](/concepts/messaging) exp
 Under Aspire, the dashboard shows all three signals. [Look inside](/run/look-inside#follow-one-order-in-a-trace) shows
 how to find the trace of one order and read its spans.
 
-On the server, Berthy runs the same dashboard, which also shows Berthy's own metrics and a record of each deploy.
-[Deploy with Berthy](/run/berthy#the-aspire-dashboard) shows how to open it.
+On the server, Kedgr runs the same dashboard, which also shows Kedgr's own metrics and a record of each deploy.
+[Deploy with Kedgr](/run/kedgr#the-aspire-dashboard) shows how to open it.
 
 Under Docker Compose or `dotnet run`, the services send nothing.
 [Run the pieces yourself](/run/standalone#why-there-is-no-telemetry-here) shows how to point them at Aspire's
@@ -202,7 +202,7 @@ OpenTelemetry, that is a change of settings, not of code.
   OTLP.
 - **Shared names.** OpenTelemetry's
   [semantic conventions](https://opentelemetry.io/docs/specs/semconv/) fix the names of common tags, such as
-  `http.request.method` or `messaging.destination`. NCafe's own spans use them, which is why the dashboard knows the
+  `http.request.method` or `messaging.system`. NCafe's own spans use them, which is why the dashboard knows the
   relay span is messaging and shows it with `MSG` in front. Any other tool reads them the same way.
 - **Sampling.** A busy system makes far more traces than anyone reads. **Head sampling** decides at the start of a
   request to keep, say, one trace in ten. **Tail sampling**, done in the Collector, waits until a trace is complete and

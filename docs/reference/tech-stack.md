@@ -64,10 +64,10 @@ Under Aspire, the Aspire hosting packages choose the KurrentDB, RabbitMQ and Red
 | `mcr.microsoft.com/dotnet/aspnet` | `11.0-alpine` | The official .NET runtime image, on Alpine Linux. | The base of all seven .NET Dockerfiles. |
 | `node` | `24-alpine` | The official Node.js image. | Builds the web UI inside its Dockerfile. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | A small, fast web server. | Serves the built web UI in its Docker image. |
-| [Berthy](https://berthy.pages.dev/) | 1.0.0 or later, the `min_version` in `.berthy/berthy.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Berthy](/run/berthy). |
-| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI, the gateway and the Aspire dashboard when Berthy deploys NCafe. |
-| [Aspire dashboard](https://aspire.dev/dashboard/standalone/) | `mcr.microsoft.com/aspire/dashboard:17.0.0` | The Aspire dashboard on its own, without the AppHost. | Shows the services' telemetry when Berthy deploys NCafe. |
-| [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) | `otel/opentelemetry-collector:0.159.0` | A program that receives telemetry and passes it on. | Passes Berthy's own telemetry to the Aspire dashboard. |
+| [Kedgr](https://kedgr.pages.dev/) | 2.0.0 or later, the `min_version` in `.kedgr/kedgr.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Kedgr](/run/kedgr). |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI, the gateway and the Aspire dashboard when Kedgr deploys NCafe. |
+| [Aspire dashboard](https://aspire.dev/dashboard/standalone/) | `mcr.microsoft.com/aspire/dashboard:17.0.0` | The Aspire dashboard on its own, without the AppHost. | Shows the services' telemetry when Kedgr deploys NCafe. |
+| [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) | `otel/opentelemetry-collector:0.159.0` | A program that receives telemetry and passes it on. | Passes Kedgr's own telemetry to the Aspire dashboard. |
 
 ## Web UI
 

@@ -64,7 +64,7 @@ voltam com `Items` igual a `null`, e o mapper de outbox do Cashier os pula com o
 carried its items; skipped." Isso é um leitor tolerante. Do lado das mensagens, a cópia do Cashier de
 `OrderPreparationStartedMessage` marca `Remake` com `[JsonRequired]`. Um `Remake` ausente seria lido como `0`, que quer
 dizer "o primeiro preparo", e isso poderia estar errado. Então o Cashier recusa essa mensagem e a move para a
-[fila de dead letter](/pt-BR/operations/dead-letters). Tolere um campo ausente quando o valor padrão for uma resposta
+[fila de dead letters](/pt-BR/operations/dead-letters). Tolere um campo ausente quando o valor padrão for uma resposta
 verdadeira. Recuse a mensagem quando o padrão puder ser uma resposta errada.
 
 ::: details Para ir mais fundo: os padrões em detalhe

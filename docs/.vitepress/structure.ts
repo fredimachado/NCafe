@@ -41,7 +41,7 @@ export const structure = [
       { path: '/run/aspire' },
       { path: '/run/docker' },
       { path: '/run/standalone' },
-      { path: '/run/berthy' },
+      { path: '/run/kedgr' },
       { path: '/run/try-it' },
       { path: '/run/look-inside' },
       { path: '/run/break-it' },

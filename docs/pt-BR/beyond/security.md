@@ -30,13 +30,13 @@ O caminho mais comum hoje é o [OpenID Connect](https://openid.net/developers/ho
 sobre o OAuth 2.0. O NCafe não guardaria senhas. Um **provedor de identidade**, como o Microsoft Entra ID, o Keycloak ou
 o Auth0, confere a senha da pessoa e entrega à web UI um **token de acesso**. É um dado assinado, muitas vezes um
 [JSON Web Token](https://jwt.io/introduction), que diz quem a pessoa é e quais papéis ela tem. A web UI o envia em cada
-requisição num header `Authorization: Bearer`.
+requisição num cabeçalho `Authorization: Bearer`.
 
 Os papéis seguem os trabalhos do café:
 
 | Papel | Pode usar |
 |---|---|
-| `cashier` | `/cashier/...`, que cobre pedidos, pagamentos e o painel Pickup |
+| `cashier` | `/cashier/...`, que cobre pedidos, pagamentos e o quadro Pickup |
 | `barista` | `/barista/...` |
 | `admin` | `/admin/...`, o cardápio |
 
@@ -44,7 +44,7 @@ O [gateway](/pt-BR/services/gateway) é o lugar natural para conferir o token, p
 YARP, a biblioteca com que ele é feito, consegue exigir uma política de autorização em cada rota. As APIs também devem
 conferir o token, para que uma requisição que chegue a uma API sem passar pelo gateway não seja aceita só porque chegou.
 
-Um detalhe importa para o painel do Barista. Um navegador não consegue acrescentar headers a um WebSocket, então o
+Um detalhe importa para o quadro do Barista. Um navegador não consegue acrescentar cabeçalhos a um WebSocket, então o
 SignalR envia o token no endereço, como `access_token`. Os servidores precisam manter esse endereço fora dos seus logs.
 
 ::: details Para ir mais fundo: CORS não é uma tranca
@@ -58,7 +58,7 @@ Isso impede que outra página, num navegador, leia as respostas do NCafe. Não i
 Os serviços também precisam de identidade. Os serviços do NCafe nunca chamam uns aos outros por HTTP, então a
 identidade de um serviço é o usuário com que ele entra no RabbitMQ, no KurrentDB e no Redis.
 
-Hoje todos os serviços entram com o mesmo usuário. No [Berthy](/pt-BR/run/berthy), é o usuário `ncafe` do RabbitMQ e a
+Hoje todos os serviços entram com o mesmo usuário. No [Kedgr](/pt-BR/run/kedgr), é o usuário `ncafe` do RabbitMQ e a
 única `REDIS_PASSWORD`. O KurrentDB roda sem usuário nenhum. Um bug no worker do Admin, ou um atacante dentro dele,
 poderia ler e mudar todos os pedidos.
 
@@ -92,8 +92,8 @@ conseguiria ler `barista:baristaOrder`. A Barista API também precisa dos seus c
 
 **KurrentDB.** Ele tem [usuários e ACLs por stream](https://docs.kurrent.io/server/v26.0/security/user-authorization.html)
 que dizem quem pode ler, escrever e apagar cada stream. As ACLs simples são definidas stream a stream, e regras por
-prefixo de stream, como todos os streams `order-`, exigem as stream policies do KurrentDB, que são licenciadas. Category
-streams como `$ce-order` são streams de sistema, que por padrão só administradores leem, então o usuário de cada worker
+prefixo de stream, como todos os streams `order-`, exigem as stream policies do KurrentDB, que são licenciadas. Streams de
+categoria como `$ce-order` são streams de sistema, que por padrão só administradores leem, então o usuário de cada worker
 precisa de permissão de leitura no seu.
 
 ## A regra de integração, garantida {#the-integration-rule-enforced}
@@ -109,7 +109,7 @@ acesso, em vez de acoplar dois serviços sem ninguém perceber.
 ## Criptografia em toda conexão {#encryption-on-every-connection}
 
 O [TLS](https://en.wikipedia.org/wiki/Transport_Layer_Security) criptografa uma conexão e prova que o servidor é quem
-diz ser. No Berthy, os visitantes chegam ao NCafe por HTTPS através de um Cloudflare Tunnel. Dentro do servidor, todas as
+diz ser. No Kedgr, os visitantes chegam ao NCafe por HTTPS através de um Cloudflare Tunnel. Dentro do servidor, todas as
 outras conexões são texto puro: o KurrentDB roda com `KURRENTDB_INSECURE` e a connection string diz `tls=false`, o
 RabbitMQ usa `amqp://`, não `amqps://`, e o Redis não tem TLS. Só a rede privada do Docker as protege.
 
@@ -122,7 +122,7 @@ Um **segredo** é um valor que dá acesso, como uma senha ou uma chave de API. O
 
 - O Aspire cria as senhas do RabbitMQ e do Redis e as salva nos user secrets do AppHost, como explica
   [Rode com o Aspire](/pt-BR/run/aspire#data-and-passwords).
-- O Berthy as gera ou pede e as passa para os apps como variáveis de ambiente.
+- O Kedgr as gera ou pede e as passa para os apps como variáveis de ambiente.
 - O `infrastructure-compose.yaml` e o `appsettings.json` de cada serviço que usa o RabbitMQ contêm `myuser` e
   `mypassword`, no repositório. Isso só serve na sua própria máquina.
 
@@ -161,7 +161,7 @@ metadados de cada evento, ao lado dos ids de trace que o cliente do KurrentDB j�
 <div class="deeper">
 
 **Para ir mais fundo:** [Microsserviços](/pt-BR/concepts/microservices#the-integration-rule) explica a regra de
-integração, e [Publique com o Berthy](/pt-BR/run/berthy) mostra como os armazenamentos e suas senhas são montados num
+integração, e [Publique com o Kedgr](/pt-BR/run/kedgr) mostra como os armazenamentos e suas senhas são montados num
 servidor.
 
 </div>

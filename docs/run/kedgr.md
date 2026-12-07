@@ -1,55 +1,56 @@
-# Deploy with Berthy
+# Deploy with Kedgr
 
 ::: tip In short
-[Berthy](https://berthy.pages.dev/) deploys NCafe to your own Linux server and publishes it on the internet. The data
+[Kedgr](https://kedgr.pages.dev/) deploys NCafe to your own Linux server and publishes it on the internet. The data
 stores run as Docker Compose apps, the services as Docker Swarm services, and a Cloudflare Tunnel brings the public
-traffic in. The Aspire dashboard runs beside them and shows what the services and Berthy itself report. The manifests
-live in the repository's `.berthy/` folder. This page shows what they describe, then how to set up a server, deploy,
-ship a new version and look inside. Without a domain, NCafe can run there too, reached through an SSH tunnel.
+traffic in. The Aspire dashboard runs beside them and shows what the services and Kedgr itself report. The manifests
+live in the repository's `.kedgr/` folder. This page shows what they describe, then how to set up a server, deploy,
+ship a new version and look inside. Without a domain, NCafe can run there too, reached through an SSH tunnel. The last
+section shows `Kedgr.Aspire.Hosting`, a package that writes the manifest from the Aspire AppHost instead.
 :::
 
-## What Berthy is
+## What Kedgr is
 
 The other pages run NCafe on your own machine. To let other people use it, it has to run on a server that is always on,
 with a public address. Someone has to start each program there, in the right order, with the right settings, and
 replace it when a new version comes out.
 
-[Berthy](https://github.com/fredimachado/berthy) does that job. It is one program with two halves. On the server it runs
+[Kedgr](https://github.com/fredimachado/kedgr) does that job. It is one program with two halves. On the server it runs
 as the **agent**, next to Docker. On your machine, or in a CI job, it is the **CLI**, which talks to the agent over a
-private network. You describe what should run in a **manifest**, a YAML file in the repository, and Berthy makes the
+private network. You describe what should run in a **manifest**, a YAML file in the repository, and Kedgr makes the
 server match it.
 
-Berthy also puts what it deploys on the internet. Give an app a hostname, a subdomain of a domain you own on
-Cloudflare, such as `ncafe-dev.example.com`, and Berthy creates a
+Kedgr also puts what it deploys on the internet. Give an app a hostname, a subdomain of a domain you own on
+Cloudflare, such as `ncafe-dev.example.com`, and Kedgr creates a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), runs its
 connector on the server, and adds the hostname's route and DNS record once the app is healthy. The app then answers
 over HTTPS at that address, and the server opens no port to the internet.
 
-Berthy builds nothing. NCafe's GitHub Actions workflows already build an image of each service and push it to
+Kedgr builds nothing. NCafe's GitHub Actions workflows already build an image of each service and push it to
 [GitHub Container Registry](https://docs.github.com/packages/working-with-a-github-packages-registry/working-with-the-container-registry),
-and Berthy deploys those images. Three words come up in every command:
+and Kedgr deploys those images. Three words come up in every command:
 
 - The **project** is NCafe, `project: ncafe` in the manifest.
 - An **environment** is one place the project runs. The manifests describe three, `dev`, `prod` and `private`, and
   every command names one, such as `-e dev`. Each environment has its own Docker network, such as `ncafe-dev`, and its
   own secrets. The author's copy runs in `dev`. `prod` is there to show what a second environment looks like, and
   `private` runs NCafe without a domain.
-- An **app** is one thing Berthy runs. An **image app** runs an image as a
+- An **app** is one thing Kedgr runs. An **image app** runs an image as a
   [Docker Swarm service](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), which can replace its
   containers one by one without downtime. A **Compose app** runs a Docker Compose file, which suits the data stores.
 
-## The files in `.berthy/`
+## The files in `.kedgr/`
 
 | File | What it holds |
 |---|---|
-| [`berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) | The base manifest: the thirteen apps, their settings, health checks and order, and where Berthy sends its own telemetry |
-| [`berthy.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.dev.yml) | The `dev` environment: its public addresses |
-| [`berthy.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.prod.yml) | An example `prod` environment: its public addresses, and `protected: true`. Nothing is deployed there. |
-| [`berthy.private.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.private.yml) | The `private` environment, with no domain: no tunnel, the proxy, and the addresses an SSH tunnel gives |
-| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.berthy/compose) | One Compose file for each data store, `eventstore.yml`, `rabbitmq.yml` and `redis.yml`, `otel-collector.yml` for the collector, and `proxy.yml` for the proxy |
+| [`kedgr.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.yml) | The base manifest: the thirteen apps, their settings, health checks and order, and where Kedgr sends its own telemetry |
+| [`kedgr.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.dev.yml) | The `dev` environment: its public addresses |
+| [`kedgr.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.prod.yml) | An example `prod` environment: its public addresses, and `protected: true`. Nothing is deployed there. |
+| [`kedgr.private.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.private.yml) | The `private` environment, with no domain: no tunnel, the proxy, and the addresses an SSH tunnel gives |
+| [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.kedgr/compose) | One Compose file for each data store, `eventstore.yml`, `rabbitmq.yml` and `redis.yml`, `otel-collector.yml` for the collector, and `proxy.yml` for the proxy |
 
-A file like `berthy.dev.yml` is an **overlay**. Berthy reads `berthy.yml` and lays the overlay of the chosen environment
-on top of it. Berthy looks for `berthy.yml` in the current folder and then in `.berthy/`, so run its commands from the
+A file like `kedgr.dev.yml` is an **overlay**. Kedgr reads `kedgr.yml` and lays the overlay of the chosen environment
+on top of it. Kedgr looks for `kedgr.yml` in the current folder and then in `.kedgr/`, so run its commands from the
 repository's root folder.
 
 Eleven of the thirteen apps are the same programs as in [Docker Compose](/run/docker). The dashboard and the collector
@@ -63,11 +64,11 @@ show what the others do, and `private` adds a proxy:
 | `gateway` | Image | The gateway, as the role `web`. Public. | `gateway-web` |
 | `web-ui` | Image | The web UI, as the role `web`. Public. | `web-ui-web` |
 | `aspire-dashboard` | Image | The [Aspire dashboard](https://aspire.dev/dashboard/standalone/) on its own, as the role `web`. Public. | `aspire-dashboard-web` |
-| `otel-collector` | Compose | An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) that passes Berthy's own telemetry to the dashboard | Nothing on the network calls it |
+| `otel-collector` | Compose | An [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) that passes Kedgr's own telemetry to the dashboard | Nothing on the network calls it |
 | `proxy` | Compose | Only in `private`: an nginx that puts the web UI, the gateway and the dashboard on the server's loopback | Nothing on the network calls it |
 
 A **role** is one way to run an app's image, with its own replicas and health check. On the environment's network,
-Berthy names each role `<app>-<role>`, so the Admin API is `admin-api`. A Compose service gets the name its Compose file
+Kedgr names each role `<app>-<role>`, so the Admin API is `admin-api`. A Compose service gets the name its Compose file
 gives it.
 
 ```mermaid
@@ -82,17 +83,17 @@ flowchart LR
   W["three workers"] --> S
 ```
 
-Nothing on the server listens on a public port. Berthy runs `cloudflared`, the connector of a
+Nothing on the server listens on a public port. Kedgr runs `cloudflared`, the connector of a
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), which
 dials out to Cloudflare and carries the visitors' requests back in to the web UI, the gateway and the dashboard.
 
-Telemetry takes its own path to the dashboard. Every .NET service sends its own straight there. Berthy's agent runs on
+Telemetry takes its own path to the dashboard. Every .NET service sends its own straight there. Kedgr's agent runs on
 the server, outside the environment's network, so it sends its own through the collector:
 
 ```mermaid
 flowchart LR
   N["every .NET service"] --> D["aspire-dashboard"]
-  A["Berthy's agent<br/>on the server"] --> OC["otel-collector"] --> D
+  A["Kedgr's agent<br/>on the server"] --> OC["otel-collector"] --> D
 ```
 
 ::: details Deeper: how the manifest differs from Docker Compose
@@ -101,22 +102,22 @@ flowchart LR
 - **Health checks.** Each image app's health check calls `/healthz` with `wget`, which the images contain. Every .NET
   service and the web UI's nginx answer it in every environment. A new version takes traffic only once it is healthy.
   The Compose files give each data store a health check too. The dashboard's image has no health check and no shell
-  or `wget` to run one. So Berthy counts a copy as started once it has run for 10 seconds (`health.uptime`), then
+  or `wget` to run one. So Kedgr counts a copy as started once it has run for 10 seconds (`health.uptime`), then
   calls its `/health` over the network (`readiness`). The collector's image has no health check either, and it runs
   without one.
-- **Passwords.** Redis asks for a password, and RabbitMQ's user is `ncafe` with a password of its own. Berthy keeps both
+- **Passwords.** Redis asks for a password, and RabbitMQ's user is `ncafe` with a password of its own. Kedgr keeps both
   in its agent, encrypted. The manifest names the secrets and builds the connection strings from them with
   `env.template`: `amqp://ncafe:${RABBITMQ_PASSWORD}@rabbitmq:5672` and `redis:6379,password=${REDIS_PASSWORD}`.
   KurrentDB runs without TLS or users, as in the other setups. Only the environment's network and the server's
   loopback reach it.
-- **Data that stays.** The three data stores are `stateful: true`. Berthy never recreates their containers unless a
+- **Data that stays.** The three data stores are `stateful: true`. Kedgr never recreates their containers unless a
   command names the app and passes `--allow-recreate`.
 - **Telemetry.** Every .NET service sends its logs, traces and metrics over OTLP to the dashboard's port 18889,
   `http://aspire-dashboard-web:18889`, under the name the AppHost gives it, such as `cashier-api`. The two Barista
   copies report themselves as `barista-api-1` and `barista-api-2`, from the slot number Swarm gives each copy. The
   dashboard accepts telemetry only with the key `OTLP_API_KEY` in the `x-otlp-api-key` header, which the services send
   through `OTEL_EXPORTER_OTLP_HEADERS`.
-- **Berthy's own telemetry.** The manifest's `telemetry` section makes Berthy's agent send its metrics, the server's and
+- **Kedgr's own telemetry.** The manifest's `telemetry` section makes Kedgr's agent send its metrics, the server's and
   each container's, and a log record when each operation starts and ends. The agent runs on the server, outside the
   environment's network: it cannot reach `aspire-dashboard-web` and does not know the key. So it sends to
   `otel-collector` on the server's loopback, port 4318, and the collector passes everything on with the key.
@@ -125,15 +126,17 @@ flowchart LR
   it, they run and their telemetry is lost. The Admin and Barista workers come after the Cashier API, and the Cashier
   worker after the Barista API, because each worker's relay publishes to queues that those APIs create.
 - **Finding the APIs.** The gateway has no service discovery settings here. Service discovery then asks the network for
-  the names in the gateway's configuration, such as `http://admin-api:8080`, and Berthy's role names match them.
+  the names in the gateway's configuration, such as `http://admin-api:8080`, and Kedgr's role names match them.
   [The gateway's page](/services/gateway#how-the-gateway-finds-the-services) explains why.
 - **Two Barista copies.** `replicas: 2` runs two copies of the Barista API. Swarm shares the connections between them,
   and the gateway opens a new connection for every request (`Upstream__PooledConnectionLifetime: "00:00:00"`), so each
   request can reach either copy, as under Aspire.
 - **Memory limits.** Each .NET service and the dashboard may use 512 MB and the web UI 128 MB, so one service cannot
-  starve the others.
+  starve the others. On a Raspberry Pi, Docker cannot enforce the limits until the memory cgroup is turned on. From
+  Kedgr 2.1.0, `kedgr doctor` warns about it with `memory_limit`, and
+  [Kedgr's user guide](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#step-1-prepare-a-server-and-set-it-up) shows the fix.
 - **The data stores' web pages.** The KurrentDB UI listens on port 2113 and RabbitMQ's management UI on port 15672,
-  at the addresses in `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`: the server's loopback in `berthy.yml`, and its
+  at the addresses in `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`: the server's loopback in `kedgr.yml`, and its
   address on the home network, `192.168.0.186`, in the `dev` overlay. KurrentDB's port also serves the database, which
   has no users, so anyone who reaches it can read and change every event. RabbitMQ's page asks for a password. Give
   them only an address on a network you trust, or keep them on the loopback and use an SSH tunnel, as
@@ -168,9 +171,12 @@ You need:
 
 - **A Linux server** with systemd, on amd64 or arm64, with a private address that your machine reaches, for example
   over [WireGuard](https://www.wireguard.com/) or [Tailscale](https://tailscale.com/). You log in with an SSH key, as
-  `root` or as a user with `sudo` that asks for no password. Berthy installs Docker there if it is missing.
-- **The Berthy CLI**, version 1.0.0 or later, on your machine. Download it from
-  [Berthy's releases](https://github.com/fredimachado/berthy/releases) and check it with `berthy version`.
+  `root` or as a user with `sudo` that asks for no password. Kedgr's user guide shows
+  [how to set up both](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#log-in-with-a-key-and-sudo-without-a-password). Kedgr installs Docker there if it is
+  missing.
+- **The Kedgr CLI**, version 2.0.0 or later, on your machine. Download it from
+  [Kedgr's releases](https://github.com/fredimachado/kedgr/releases) and check it with `kedgr version`. A few things
+  on this page need 2.1.0, on your machine and on the server. The page says so where they come up.
 - **A domain of your own, on Cloudflare.** The public addresses are hostnames under a domain you own, and Cloudflare
   must run that domain's DNS, so the tunnel can publish them. If you have no domain, buy one from any registrar, or
   from Cloudflare. Then
@@ -186,14 +192,14 @@ shows how.
 
 ## Make the manifests yours
 
-The manifests in `.berthy/` deploy the author's copy of NCafe. Three things in them belong to the author's domain,
+The manifests in `.kedgr/` deploy the author's copy of NCafe. Three things in them belong to the author's domain,
 Cloudflare account and server, and a deploy with them fails on yours. Change them before you deploy:
 
 | What | Where | Change it to |
 |---|---|---|
-| The domain, `skynet.homes` | Both overlays, `berthy.dev.yml` and `berthy.prod.yml`: the `hostnames`, the gateway's `AllowedHosts` and `Cors__AllowedOrigins__0`, and the web UI's three `*_BASE_ADDRESS` settings | Your domain |
-| The Cloudflare account | `account_id` under `ingress`, in `berthy.yml` | Your account's ID, which [Cloudflare shows how to find](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) |
-| The server's address on the home network, `192.168.0.186` | `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`, in `berthy.dev.yml` | Your server's address on a network you trust, or delete both settings to keep the pages on the server's loopback |
+| The domain, `skynet.homes` | Both overlays, `kedgr.dev.yml` and `kedgr.prod.yml`: the `hostnames`, the gateway's `AllowedHosts` and `Cors__AllowedOrigins__0`, and the web UI's three `*_BASE_ADDRESS` settings | Your domain |
+| The Cloudflare account | `account_id` under `ingress`, in `kedgr.yml` | Your account's ID, which [Cloudflare shows how to find](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) |
+| The server's address on the home network, `192.168.0.186` | `KURRENTDB_UI_ADDRESS` and `RABBITMQ_UI_ADDRESS`, in `kedgr.dev.yml` | Your server's address on a network you trust, or delete both settings to keep the pages on the server's loopback |
 
 Each overlay names the domain ten times, so replace it with one command. From the repository's root folder, with your
 domain in place of `example.com`:
@@ -201,10 +207,10 @@ domain in place of `example.com`:
 ::: code-group
 ```sh [Bash]
 perl -pi -e 's/skynet\.homes/example.com/g' \
-  .berthy/berthy.dev.yml .berthy/berthy.prod.yml
+  .kedgr/kedgr.dev.yml .kedgr/kedgr.prod.yml
 ```
 ```powershell [PowerShell]
-foreach ($file in '.berthy/berthy.dev.yml', '.berthy/berthy.prod.yml') {
+foreach ($file in '.kedgr/kedgr.dev.yml', '.kedgr/kedgr.prod.yml') {
   $text = (Get-Content $file) -replace 'skynet\.homes', 'example.com'
   Set-Content $file $text
 }
@@ -216,18 +222,19 @@ records in your zone.
 
 ## Step 1: set up the server
 
-`berthy setup` turns a bare server into a Berthy server. It deploys nothing. Preview it first: `--dry-run` connects
+`kedgr setup` turns a bare server into a Kedgr server. It deploys nothing. Preview it first: `--dry-run` connects
 over SSH and reports what it would change, without changing anything. Use your own SSH login and private address.
 
 ```sh
-berthy setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710 --dry-run
-berthy setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710
+kedgr setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710 --dry-run
+kedgr setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710
 ```
 
 Setup installs Docker if it is missing, turns on Swarm mode, installs the agent as a service listening on
 `10.0.0.5:7710` and creates the network `ncafe-dev`. It saves an admin token on your machine and a copy of the agent's
-encryption key under `~/.berthy/keys`. Keep a second copy of that key in a password manager. Without it, the secrets
-are lost if the server is.
+encryption key under `~/.kedgr/keys`. Keep a second copy of that key in a password manager. Without it, the secrets
+are lost if the server is. Kedgr's repository has a script that
+[copies the key to a Bitwarden vault](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#copy-the-key-to-a-bitwarden-vault).
 
 NCafe stops there. To try a second environment, set up `prod` the same way with `-e prod`, on the same server or
 another one.
@@ -238,23 +245,23 @@ The manifest names four secrets. At a terminal, setup already offers to set them
 
 | Secret | What it is | Who chooses it |
 |---|---|---|
-| `REDIS_PASSWORD` | Redis's password | Berthy generates it. Nobody needs to know it. |
-| `OTLP_API_KEY` | The key that the services and the collector send with their telemetry, and the dashboard checks | Berthy generates it. Nobody needs to know it. |
+| `REDIS_PASSWORD` | Redis's password | Kedgr generates it. Nobody needs to know it. |
+| `OTLP_API_KEY` | The key that the services and the collector send with their telemetry, and the dashboard checks | Kedgr generates it. Nobody needs to know it. |
 | `RABBITMQ_PASSWORD` | The password of RabbitMQ's user `ncafe` | You, because you log in to RabbitMQ's management UI with it. Use letters and digits only: it goes into a URL as it is. |
 | `CLOUDFLARE_API_TOKEN` | The Cloudflare API token from [Before you start](#before-you-start) | You |
 
 Set the missing ones. Each `set` asks for the value at a hidden prompt, so it never lands in your shell's history:
 
 ```sh
-berthy secret generate -e dev
-berthy secret set RABBITMQ_PASSWORD -e dev
-berthy secret set CLOUDFLARE_API_TOKEN -e dev
-berthy secret list -e dev
+kedgr secret generate -e dev
+kedgr secret set RABBITMQ_PASSWORD -e dev
+kedgr secret set CLOUDFLARE_API_TOKEN -e dev
+kedgr secret list -e dev
 ```
 
-Where the apps already run, Berthy won't generate a missing secret, in case a running app holds an old value. For a
+Where the apps already run, Kedgr won't generate a missing secret, in case a running app holds an old value. For a
 secret the manifest has just added, nothing does, so generate it by name with `--replace`:
-`berthy secret generate OTLP_API_KEY -e dev --replace`.
+`kedgr secret generate OTLP_API_KEY -e dev --replace`.
 
 RabbitMQ creates its user only on its first start, while its data volume is empty. Setting a new `RABBITMQ_PASSWORD`
 later changes the services' connection strings but not the password RabbitMQ checks. Change both together, or
@@ -266,18 +273,18 @@ Check the manifest, start the tunnel, then deploy everything:
 
 ::: code-group
 ```sh [Bash]
-berthy config validate -e dev
-berthy ingress apply -e dev
-berthy deploy -e dev --version aspire-dashboard=17.0.0 \
+kedgr config validate -e dev
+kedgr ingress apply -e dev
+kedgr deploy -e dev --version aspire-dashboard=17.0.0 \
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 \
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 \
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 \
   --version gateway=0.0.0-alpha.280 --version web-ui=0.0.0-alpha.280
 ```
 ```powershell [PowerShell]
-berthy config validate -e dev
-berthy ingress apply -e dev
-berthy deploy -e dev --version aspire-dashboard=17.0.0 `
+kedgr config validate -e dev
+kedgr ingress apply -e dev
+kedgr deploy -e dev --version aspire-dashboard=17.0.0 `
   --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 `
   --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 `
   --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 `
@@ -289,9 +296,12 @@ berthy deploy -e dev --version aspire-dashboard=17.0.0 `
 each after the apps it depends on, and waits for each one to be healthy. Once an app with a hostname is healthy, the
 deploy adds its route and DNS record, so each of the three hostnames goes live only when its app can answer.
 
+From Kedgr 2.1.0, a deploy that runs before `ingress apply` no longer fails. It deploys the apps, publishes no
+hostname and says so, and the next `ingress apply` publishes them.
+
 The versions above are examples. Each service's workflow tags its images with a version that
 [MinVer](https://github.com/adamralph/minver) computes from the Git history, and a service's API and worker share it.
-`berthy versions admin -e dev` lists the tags of the Admin images. The first deploy of an image app needs its version.
+`kedgr versions admin -e dev` lists the tags of the Admin images. The first deploy of an image app needs its version.
 After that, an app you leave out keeps the version it runs. The dashboard's version is the version of the Aspire
 packages in `Directory.Packages.props`. The Compose apps take no version: their Compose files name their images.
 
@@ -302,8 +312,8 @@ before it deploys.
 ## Step 4: check it
 
 ```sh
-berthy ps -e dev
-berthy ingress status -e dev
+kedgr ps -e dev
+kedgr ingress status -e dev
 ```
 
 `ps` lists the apps with their replicas, health and versions. Then open the web UI's address, such as
@@ -313,7 +323,7 @@ berthy ingress status -e dev
 ## Deploy without a domain
 
 Without a domain of your own, NCafe can still run on your server, for you alone. The `private` environment puts
-nothing on the internet and needs no Cloudflare account. Its overlay, `berthy.private.yml`, takes the tunnel out with
+nothing on the internet and needs no Cloudflare account. Its overlay, `kedgr.private.yml`, takes the tunnel out with
 `ingress: null`, gives no app a hostname, and adds one app, `proxy`. An SSH tunnel from your machine then reaches the
 web UI, the gateway and the dashboard through the proxy:
 
@@ -326,7 +336,7 @@ flowchart LR
   P --> D["aspire-dashboard"]
 ```
 
-The proxy is there because Berthy can't publish an image app's port on the server: a role's `port` is open only on the
+The proxy is there because Kedgr can't publish an image app's port on the server: a role's `port` is open only on the
 environment's network, and only managed ingress takes it further. A Compose app may publish ports, so `proxy` runs
 nginx on the network and publishes three ports on the server's loopback: 8080 for the web UI, 8081 for the gateway and
 18888 for the dashboard.
@@ -338,7 +348,7 @@ Follow the steps above with `-e private` in place of `-e dev`, and with these ch
 - **Step 1:** on a server that already runs another environment, such as `dev`, leave out `--listen`. Setup adds
   `private` beside it.
 - **Step 2:** the manifest names three secrets. There is no `CLOUDFLARE_API_TOKEN`.
-- **Step 3:** skip `berthy ingress apply`. The deploy deploys fourteen apps, the proxy after the three it serves.
+- **Step 3:** skip `kedgr ingress apply`. The deploy deploys fourteen apps, the proxy after the three it serves.
 - **Step 4:** in place of the public addresses, open the SSH tunnel, with your own SSH login and server:
 
 ::: code-group
@@ -380,16 +390,16 @@ When a change reaches `main`, the workflow of each service it touches publishes 
 an app by name:
 
 ```sh
-berthy deploy cashier -e dev --version 0.1.1-alpha.140
-berthy deploy cashier-worker -e dev --version 0.1.1-alpha.140
+kedgr deploy cashier -e dev --version 0.1.1-alpha.140
+kedgr deploy cashier-worker -e dev --version 0.1.1-alpha.140
 ```
 
-Berthy starts the new version beside the old one and moves the traffic once the new one is healthy. If it never
-becomes healthy, Berthy puts the old version back by itself. `berthy history cashier -e dev` lists the releases, and
-`berthy rollback cashier -e dev` goes back to the one before.
+Kedgr starts the new version beside the old one and moves the traffic once the new one is healthy. If it never
+becomes healthy, Kedgr puts the old version back by itself. `kedgr history cashier -e dev` lists the releases, and
+`kedgr rollback cashier -e dev` goes back to the one before.
 
-A change to a Compose file or to a data store's settings reaches the server with `berthy deploy <app> -e dev`. If it
-would recreate a data store's container, Berthy refuses until you add `--allow-recreate`. The data stays in the volume,
+A change to a Compose file or to a data store's settings reaches the server with `kedgr deploy <app> -e dev`. If it
+would recreate a data store's container, Kedgr refuses until you add `--allow-recreate`. The data stays in the volume,
 but the store is down while its container is replaced.
 
 [Deploying without downtime](/beyond/deploying) explains what runs side by side during a deploy, and what a real
@@ -397,19 +407,19 @@ system does so old and new versions get along.
 
 ## Look inside
 
-Berthy shows the apps' logs and the server's numbers, at the command line or in its terminal UI. The Aspire dashboard
-keeps the services' logs, traces and metrics. KurrentDB and RabbitMQ have web pages of their own, and `berthy exec`
+Kedgr shows the apps' logs and the server's numbers, at the command line or in its terminal UI. The Aspire dashboard
+keeps the services' logs, traces and metrics. KurrentDB and RabbitMQ have web pages of their own, and `kedgr exec`
 runs a command in any app's container.
 
 ### Read the logs
 
-`berthy logs` prints the last 100 lines an app's containers wrote:
+`kedgr logs` prints the last 100 lines an app's containers wrote:
 
 ```sh
-berthy logs cashier -e dev
-berthy logs cashier -e dev --since 10m
-berthy logs cashier-worker -e dev --follow
-berthy logs barista -e dev --tail 500 --grep "fail|error"
+kedgr logs cashier -e dev
+kedgr logs cashier -e dev --since 10m
+kedgr logs cashier-worker -e dev --follow
+kedgr logs barista -e dev --tail 500 --grep "fail|error"
 ```
 
 Each line starts with the time, in UTC, and its source: the role and the start of the container's ID. Barista runs two
@@ -429,15 +439,17 @@ replicas, so its lines come from two sources:
 | `--replica <id>` | Only one replica, by the start of its container ID, such as `68c89e`. |
 | `--role <name>` | Only one role of an image app, or one service of a Compose app. |
 
-Berthy writes `[redacted]` in place of anything that looks like a secret's value. It keeps no logs of its own: each
+Kedgr writes `[redacted]` in place of anything that looks like a secret's value. It keeps no logs of its own: each
 command reads them from Docker. To follow one order through several services, use the Aspire dashboard's traces.
+
+From Kedgr 2.1.0, the data stores' logs read the same way, by the app's name, such as `kedgr logs rabbitmq -e dev`.
 
 ### The terminal UI
 
-`berthy ui` opens a full-screen view of the environment that keeps itself up to date:
+`kedgr ui` opens a full-screen view of the environment that keeps itself up to date:
 
 ```sh
-berthy ui -e dev
+kedgr ui -e dev
 ```
 
 It has four tabs. Press `1` to `4`, or Tab, to move between them, `?` to see every key, and `q` to quit.
@@ -445,17 +457,18 @@ It has four tabs. Press `1` to `4`, or Tab, to move between them, `?` to see eve
 **Apps** lists the apps with their kind, roles, replicas (running and wanted), health and version. The arrow keys pick
 an app, Enter opens its details, such as its containers and its last deploys, and `l` follows its logs.
 
-![Berthy's terminal UI on the Apps tab: the fourteen apps of ncafe/dev with their kind, roles, replicas, health and version](/images/berthy-ui-apps.png)
+![Kedgr's terminal UI on the Apps tab: the fourteen apps of ncafe/dev with their kind, roles, replicas, health and version](/images/kedgr-ui-apps.png)
 
 **Logs** asks for an app, then follows its logs: the last 200 lines, then each new one as it comes. `f` pauses and
 resumes, `p` shows one replica's lines at a time, and `/` searches with a regular expression.
 
-![Berthy's terminal UI on the Logs tab, following Barista's API: each line has its time, its source and the message](/images/berthy-ui-logs.png)
+![Kedgr's terminal UI on the Logs tab, following Barista's API: each line has its time, its source and the message](/images/kedgr-ui-logs.png)
 
 **Server** shows the server's CPU, memory, disks, load and network, the space Docker uses, and every container, the
-busiest first.
+busiest first. From Kedgr 2.1.0 it also shows the CPU's temperature, on a server with a sensor, the number of cores and
+how long the server has been up.
 
-![Berthy's terminal UI on the Server tab: meters for CPU, memory and disks, then the containers sorted by CPU](/images/berthy-ui-server.png)
+![Kedgr's terminal UI on the Server tab: meters for CPU, memory and disks, then the containers sorted by CPU](/images/kedgr-ui-server.png)
 
 **Approvals** lists the changes that AI agents asked for and that wait for a person to approve them.
 
@@ -465,14 +478,14 @@ which you pick from a list.
 ### The Aspire dashboard
 
 The Aspire dashboard shows the services' logs, traces and metrics, as under Aspire. It runs without the AppHost, so it
-has no Resources or Console page. Berthy's agent is there too, as `berthy-agent`: the CPU, memory, disk and network of
+has no Resources or Console page. Kedgr's agent is there too, as `kedgr-agent`: the CPU, memory, disk and network of
 the server and of each container, and a log record when each operation, such as a deploy, starts and ends. A deploy
 then sits in the same list as the logs of the service it changed.
 
 The dashboard asks for a login token, and prints a link with it each time it starts. Read it from its log:
 
 ```sh
-berthy logs aspire-dashboard -e dev --tail 1000 --grep login
+kedgr logs aspire-dashboard -e dev --tail 1000 --grep login
 ```
 
 The link starts with `http://localhost:18888`. Put the dashboard's address, such as
@@ -497,18 +510,18 @@ ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
 While it is open, the KurrentDB UI is on `http://localhost:2113`, and RabbitMQ's on `http://localhost:15672`. If two
 environments share one server, their ports would collide: set `KURRENTDB_UI_PORT` and `RABBITMQ_UI_PORT` under the
 `eventstore` and `rabbitmq` apps in one overlay, and `OTEL_COLLECTOR_PORT` under `otel-collector` with the same port in
-`telemetry`'s `otlp_endpoint`, as `berthy.private.yml` does.
+`telemetry`'s `otlp_endpoint`, as `kedgr.private.yml` does.
 
 ### Run a command in a container
 
-`berthy exec` runs a command in an app's container. Use it where the operations pages use `docker compose exec`. For
+`kedgr exec` runs a command in an app's container. Use it where the operations pages use `docker compose exec`. For
 example, to list RabbitMQ's queues:
 
 ```sh
-berthy exec rabbitmq -e dev --service rabbitmq -- rabbitmqctl list_queues
+kedgr exec rabbitmq -e dev --service rabbitmq -- rabbitmqctl list_queues
 ```
 
-Berthy hides the value of every secret in what `berthy exec` prints, so it can't show you a password you have
+Kedgr hides the value of every secret in what `kedgr exec` prints, so it can't show you a password you have
 forgotten. Docker on the server can, over SSH. For example, RabbitMQ's:
 
 ```sh
@@ -520,56 +533,56 @@ That is the secret as it is now. RabbitMQ checks it unless you changed the secre
 
 ## Stop and start again
 
-To free the server for a while, stop every app and keep the data. Berthy has no single command for that, so it takes
+To free the server for a while, stop every app and keep the data. Kedgr has no single command for that, so it takes
 two loops: the services first, then the data stores and the collector they use.
 
 ::: code-group
 ```sh [Bash]
 for app in aspire-dashboard web-ui gateway admin admin-worker \
     cashier cashier-worker barista barista-worker; do
-  berthy scale "$app" -e dev --replicas 0
+  kedgr scale "$app" -e dev --replicas 0
 done
 for app in otel-collector redis rabbitmq eventstore; do
-  berthy remove "$app" -e dev --allow-recreate
+  kedgr remove "$app" -e dev --allow-recreate
 done
 ```
 ```powershell [PowerShell]
 $apps = 'aspire-dashboard', 'web-ui', 'gateway', 'admin', 'admin-worker',
   'cashier', 'cashier-worker', 'barista', 'barista-worker'
-$apps | ForEach-Object { berthy scale $_ -e dev --replicas 0 }
+$apps | ForEach-Object { kedgr scale $_ -e dev --replicas 0 }
 $stores = 'otel-collector', 'redis', 'rabbitmq', 'eventstore'
-$stores | ForEach-Object { berthy remove $_ -e dev --allow-recreate }
+$stores | ForEach-Object { kedgr remove $_ -e dev --allow-recreate }
 ```
 :::
 
-`berthy scale` with `--replicas 0` stops an image app, and the app keeps the version it runs. It works only on image
-apps, so the four Compose apps come down with `berthy remove`. Without `--volumes`, `remove` keeps their volumes, so
-KurrentDB, RabbitMQ and Redis keep their data. It asks for `--allow-recreate` only because Berthy knows those three
+`kedgr scale` with `--replicas 0` stops an image app, and the app keeps the version it runs. It works only on image
+apps, so the four Compose apps come down with `kedgr remove`. Without `--volumes`, `remove` keeps their volumes, so
+KurrentDB, RabbitMQ and Redis keep their data. It asks for `--allow-recreate` only because Kedgr knows those three
 hold data. The tunnel's connector keeps running, and the three hostnames show a Cloudflare error page until the apps
 are back.
 
 To start again, deploy everything, with no versions:
 
 ```sh
-berthy deploy -e dev
+kedgr deploy -e dev
 ```
 
 The Compose apps start on the volumes they kept, and each image app comes back at the version it ran, with the
 replicas the manifest gives it. To bring back one image app alone, scale it up to its count again:
 
 ```sh
-berthy scale barista -e dev --replicas 2
+kedgr scale barista -e dev --replicas 2
 ```
 
 ## Start over with empty data
 
-`berthy destroy` removes everything Berthy created in an environment, and with `--volumes` the data too. It keeps the
+`kedgr destroy` removes everything Kedgr created in an environment, and with `--volumes` the data too. It keeps the
 secrets. The three stores must be reset together, as [Reset and rebuild data](/operations/reset) explains, and this
 resets all of them. Read the plan before you run it for real, because the data cannot come back:
 
 ```sh
-berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --dry-run
-berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate
+kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --dry-run
+kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate
 ```
 
 Then repeat [Step 3](#step-3-deploy), versions included. RabbitMQ creates its user again with the stored password.
@@ -581,29 +594,29 @@ When you no longer need an environment, three steps take it off the server and o
 ::: warning This deletes the data
 `--volumes` deletes the apps' volumes: every event in KurrentDB, every message in RabbitMQ and everything in Redis.
 That is fine for NCafe, whose data is only there to try it out. For a project whose data matters, back it up first.
-Berthy can do that: a `backups` entry in the manifest sends a volume, or the output of a command such as a database
-dump, to an S3-compatible bucket. `berthy backup run <name> -e dev` runs one, `berthy restore` brings it back, and
-`berthy docs` describes the keys.
+Kedgr can do that: a `backups` entry in the manifest sends a volume, or the output of a command such as a database
+dump, to an S3-compatible bucket. `kedgr backup run <name> -e dev` runs one, `kedgr restore` brings it back, and
+`kedgr docs` describes the keys.
 :::
 
-First, remove everything Berthy created for the environment. Read the plan before you run it for real:
+First, remove everything Kedgr created for the environment. Read the plan before you run it for real:
 
 ```sh
-berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel --dry-run
-berthy destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
+kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel --dry-run
+kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
 ```
 
 That removes the thirteen apps and their volumes, the routes and DNS records of the three public hostnames, the
-tunnel's connector, and, because of `--tunnel`, the Cloudflare Tunnel itself. It keeps the secrets, Berthy's state and
+tunnel's connector, and, because of `--tunnel`, the Cloudflare Tunnel itself. It keeps the secrets, Kedgr's state and
 history, and the shared network.
 
 Then delete the four secrets:
 
 ```sh
-berthy secret delete REDIS_PASSWORD -e dev
-berthy secret delete OTLP_API_KEY -e dev
-berthy secret delete RABBITMQ_PASSWORD -e dev
-berthy secret delete CLOUDFLARE_API_TOKEN -e dev
+kedgr secret delete REDIS_PASSWORD -e dev
+kedgr secret delete OTLP_API_KEY -e dev
+kedgr secret delete RABBITMQ_PASSWORD -e dev
+kedgr secret delete CLOUDFLARE_API_TOKEN -e dev
 ```
 
 The Cloudflare API token still works at Cloudflare. If nothing else uses it, delete it on Cloudflare's API Tokens page.
@@ -611,23 +624,143 @@ The Cloudflare API token still works at Cloudflare. If nothing else uses it, del
 Last, take the environment off the server, with its state:
 
 ```sh
-berthy setup --remove -e dev --host ops@10.0.0.5 --purge --dry-run
-berthy setup --remove -e dev --host ops@10.0.0.5 --purge
+kedgr setup --remove -e dev --host ops@10.0.0.5 --purge --dry-run
+kedgr setup --remove -e dev --host ops@10.0.0.5 --purge
 ```
 
-Berthy refuses this for the last environment on a server, and it has no command that uninstalls its agent. If `dev` is
+Kedgr refuses this for the last environment on a server, and it has no command that uninstalls its agent. If `dev` is
 the only environment there, the agent and its record of `dev` stay on the server.
+
+## Generate the manifest from the AppHost
+
+NCafe is described twice. The [AppHost](/run/aspire) says in C# which programs run on your machine, which data stores
+each one needs and in which order they start. `.kedgr/kedgr.yml` says the same things again, by hand, for the server.
+When a service is added, both must change, and only a reviewer notices if they drift apart.
+
+[`Kedgr.Aspire.Hosting`](https://github.com/fredimachado/kedgr-aspire) is a NuGet package for the AppHost that removes
+the second description. It writes the base manifest from the Aspire app model, and lets Aspire's own commands deploy
+it through the Kedgr CLI. NCafe does not use it: its manifests are written by hand, and its images come from each
+service's workflow. This section shows what the package does and what would change with it.
+
+### What it adds
+
+The package needs Aspire 17, which NCafe uses, and Kedgr 2.0.0 or later. It teaches three commands of the
+[Aspire CLI](https://aspire.dev/get-started/install-cli/) about Kedgr:
+
+| Command | What it does |
+|---|---|
+| `aspire publish -o .kedgr` | Writes `kedgr.yml` and one `compose/<app>.yml` for each Compose app into the folder. It never calls Kedgr. |
+| `aspire deploy -o .kedgr` | Builds and pushes the image of every image app, then runs `kedgr deploy` with the digest of each image it pushed. |
+| `aspire destroy` | Shows the plan of `kedgr destroy`, asks, and then removes the environment's apps. The volumes stay unless the AppHost calls `WithDestroyVolumes()`. |
+
+Everything else stays with the Kedgr CLI: setup, secrets, ingress, logs, rollback, the terminal UI, and a deploy of
+one app alone.
+
+### How you use it
+
+Add the package to the AppHost project:
+
+```sh
+dotnet add package Kedgr.Aspire.Hosting
+```
+
+Then name the registry the images go to, the Kedgr project and the environment to deploy to. For NCafe it would be:
+
+```csharp
+#pragma warning disable ASPIRECOMPUTE003 // experimental in Aspire 17
+builder.AddContainerRegistry("registry", "ghcr.io", "fredimachado");
+#pragma warning restore ASPIRECOMPUTE003
+
+builder.AddKedgrProject("ncafe")
+    .WithDeployment(builder.Configuration["Kedgr:Environment"] ?? "dev");
+```
+
+The rest of the AppHost stays as it is. From the AppHost's folder, publish and check the result:
+
+```sh
+aspire publish -o .kedgr
+kedgr config validate -e dev --manifest-dir .kedgr
+```
+
+Each generated file starts with a comment that says so, and the next publish overwrites it, so you never edit one.
+You commit them, like any other manifest. The overlays, `kedgr.<environment>.yml`, are still yours to write, and the
+package never touches a file without that comment. A deploy stops if the environment's overlay is missing.
+
+### How the AppHost becomes a manifest
+
+| In the AppHost | In the generated manifest |
+|---|---|
+| `AddKedgrProject("ncafe")` | `project: ncafe` |
+| A resource that Aspire builds, such as a .NET project | An image app with one role: `web` when it has an HTTP endpoint, `worker` when it has none |
+| A resource that Aspire pulls, such as `AddRabbitMQ` or `AddRedis` | A Compose app with a generated Compose file, marked `stateful: true` when it mounts a volume |
+| A secret parameter | A Kedgr secret. One that Aspire generates becomes a secret that `kedgr setup` generates. |
+| A connection string built from a secret | An `env.template` entry with `${SECRET}` in it |
+| A reference to another resource's endpoint | Its address on the environment's network: `<app>-<role>` for an image app, the app's name for a Compose app |
+| `WaitFor` | `depends_on` |
+| `WithHttpHealthCheck` or a readiness probe | The role's `readiness.path` |
+
+Some keys are never generated, because they differ from one environment to the next: `protected`, `replicas`,
+`resources`, `hostnames`, `ingress`, `backups`, alerts, jobs, migrations and hooks. They go in the overlays.
+
+Kedgr refuses to deploy an image role with no health check. The images .NET builds have none, and the package writes
+none by itself. You set one in the AppHost, for example:
+
+```csharp
+builder.AddKedgrProject("ncafe")
+    .WithDeployment(builder.Configuration["Kedgr:Environment"] ?? "dev")
+    .ConfigureManifest(manifest =>
+        manifest.Apps["gateway"].Roles["web"].Health = new() { Uptime = "20s" });
+```
+
+### With and without the package
+
+| | By hand, as NCafe does | With `Kedgr.Aspire.Hosting` |
+|---|---|---|
+| Where the apps are described | Twice: the AppHost for your machine, `kedgr.yml` for the server | Once, in the AppHost. `kedgr.yml` is generated from it. |
+| Adding a service or a data store | Change both, and keep them in step by review | Change the AppHost and publish again |
+| A stale manifest | Nothing notices | An optional CI step, `aspire do publish-and-diff`, fails when the committed files no longer match the AppHost |
+| The data stores' Compose files | Written by hand, in `.kedgr/compose/` | Generated from the Aspire resources |
+| Hostnames, replicas, memory limits, ingress | In `kedgr.yml` and the overlays | In the overlays only, by hand as before |
+| Health checks | A `health` block on each role | Set in the AppHost with `ConfigureManifest` |
+| Who builds the images | Each service's GitHub workflow, tagged with its MinVer version | `aspire deploy`, on the machine or CI job that runs it |
+| What a deploy names | The version tag you choose for each app | The digest of each image just pushed, for every image app at once |
+| Deploying one app, or a dry run | `kedgr deploy cashier -e dev --version …` | Not through `aspire deploy`. Use the Kedgr CLI. |
+
+The package fits best when the AppHost is already the place where the system is described, and when one pipeline may
+build and deploy everything together. Writing the manifest by hand keeps every key in sight and lets each service
+ship on its own, at the cost of saying things twice.
+
+### What would change in NCafe
+
+Moving NCafe to the package would be more than a new package reference:
+
+- **App names.** Each project becomes an image app with the same name. Its role is `web`, because every NCafe
+  program, the workers included, has an HTTP endpoint. Today's app `admin` with the role `api` would be the app
+  `admin-api` with the role `web`, known on the network as `admin-api-web`. The
+  gateway finds the APIs by the names `admin-api`, `cashier-api` and `barista-api` today, through
+  [DNS](/services/gateway#how-the-gateway-finds-the-services). It would get their new addresses from the references in
+  the AppHost instead, as it does under Aspire. `PublishAsKedgrApp(role: …)` gives a role another name.
+- **Health checks.** The AppHost's `WithHttpHealthCheck("/alive")` would become `readiness.path: /alive`. The services
+  answer `/alive` only in `Development`, and the manifest runs them in `Production`, where the checks call `/healthz`.
+  One of the two would have to change.
+- **Two Barista copies.** `WithReplicas(2)` is not carried over, because `replicas` is never generated. It would move
+  to the overlays.
+- **The dashboard, the collector and the proxy.** None of them is in the AppHost, because Aspire brings its own
+  dashboard. They would be added to the AppHost as containers, or stay in hand-written files.
+- **Images and versions.** `aspire deploy` builds and pushes the images itself and deploys them by digest. The images
+  and version tags that the services' workflows publish would no longer be what the server runs.
 
 <div class="deeper">
 
-**Go deeper:** [Try it out](/run/try-it) takes you through an order. Berthy's
-[user guide](https://github.com/fredimachado/berthy/blob/main/docs/user-guide.md) explains every command and manifest
-key, and `berthy docs` prints the manifest reference.
+**Go deeper:** [Try it out](/run/try-it) takes you through an order. Kedgr's
+[user guide](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md) explains every command and manifest
+key, and `kedgr docs` prints the manifest reference.
 
 </div>
 
 ## Learn more
 
-- Berthy, [website](https://berthy.pages.dev/) and [user guide](https://github.com/fredimachado/berthy/blob/main/docs/user-guide.md)
+- Kedgr, [website](https://kedgr.pages.dev/) and [user guide](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md)
+- Kedgr, [Kedgr.Aspire.Hosting](https://github.com/fredimachado/kedgr-aspire), the package on [NuGet](https://www.nuget.org/packages/Kedgr.Aspire.Hosting)
 - Docker, [Swarm mode overview](https://docs.docker.com/engine/swarm/)
 - Cloudflare, [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/)

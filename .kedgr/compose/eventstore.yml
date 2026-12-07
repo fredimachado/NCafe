@@ -1,5 +1,5 @@
-# KurrentDB, the event store. Berthy deploys this file as the Compose app "eventstore".
-# Every service keeps its events here, so berthy.yml marks the app stateful.
+# KurrentDB, the event store. Kedgr deploys this file as the Compose app "eventstore".
+# Every service keeps its events here, so kedgr.yml marks the app stateful.
 services:
   eventstore:
     image: docker.kurrent.io/kurrent-latest/kurrentdb:26.1.1
@@ -14,7 +14,7 @@ services:
       # Keeps the web UI's stream browser working.
       KURRENTDB_ENABLE_ATOM_PUB_OVER_HTTP: "true"
     ports:
-      # The web UI, on the address berthy.yml or an overlay gives: the server's loopback, or one of its private
+      # The web UI, on the address kedgr.yml or an overlay gives: the server's loopback, or one of its private
       # addresses.
       - "${KURRENTDB_UI_ADDRESS}:${KURRENTDB_UI_PORT}:2113"
     volumes:
@@ -40,8 +40,8 @@ volumes:
   data:
   logs:
 
-# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+# The environment's network, which kedgr setup created. Kedgr writes its name to the Compose .env file.
 networks:
   ncafe:
     external: true
-    name: ${BERTHY_NETWORK}
+    name: ${KEDGR_NETWORK}

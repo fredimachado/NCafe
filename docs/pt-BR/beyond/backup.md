@@ -7,14 +7,14 @@ armazenamento volta de um backup mais antigo. Ela termina com alta disponibilida
 servidores, para que perder um não pare nada.
 :::
 
-## O livro de pedidos e o quadro branco {#the-order-book-and-the-whiteboard}
+## O caderno de pedidos e o quadro branco {#the-order-book-and-the-whiteboard}
 
-Um café mantém um livro de pedidos onde cada venda é anotada, e um quadro branco copiado dele. Se alguém apaga o quadro,
-basta copiá-lo de novo do livro. Se o livro pega fogo, o quadro não o traz de volta, e ninguém sabe o que foi vendido
+Um café mantém um caderno de pedidos onde cada venda é anotada, e um quadro branco copiado dele. Se alguém apaga o quadro,
+basta copiá-lo de novo do caderno. Se o caderno pega fogo, o quadro não o traz de volta, e ninguém sabe o que foi vendido
 nem quem pagou.
 
-Por isso o café guarda uma fotocópia do livro em outro lugar. Isso é um **backup**. Se o café não pode fechar nem por
-uma hora, ele mantém dois livros em dia o tempo todo, para que qualquer um siga sozinho. Isso é **alta
+Por isso o café guarda uma fotocópia do caderno em outro lugar. Isso é um **backup**. Se o café não pode fechar nem por
+uma hora, ele mantém dois cadernos em dia o tempo todo, para que qualquer um siga sozinho. Isso é **alta
 disponibilidade**.
 
 ## O que cada armazenamento guarda {#what-each-store-holds}
@@ -25,7 +25,7 @@ para os outros.
 
 | Armazenamento | O que ele guarda | Se ele se perde |
 |---|---|---|
-| KurrentDB | Todo evento de todo serviço, e a posição de cada relay do outbox | Vai tudo embora. Este é o livro de pedidos. |
+| KurrentDB | Todo evento de todo serviço, e a posição de cada relay do outbox | Vai tudo embora. Este é o caderno de pedidos. |
 | Redis, modelos de leitura projetados | As listas que as telas mostram, com seus checkpoints | Os workers reconstroem tudo a partir do KurrentDB. |
 | Redis, `cashier:product` | A cópia do cardápio no Cashier, feita a partir das mensagens do Admin | Ela não se reconstrói sozinha. Alguém precisa fazer o relay do Admin enviar todos os produtos de novo. |
 | RabbitMQ | Mensagens que foram enviadas e ainda não foram tratadas | Essas mensagens se perdem. Elas podem ser enviadas de novo a partir dos eventos. |
@@ -77,7 +77,7 @@ backup.
 Restaure o KurrentDB a partir do backup de ontem à noite, e todo evento desde então desaparece. O resto do mundo não
 voltou junto.
 
-- **O Redis está à frente.** Os checkpoints no Redis apontam para depois do fim restaurado dos category streams. Os
+- **O Redis está à frente.** Os checkpoints no Redis apontam para depois do fim restaurado dos streams de categoria. Os
   eventos novos ganham posições que os checkpoints já cobrem, então as projeções os pulam, e as listas ficam erradas sem
   nenhum erro. Depois de restaurar o KurrentDB, esvazie o Redis, deixe as projeções reconstruírem e recupere o cardápio
   do Cashier.
@@ -86,14 +86,14 @@ voltou junto.
   sobre ele, como um pedido de que nunca ouviu falar.
 - **Versões se repetem.** O Cashier guarda a maior versão que já viu de cada produto. Se o Admin perdeu suas duas
   últimas edições do latte, a próxima edição ganha uma versão que o Cashier já tem, e o Cashier a ignora.
-- **O dinheiro já se moveu.** A empresa de pagamento cobrou e reembolsou cartões de pedidos que não existem mais no
+- **O dinheiro já se moveu.** O provedor de pagamento cobrou e reembolsou cartões de pedidos que não existem mais no
   NCafe. Nada dentro do NCafe consegue encontrar esses casos.
 
-Alguns hábitos do NCafe amenizam isso. As mensagens levam o id do evento como `MessageId`, e os handlers ignoram uma
-segunda cópia. Se `OrderChargeRequested` sobreviveu mas a resposta se perdeu, o próximo **Take payment** envia a mesma
-[chave de idempotência](/pt-BR/services/cashier/payment#idempotency-keys), e uma empresa de pagamento que a respeita
-devolve sua primeira resposta em vez de cobrar de novo. O resto precisa de **conciliação**: comparar os registros do
-NCafe com a lista de cobranças da empresa de pagamento, um a um, e corrigir cada diferença à mão ou com um script.
+Alguns hábitos do NCafe amenizam isso. Todo handler decide a partir do estado que já guardou, então uma segunda cópia
+de uma mensagem não muda nada. Se `OrderChargeRequested` sobreviveu mas a resposta se perdeu, o próximo **Take payment** envia a mesma
+[chave de idempotência](/pt-BR/services/cashier/payment#idempotency-keys), e um provedor de pagamento que a respeita
+devolve sua primeira resposta em vez de cobrar de novo. O resto precisa de **reconciliação**: comparar os registros do
+NCafe com a lista de cobranças do provedor de pagamento, um a um, e corrigir cada diferença à mão ou com um script.
 
 Num sistema de verdade, muitas vezes cada serviço tem seu próprio banco. Restaurar um deles para um ponto anterior faz
 ele discordar de todos os outros serviços, então as equipes se esforçam muito para nunca restaurar um serviço sozinho.
@@ -139,9 +139,9 @@ confira se os pedidos estão lá. Cronometre também: esse tempo é o seu RTO de
 
 ## Onde o NCafe está hoje {#where-ncafe-stands-today}
 
-- Cada armazenamento é um único servidor. O manifesto do [Berthy](/pt-BR/run/berthy) roda o KurrentDB com
+- Cada armazenamento é um único servidor. O manifesto do [Kedgr](/pt-BR/run/kedgr) roda o KurrentDB com
   `KURRENTDB_CLUSTER_SIZE: "1"`, um nó de RabbitMQ e um servidor de Redis.
-- Cada armazenamento guarda seus dados num volume do Docker. O Berthy marca os três armazenamentos como `stateful` e
+- Cada armazenamento guarda seus dados num volume do Docker. O Kedgr marca os três armazenamentos como `stateful` e
   mantém seus volumes, a não ser que você passe `--volumes`.
 - Nada faz backup. Perder o volume do KurrentDB perde todos os eventos.
 

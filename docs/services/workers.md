@@ -147,9 +147,9 @@ A **health check** is an endpoint that a tool can call to ask "are you running?"
 
 Both exist only when the program runs in the `Development` environment. The launch profiles and the Compose file
 `.env-local` set that. Like the APIs and the gateway, each worker also answers `/healthz` with `OK` in every
-environment. [Berthy](/run/berthy) runs the workers in `Production`, so its container health checks call `/healthz`.
+environment. [Kedgr](/run/kedgr) runs the workers in `Production`, so its container health checks call `/healthz`.
 
-| Worker | Run it yourself | Aspire | Docker Compose | Berthy |
+| Worker | Run it yourself | Aspire | Docker Compose | Kedgr |
 |---|---|---|---|---|
 | `admin-worker` | http://localhost:5015 | Port on the dashboard, health from `/alive` | Port 8080 inside the container, not published | Port 8080 inside the container, health from `/healthz` |
 | `cashier-worker` | http://localhost:5025 | Port on the dashboard, health from `/alive` | Port 8080 inside the container, not published | Port 8080 inside the container, health from `/healthz` |

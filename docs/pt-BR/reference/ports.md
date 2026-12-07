@@ -75,8 +75,8 @@ do AppHost define os endereços do próprio painel. O `aspire run` mostra o link
 | `https` | `https://localhost:17129` | `https://localhost:21182` | `https://localhost:22264` |
 | `http` | `http://localhost:15064` | `http://localhost:19224` | `http://localhost:20043` |
 
-No [Berthy](/pt-BR/run/berthy), o painel roda como o app `aspire-dashboard`. A página dele escuta na `18888`, que o
-túnel publica, e os serviços mandam OTLP por gRPC para `aspire-dashboard-web:18889`. O agente do Berthy manda a sua
+No [Kedgr](/pt-BR/run/kedgr), o painel roda como o app `aspire-dashboard`. A página dele escuta na `18888`, que o
+túnel publica, e os serviços mandam OTLP por gRPC para `aspire-dashboard-web:18889`. O agente do Kedgr manda a sua
 própria telemetria para o app `otel-collector` no loopback do servidor, porta `4318`.
 
 ## Caminhos que todo serviço responde {#paths-every-service-answers}
@@ -90,7 +90,7 @@ própria telemetria para o app `otel-collector` no loopback do servidor, porta `
 | `/config.json` | A web UI | Sempre. Ele informa à página o endereço do gateway para cada serviço. |
 
 As configurações na sua máquina rodam os serviços em `Development`. Abra o Swagger no endereço próprio de cada API, não
-pelo gateway. O [Berthy](/pt-BR/run/berthy) os roda em `Production`, então as verificações de saúde dele chamam `/healthz`.
+pelo gateway. O [Kedgr](/pt-BR/run/kedgr) os roda em `Production`, então as verificações de saúde dele chamam `/healthz`.
 
 ## Caminhos do gateway {#gateway-paths}
 
@@ -120,8 +120,8 @@ próprios.
   [Dados e senhas](/pt-BR/run/aspire#data-and-passwords) explica onde o Aspire as guarda.
 - O KurrentDB roda em modo inseguro (`KURRENTDB_INSECURE=true` no Compose), que desliga TLS, autenticação e
   autorização. As connection strings dele terminam em `tls=false` e não levam usuário.
-- Uma publicação com o [Berthy](/pt-BR/run/berthy) roda num servidor, então não usa esses logins. O usuário do RabbitMQ
-  é `ncafe`, com a senha guardada em `RABBITMQ_PASSWORD`, e o Redis pede o `REDIS_PASSWORD`, que o Berthy gera. Nada tem
+- Uma publicação com o [Kedgr](/pt-BR/run/kedgr) roda num servidor, então não usa esses logins. O usuário do RabbitMQ
+  é `ncafe`, com a senha guardada em `RABBITMQ_PASSWORD`, e o Redis pede o `REDIS_PASSWORD`, que o Kedgr gera. Nada tem
   porta no endereço público do servidor: a web UI e o gateway têm hostnames públicos, e as interfaces do KurrentDB e do
   RabbitMQ escutam no loopback do servidor.
 

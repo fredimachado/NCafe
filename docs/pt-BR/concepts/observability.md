@@ -3,7 +3,7 @@
 ::: tip Em resumo
 Observabilidade quer dizer que você consegue ver o que um sistema em execução está fazendo a partir dos logs, métricas
 e traces que ele informa. Os serviços do NCafe informam os três pelo OpenTelemetry, e o painel do Aspire os mostra, na
-sua máquina e no servidor onde o [Berthy](/pt-BR/run/berthy) publica. O NCafe também leva um único trace desde a
+sua máquina e no servidor onde o [Kedgr](/pt-BR/run/kedgr) publica. O NCafe também leva um único trace desde a
 requisição ao Cashier, passando pelo KurrentDB e pelo RabbitMQ, até o Barista, para você acompanhar um pedido por três
 programas.
 :::
@@ -67,7 +67,7 @@ um pequeno projeto compartilhado, para que todos os serviços informem do mesmo 
 O [Aspire](/pt-BR/run/aspire), a ferramenta que inicia todo o NCafe na sua máquina, define
 `OTEL_EXPORTER_OTLP_ENDPOINT` para cada serviço que inicia e o aponta para o seu painel. Ele também define
 `OTEL_SERVICE_NAME` e um `service.instance.id`, para o painel conseguir distinguir as duas cópias do Barista. O
-manifesto do [Berthy](/pt-BR/run/berthy) define as mesmas variáveis e as aponta para um painel que roda sozinho. Com
+manifesto do [Kedgr](/pt-BR/run/kedgr) define as mesmas variáveis e as aponta para um painel que roda sozinho. Com
 Docker Compose ou `dotnet run`, nada define o endpoint, então os serviços não exportam nada.
 
 Os pacotes de cliente do Aspire para RabbitMQ e KurrentDB acrescentam spans próprios, por exemplo quando o cliente do
@@ -177,8 +177,8 @@ próprias mensagens viajam.
 Com o Aspire, o painel mostra os três sinais. [Olhe por dentro](/pt-BR/run/look-inside#follow-one-order-in-a-trace)
 mostra como encontrar o trace de um pedido e ler os seus spans.
 
-No servidor, o Berthy roda o mesmo painel, que também mostra as métricas do próprio Berthy e um registro de cada
-publicação. [Publique com o Berthy](/pt-BR/run/berthy#the-aspire-dashboard) mostra como abri-lo.
+No servidor, o Kedgr roda o mesmo painel, que também mostra as métricas do próprio Kedgr e um registro de cada
+publicação. [Publique com o Kedgr](/pt-BR/run/kedgr#the-aspire-dashboard) mostra como abri-lo.
 
 Com Docker Compose ou `dotnet run`, os serviços não enviam nada.
 [Rode cada parte por conta própria](/pt-BR/run/standalone#why-there-is-no-telemetry-here) mostra como apontá-los para o painel
@@ -203,11 +203,11 @@ Como o NCafe fala OpenTelemetry, isso é uma mudança de configuração, não de
   o Collector decide para onde os dados vão. Trocar de ferramenta depois significa mudar a configuração do Collector,
   não cada serviço.
 - **Qualquer backend.** Os mesmos traces podem ir para o [Jaeger](https://www.jaegertracing.io/) ou o Grafana Tempo,
-  as métricas para o Prometheus, os logs para o Loki, ou os três para um serviço pronto como Azure Monitor, Honeycomb
+  as métricas para o Prometheus, os logs para o Loki, ou os três para um serviço hospedado como Azure Monitor, Honeycomb
   ou Datadog. Todos leem OTLP.
 - **Nomes compartilhados.** As
   [convenções semânticas](https://opentelemetry.io/docs/specs/semconv/) do OpenTelemetry fixam os nomes de tags comuns,
-  como `http.request.method` ou `messaging.destination`. Os spans próprios do NCafe usam essas convenções, e é por isso
+  como `http.request.method` ou `messaging.system`. Os spans próprios do NCafe usam essas convenções, e é por isso
   que o painel sabe que o span do relay é de mensageria e o mostra com `MSG` na frente. Qualquer outra ferramenta lê
   esses nomes do mesmo jeito.
 - **Amostragem.** Um sistema movimentado gera muito mais traces do que alguém consegue ler. A **amostragem na cabeça**

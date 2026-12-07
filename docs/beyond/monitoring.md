@@ -64,8 +64,8 @@ HTTP endpoint every few seconds.
   could count declines. NCafe has none of this.
 - **RabbitMQ.** Its [Prometheus plugin](https://www.rabbitmq.com/docs/prometheus) serves metrics over HTTP on port
   15692. The per-queue numbers, such as `rabbitmq_detailed_queue_messages_ready` and
-  `rabbitmq_detailed_queue_consumers`, come from `/metrics/detailed` or `/metrics/per-object`. Every dead-letter queue's
-  name ends in `.dead-letter`, so one query can cover all eight.
+  `rabbitmq_detailed_queue_consumers`, come from `/metrics/detailed`, which returns only the metric families you ask
+  for. Every dead-letter queue's name ends in `.dead-letter`, so one query can cover all eight.
 - **KurrentDB.** It serves [Prometheus metrics](https://docs.kurrent.io/server/v26.0/diagnostics/metrics.html) at
   `/metrics`. With persistent subscription statistics turned on, `kurrentdb_persistent_sub_parked_messages` counts
   parked events for each group, such as `cashier-outbox-relay`.
@@ -95,7 +95,7 @@ starts and restarts containers, asks three different questions, called **probes*
 
 | Probe | The question | What happens on "no" |
 |---|---|---|
-| Liveness | Is this program stuck for good? | Kill it and start a new one. |
+| Liveness | Is this program still working? | Kill it and start a new one. |
 | Readiness | Can it take work right now? | Send it no traffic until it says yes. Do not restart it. |
 | Startup | Has it finished starting? | Wait, and hold the other two probes back until it has. |
 
@@ -114,7 +114,7 @@ register one check of their own, `self`, tagged `live`, which always answers hea
   KurrentDB, RabbitMQ and Redis add by default, each of which tries to reach its store. So `/health` behaves like a
   readiness check. The gateway uses none of those clients, so its `/health` checks only `self`.
 - Both are mapped only in the `Development` environment. Each program also maps `/healthz`, which always answers `OK`.
-  The [Berthy](/run/berthy) manifest runs the services in `Production` and points each container's health check at
+  The [Kedgr](/run/kedgr) manifest runs the services in `Production` and points each container's health check at
   `/healthz`.
 
 Under Aspire, `cashier-api` and the three workers are checked on `/alive`, and `WaitFor` holds `admin-worker` and

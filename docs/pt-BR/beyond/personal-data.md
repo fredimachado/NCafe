@@ -8,10 +8,10 @@ guarda o nome hoje. Não é orientação jurídica: uma empresa de verdade pergu
 ela.
 :::
 
-## Um nome em cada página do livro {#a-name-on-every-page-of-the-book}
+## Um nome em cada página do caderno {#a-name-on-every-page-of-the-book}
 
-O caixa escreve "Ana, um latte" no livro de pedidos. O barista copia o nome numa comanda, e o quadro da retirada também
-o mostra. Um mês depois, a Ana pede que o café a esqueça. Apagar o nome dela do quadro é fácil. Mas o livro de pedidos
+O caixa escreve "Ana, um latte" no caderno de pedidos. O barista copia o nome numa comanda, e o quadro da retirada também
+o mostra. Um mês depois, a Ana pede que o café a esqueça. Apagar o nome dela do quadro é fácil. Mas o caderno de pedidos
 é escrito à caneta, e o café prometeu a si mesmo nunca arrancar uma página.
 
 O [event sourcing](/pt-BR/concepts/event-sourcing) faz a mesma promessa: guarda cada evento para sempre e nunca edita
@@ -115,7 +115,7 @@ Estes são todos os lugares por onde o nome passa:
 | Onde | O que guarda o nome |
 |---|---|
 | KurrentDB, Cashier | `OrderPlaced` em cada stream `order-…`, como `Customer.Name`. `$ce-order` aponta para ele. |
-| RabbitMQ | `OrderPlacedMessage.CustomerName`, na fila do Barista e, se falhou, na fila de dead letter dela. |
+| RabbitMQ | `OrderPlacedMessage.CustomerName`, na fila do Barista e, se falhou, na fila de dead letters dela. |
 | KurrentDB, Barista | O próprio `OrderPlaced` do Barista em cada stream `baristaOrder-…`, como `Customer`. |
 | Modelos de leitura no Redis | `CustomerName` em `cashier:order` e `barista:baristaOrder`. As projeções só criam e atualizam, então todo pedido fica. |
 | Atualizações ao vivo do Barista | O `Order` enviado às telas do Barista pelo SignalR tem `Customer`. Entre as duas cópias do Barista ele passa pelo Redis, que não o guarda. |
@@ -123,7 +123,7 @@ Estes são todos os lugares por onde o nome passa:
 | Traces | O span de publicação do relay e o span de recebimento do consumidor têm uma tag `message` com a mensagem inteira em texto. |
 | Telas | A lista Orders do Cashier, o quadro Pickup, a página Barista e os seus avisos, como "Couldn't cancel Ana's order". |
 
-No [Aspire](/pt-BR/run/aspire) e no [Berthy](/pt-BR/run/berthy), os logs e os traces vão para o dashboard do Aspire. No
+No [Aspire](/pt-BR/run/aspire) e no [Kedgr](/pt-BR/run/kedgr), os logs e os traces vão para o painel do Aspire. No
 Docker Compose nada é exportado, e os logs ficam na saída de console de cada contêiner. O NCafe não faz backups.
 
 `OrderChargeRequested` também guarda o token de pagamento que a maquininha deu. Não é um número de cartão, mas uma
@@ -152,7 +152,7 @@ Se o NCafe fosse um café de verdade, as primeiras mudanças seriam:
 <div class="deeper">
 
 **Para ir mais fundo:** [Por que eventos nunca são alterados](/pt-BR/concepts/event-sourcing#why-events-are-never-changed)
-explica a promessa que esta página contorna, e [Segurança num sistema real](/pt-BR/beyond/security) trata de quem pode
+explica a promessa que esta página contorna, e [Segurança num sistema de verdade](/pt-BR/beyond/security) trata de quem pode
 ler os dados, para começo de conversa.
 
 </div>

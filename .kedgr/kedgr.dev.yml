@@ -1,7 +1,7 @@
 # The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes and the Aspire
 # dashboard at ncafe-dashboard-dev.skynet.homes.
 # The domain and the server's address below are those of NCafe's author. To deploy your own copy, change them, as
-# "Make the manifests yours" on the "Deploy with Berthy" page shows.
+# "Make the manifests yours" on the "Deploy with Kedgr" page shows.
 apps:
   # The data stores' web pages listen on the server's address on the home network, so they open from any machine there:
   # the KurrentDB UI at http://192.168.0.186:2113 and RabbitMQ's at http://192.168.0.186:15672. Put your server's
@@ -28,7 +28,7 @@ apps:
         hostnames: [ncafe-api-dev.skynet.homes]
     env:
       plain:
-        # The public hostname, the network alias that Berthy's deploy check calls, and the health check's address.
+        # The public hostname, the network alias that Kedgr's deploy check calls, and the health check's address.
         AllowedHosts: "ncafe-api-dev.skynet.homes;gateway-web;localhost;127.0.0.1"
         Cors__AllowedOrigins__0: https://ncafe-dev.skynet.homes
 

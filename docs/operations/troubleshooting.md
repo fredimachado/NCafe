@@ -20,12 +20,12 @@ drinks come out. So check first which parts are up:
   ```
 
 - When you [run the pieces yourself](/run/standalone), each program logs to its own terminal.
-- Under [Berthy](/run/berthy), list the apps and read one's log, or search every service's logs in the
-  [Aspire dashboard](/run/berthy#the-aspire-dashboard):
+- Under [Kedgr](/run/kedgr), list the apps and read one's log, or search every service's logs in the
+  [Aspire dashboard](/run/kedgr#the-aspire-dashboard):
 
   ```sh
-  berthy ps -e dev
-  berthy logs cashier-worker -e dev --since 10m
+  kedgr ps -e dev
+  kedgr logs cashier-worker -e dev --since 10m
   ```
 
 [What happens when a part fails](/operations/failures) explains what each stopped part does to the café.
@@ -135,7 +135,7 @@ gateway is down, each screen shows its own loading error instead.
   | Standalone | `http://localhost:5173` |
   | Docker Compose | `http://localhost:5000` and `http://localhost:5173` |
   | Aspire | The `web-ui` endpoint, set by the AppHost |
-  | Berthy | The web UI's public address, set by the environment's overlay |
+  | Kedgr | The web UI's public address, set by the environment's overlay |
 
   Common ways to end up outside the list:
   - You opened the web UI as `http://127.0.0.1:5173`. To the browser, that is a different origin from

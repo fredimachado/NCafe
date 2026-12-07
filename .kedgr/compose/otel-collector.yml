@@ -1,5 +1,5 @@
-# An OpenTelemetry Collector that passes Berthy's own telemetry to the Aspire dashboard. Berthy deploys this file as
-# the Compose app "otel-collector". Berthy's agent runs on the server itself, outside the environment's network: it
+# An OpenTelemetry Collector that passes Kedgr's own telemetry to the Aspire dashboard. Kedgr deploys this file as
+# the Compose app "otel-collector". Kedgr's agent runs on the server itself, outside the environment's network: it
 # can't resolve aspire-dashboard-web, and it can't send the dashboard's API key. So it sends to this collector on the
 # server's loopback, and the collector forwards everything to the dashboard with the key.
 services:
@@ -50,8 +50,8 @@ configs:
             receivers: [otlp]
             exporters: [otlp_grpc]
 
-# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+# The environment's network, which kedgr setup created. Kedgr writes its name to the Compose .env file.
 networks:
   ncafe:
     external: true
-    name: ${BERTHY_NETWORK}
+    name: ${KEDGR_NETWORK}

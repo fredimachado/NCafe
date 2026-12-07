@@ -1,6 +1,6 @@
-# Redis, which holds the read models and the projections' checkpoints. Berthy deploys this file as the Compose app
+# Redis, which holds the read models and the projections' checkpoints. Kedgr deploys this file as the Compose app
 # "redis". Cashier's product catalog is built from Admin's messages and cannot be rebuilt from Cashier's own events,
-# so berthy.yml marks the app stateful.
+# so kedgr.yml marks the app stateful.
 services:
   redis:
     image: redis:8.10
@@ -34,8 +34,8 @@ services:
 volumes:
   data:
 
-# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+# The environment's network, which kedgr setup created. Kedgr writes its name to the Compose .env file.
 networks:
   ncafe:
     external: true
-    name: ${BERTHY_NETWORK}
+    name: ${KEDGR_NETWORK}

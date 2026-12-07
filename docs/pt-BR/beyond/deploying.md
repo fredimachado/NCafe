@@ -2,7 +2,7 @@
 
 ::: tip Em resumo
 Um sistema que nunca para precisa mudar enquanto roda, então por um tempo a versão antiga e a nova de um serviço
-trabalham lado a lado. Esta página explica o que isso significa para mensagens, eventos, modelos de leitura e o web UI,
+trabalham lado a lado. Esta página explica o que isso significa para mensagens, eventos, modelos de leitura e a web UI,
 e as técnicas usuais que tornam isso seguro: rolling deploys, expandir e contrair, reconstruir um modelo de leitura ao
 lado do antigo, feature flags e o `can-i-deploy` do Pact. Ela também conta como o NCafe é publicado hoje e quais dessas
 técnicas ele deixa de lado.
@@ -26,15 +26,15 @@ saudável, a antiga continua rodando. Um
 [blue-green deployment](https://martinfowler.com/bliki/BlueGreenDeployment.html) é uma variação: você sobe um segundo
 conjunto inteiro de cópias e depois troca todo o tráfego de uma vez.
 
-Os deploys do NCafe no servidor são rolling. O [Berthy](/pt-BR/run/berthy#ship-a-new-version) roda cada API, cada
-worker, o gateway e o web UI como um serviço do Docker Swarm. Um deploy sobe a versão nova ao lado da antiga e move o
-tráfego quando a nova está saudável. Se ela nunca fica saudável, o Berthy põe a versão antiga de volta. Os armazenamentos
+Os deploys do NCafe no servidor são rolling. O [Kedgr](/pt-BR/run/kedgr#ship-a-new-version) roda cada API, cada
+worker, o gateway e a web UI como um serviço do Docker Swarm. Um deploy sobe a versão nova ao lado da antiga e move o
+tráfego quando a nova está saudável. Se ela nunca fica saudável, o Kedgr põe a versão antiga de volta. Os armazenamentos
 de dados são diferentes: substituir o contêiner do KurrentDB, do RabbitMQ ou do Redis para aquele armazenamento até o
-contêiner novo rodar, e o Berthy pede `--allow-recreate` antes. Na sua máquina, o
+contêiner novo rodar, e o Kedgr pede `--allow-recreate` antes. Na sua máquina, o
 [Docker Compose](/pt-BR/run/docker) e o [Aspire](/pt-BR/run/aspire) simplesmente param e sobem os programas.
 
 As versões se misturam mesmo fora de um deploy. Admin, Cashier e Barista têm suas próprias imagens, versões e workflows,
-e o Berthy publica cada app pelo nome. Uma API e o worker dela também são dois apps. Então uma API nova do Cashier pode
+e o Kedgr publica cada app pelo nome. Uma API e o worker dela também são dois apps. Então uma API nova do Cashier pode
 rodar ao lado de um worker antigo do Cashier e de um Barista antigo pelo tempo que for.
 
 Isto é o que as versões misturadas afetam no NCafe:
@@ -44,7 +44,7 @@ Isto é o que as versões misturadas afetam no NCafe:
 | Mensagens | Um provedor antigo e um consumidor novo, o contrário, e mensagens que já estão numa fila | O consumidor não consegue ler uma mensagem e a manda para dead letter, ou o relay não acha fila e estaciona o evento |
 | Eventos | Uma API nova guarda um tipo de evento que o worker antigo não conhece | O relay antigo estaciona o evento, porque não consegue carregar a classe. A projeção antiga o pula como não mapeado |
 | Modelos de leitura | Workers antigos e novos escrevem o mesmo hash do Redis, e APIs antigas e novas o leem | Um campo muda de tipo ou de significado, e a outra versão falha ao lê-lo ou o lê errado |
-| Web UI | Um navegador mantém o JavaScript antigo até alguém recarregar a página, e ele chama as APIs novas | O UI verifica cada resposta com Zod. Um campo a mais é descartado, um campo obrigatório que falta reprova a verificação |
+| Web UI | Um navegador mantém o JavaScript antigo até alguém recarregar a página, e ele chama as APIs novas | A UI verifica cada resposta com Zod. Um campo a mais é descartado, um campo obrigatório que falta reprova a verificação |
 | As duas cópias do Barista | Durante o deploy do Barista, uma cópia antiga e uma nova pegam mensagens das mesmas filas | Cada mensagem precisa funcionar em qualquer uma das cópias |
 
 [Projeções e modelos de leitura](/pt-BR/concepts/projections#two-copies-of-one-worker) mostra que duas cópias de um
@@ -57,9 +57,9 @@ Uma regra cobre quase toda a tabela: **publique o código que lê uma coisa nova
 - Um tipo de evento novo: publique o worker primeiro, depois a API. O worker novo entende todo evento antigo, então é
   seguro rodá-lo antes.
 - Uma mensagem nova: publique o consumidor primeiro, para que a fila dele exista. Depois publique o provedor.
-- Um campo novo que o web UI mostra: publique a API primeiro, depois o web UI.
+- Um campo novo que a web UI mostra: publique a API primeiro, depois a web UI.
 
-Um `berthy deploy` completo, sem nome de app, vai no sentido contrário para eventos. Ele segue o `depends_on`, que põe
+Um `kedgr deploy` completo, sem nome de app, vai no sentido contrário para eventos. Ele segue o `depends_on`, que põe
 as APIs antes dos workers para que as filas existam. Quando uma mudança acrescenta um tipo de evento, publique o worker
 sozinho primeiro.
 
@@ -93,7 +93,7 @@ Digamos que ele deva virar `PickupName`.
 
 [Mude um contrato de mensagem](/pt-BR/contributing/contracts#who-changes-first) dá a mesma ordem para todo tipo de
 mudança em mensagem. A ideia vale para qualquer formato compartilhado: uma coluna num banco de dados, um campo numa
-resposta HTTP que o web UI lê, um campo num modelo de leitura. Os eventos guardados são a exceção. Não dá para
+resposta HTTP que a web UI lê, um campo num modelo de leitura. Os eventos guardados são a exceção. Não dá para
 contraí-los, porque os antigos ficam para sempre. [Mudar eventos e mensagens](/pt-BR/beyond/changing-events) trata
 deles.
 
@@ -161,7 +161,7 @@ cada uma no seu ritmo.
 
 ## Onde o NCafe está {#where-ncafe-stands}
 
-O NCafe já tem algumas das peças. O Berthy faz rolling deploy de cada serviço e volta uma versão que não fica saudável.
+O NCafe já tem algumas das peças. O Kedgr faz rolling deploy de cada serviço e volta uma versão que não fica saudável.
 O Barista roda duas cópias. Duas cópias de um worker dividem um modelo de leitura com segurança. Os pacts verificam cada
 mensagem, e a página de contratos dá a ordem para mudar uma mensagem.
 
@@ -174,12 +174,12 @@ Se o NCafe precisasse ficar sempre aberto, ele acrescentaria primeiro:
 
 1. Uma ordem de deploy escrita para cada mudança, "leitores antes de escritores", conferida na revisão.
 2. Um jeito de rodar uma projeção sem o relay, para que um modelo de leitura novo possa ser montado ao lado do antigo.
-3. Um Pact Broker, com `record-deployment` depois de cada deploy do Berthy e `can-i-deploy` antes.
+3. Um Pact Broker, com `record-deployment` depois de cada deploy do Kedgr e `can-i-deploy` antes.
 
 <div class="deeper">
 
 **Para ir mais fundo:** [Mudar eventos e mensagens](/pt-BR/beyond/changing-events) explica como eventos e mensagens
-mudam de formato com segurança, e [Publique com o Berthy](/pt-BR/run/berthy) mostra como o NCafe lança uma versão nova
+mudam de formato com segurança, e [Publique com o Kedgr](/pt-BR/run/kedgr) mostra como o NCafe lança uma versão nova
 hoje.
 
 </div>

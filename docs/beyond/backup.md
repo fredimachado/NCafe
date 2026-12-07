@@ -79,7 +79,8 @@ with it.
 - **The money moved.** The payment provider charged and refunded cards for orders that no longer exist in NCafe. Nothing
   inside NCafe can find these.
 
-A few NCafe habits soften this. Messages carry the event's id as `MessageId`, and handlers ignore a second copy. If
+A few NCafe habits soften this. Every handler decides from the state it has stored, so a second copy of a
+message changes nothing. If
 `OrderChargeRequested` survived but its answer was lost, the next **Take payment** sends the same
 [idempotency key](/services/cashier/payment#idempotency-keys), and a provider that honours it returns its first answer
 instead of charging again. The rest needs **reconciliation**: comparing NCafe's records with the provider's list of
@@ -128,9 +129,9 @@ orders are there. Time it, too: that time is your real RTO.
 
 ## Where NCafe stands today
 
-- Every store is a single server. The [Berthy](/run/berthy) manifest runs KurrentDB with `KURRENTDB_CLUSTER_SIZE: "1"`,
+- Every store is a single server. The [Kedgr](/run/kedgr) manifest runs KurrentDB with `KURRENTDB_CLUSTER_SIZE: "1"`,
   one RabbitMQ node and one Redis server.
-- Each store keeps its data in a Docker volume. Berthy marks the three stores `stateful` and keeps their volumes unless
+- Each store keeps its data in a Docker volume. Kedgr marks the three stores `stateful` and keeps their volumes unless
   you pass `--volumes`.
 - Nothing takes a backup. Losing the KurrentDB volume loses every event.
 
