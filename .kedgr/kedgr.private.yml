@@ -1,7 +1,7 @@
 # The private environment: NCafe on your server with no domain and no Cloudflare account. Nothing is on the internet:
 # the proxy app puts the web UI, the gateway and the Aspire dashboard on the server's loopback, and an SSH tunnel
 # brings them to your machine as http://localhost:8080, http://localhost:8081 and http://localhost:18888. See "Deploy
-# without a domain" on the "Deploy with Berthy" page.
+# without a domain" on the "Deploy with Kedgr" page.
 
 # No Cloudflare Tunnel, so no CLOUDFLARE_API_TOKEN either.
 ingress: null
@@ -31,7 +31,7 @@ apps:
   gateway:
     env:
       plain:
-        # The host the browser names through the tunnel, the network alias that Berthy's deploy check calls, and the
+        # The host the browser names through the tunnel, the network alias that Kedgr's deploy check calls, and the
         # health check's address.
         AllowedHosts: "localhost;gateway-web;127.0.0.1"
         Cors__AllowedOrigins__0: http://localhost:8080

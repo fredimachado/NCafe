@@ -2,7 +2,7 @@
 # person's approval. Public at ncafe.skynet.homes, with the gateway at ncafe-api.skynet.homes and the Aspire dashboard
 # at ncafe-dashboard.skynet.homes. It is an example of a second environment: NCafe deploys only dev.
 # The domain is that of NCafe's author. To deploy your own copy, change it, as "Make the manifests yours" on the
-# "Deploy with Berthy" page shows.
+# "Deploy with Kedgr" page shows.
 protected: true
 
 apps:
@@ -17,7 +17,7 @@ apps:
         hostnames: [ncafe-api.skynet.homes]
     env:
       plain:
-        # The public hostname, the network alias that Berthy's deploy check calls, and the health check's address.
+        # The public hostname, the network alias that Kedgr's deploy check calls, and the health check's address.
         AllowedHosts: "ncafe-api.skynet.homes;gateway-web;localhost;127.0.0.1"
         Cors__AllowedOrigins__0: https://ncafe.skynet.homes
 

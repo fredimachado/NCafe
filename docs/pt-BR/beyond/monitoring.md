@@ -10,7 +10,7 @@ os health checks de liveness e de readiness. Hoje o NCafe não define nenhuma m�
 ## Sintomas e causas {#symptoms-and-causes}
 
 A gerente de um café não fica atrás de cada barista com um cronômetro. Ela vigia duas coisas: o tamanho da fila no
-balcão e quanto tempo os clientes esperam no painel de retirada. Quando um desses números sobe, ela vai até os fundos
+balcão e quanto tempo os clientes esperam no quadro de retirada. Quando um desses números sobe, ela vai até os fundos
 procurar o motivo, como um moedor travado.
 
 Os dois números são **sintomas**: o que os clientes sentem. O moedor é uma **causa**. Um bom monitoramento alerta sobre
@@ -40,8 +40,8 @@ requisição. O pedido foi feito e, sem barulho, nunca chegou ao Barista. Estes 
 | Número | O que ele diz | De onde poderia vir |
 |---|---|---|
 | Mensagens nas [filas de dead letters](/pt-BR/operations/dead-letters) | Um serviço desistiu de uma mensagem. Cada uma é um pedido ou uma mudança de produto que não chegou. | RabbitMQ, por fila |
-| [Eventos estacionados](/pt-BR/operations/parked-events) | Um relay desistiu de publicar um evento. Ninguém adiante vai saber dele até alguém reenviá-lo. | KurrentDB, por grupo de assinatura |
-| Atraso da projeção | Quão atrás dos eventos está um modelo de leitura. Uma projeção travada aparece como um atraso que só cresce. | O checkpoint no Redis comparado ao fim do category stream |
+| [Eventos estacionados](/pt-BR/operations/parked-events) | Um relay desistiu de publicar um evento. Ninguém adiante vai saber dele até alguém reprocessá-lo. | KurrentDB, por grupo de assinatura |
+| Atraso da projeção | Quão atrás dos eventos está um modelo de leitura. Uma projeção travada aparece como um atraso que só cresce. | O checkpoint no Redis comparado ao fim do stream de categoria |
 | Novas tentativas (retries) e falhas do relay | O RabbitMQ recusa ou não confirma mensagens. Retries são normais por alguns segundos e um sinal de alerta depois de minutos. | O relay, que hoje só registra isso no log |
 | Profundidade da fila e número de consumidores | Mensagens esperando, e quantos programas as estão lendo. Uma fila que cresce com zero consumidores quer dizer que um serviço caiu. | RabbitMQ, por fila |
 | Pagamentos recusados, [cobranças sem resposta](/pt-BR/services/cashier/payment#unresolved-charges) e pedidos com **Refund due** | Dinheiro que o café pode dever ou pode ter perdido. | Os eventos do Cashier, que hoje só aparecem na lista Orders |
@@ -65,10 +65,10 @@ endpoint HTTP a cada poucos segundos.
   Cashier poderia contar recusas. O NCafe não tem nada disso.
 - **O RabbitMQ.** O [plugin de Prometheus](https://www.rabbitmq.com/docs/prometheus) dele serve métricas por HTTP na
   porta 15692. Os números por fila, como `rabbitmq_detailed_queue_messages_ready` e
-  `rabbitmq_detailed_queue_consumers`, vêm de `/metrics/detailed` ou `/metrics/per-object`. O nome de toda fila de dead
-  letters termina em `.dead-letter`, então uma consulta cobre as oito.
+  `rabbitmq_detailed_queue_consumers`, vêm de `/metrics/detailed`, que devolve só as famílias de métricas que você pede. O
+  nome de toda fila de dead letters termina em `.dead-letter`, então uma consulta cobre as oito.
 - **O KurrentDB.** Ele serve [métricas de Prometheus](https://docs.kurrent.io/server/v26.0/diagnostics/metrics.html) em
-  `/metrics`. Com as estatísticas de persistent subscriptions ligadas, `kurrentdb_persistent_sub_parked_messages` conta
+  `/metrics`. Com as estatísticas de assinaturas persistentes ligadas, `kurrentdb_persistent_sub_parked_messages` conta
   os eventos estacionados de cada grupo, como `cashier-outbox-relay`.
 
 ## Alerte sobre o que exige uma pessoa {#alert-on-what-a-person-must-act-on}
@@ -77,7 +77,7 @@ Um **alerta** manda uma mensagem para uma pessoa, muitas vezes de madrugada. Ele
 fazer alguma coisa. Para o NCafe a lista é curta:
 
 - Há uma mensagem em alguma fila de dead letters. Alguém precisa lê-la e devolvê-la à fila.
-- Há um evento estacionado. Alguém precisa reenviá-lo.
+- Há um evento estacionado. Alguém precisa reprocessá-lo.
 - Uma fila tem mensagens e nenhum consumidor por mais de alguns minutos. Um serviço caiu.
 - O atraso de uma projeção cresceu por mais de alguns minutos. A projeção travou, e uma tela mostra dados velhos.
 - Um pedido mostra **Refund due**. Um cliente tem dinheiro a receber.
@@ -85,7 +85,7 @@ fazer alguma coisa. Para o NCafe a lista é curta:
 Retries do relay e um atraso curto pertencem a um painel. Quase sempre eles se resolvem sozinhos.
 
 Um **objetivo de nível de serviço**, ou [SLO](https://sre.google/sre-book/service-level-objectives/) (service level
-objective), transforma um sintoma numa meta, como "99% dos pedidos chegam ao painel do Barista em até 5 segundos". A
+objective), transforma um sintoma numa meta, como "99% dos pedidos chegam ao quadro do Barista em até 5 segundos". A
 equipe alerta quando a meta está em risco, e não a cada pedido lento.
 
 ## Liveness, readiness e startup {#liveness-readiness-and-startup}
@@ -96,7 +96,7 @@ inicia e reinicia containers, faz três perguntas diferentes, chamadas **probes*
 
 | Probe | A pergunta | O que acontece com um "não" |
 |---|---|---|
-| Liveness | Este programa travou de vez? | Mata o programa e inicia um novo. |
+| Liveness | Este programa ainda funciona? | Mata o programa e inicia um novo. |
 | Readiness | Ele pode receber trabalho agora? | Não manda tráfego para ele até que diga sim. Não reinicia. |
 | Startup | Ele terminou de iniciar? | Espera, e segura as outras duas probes até que termine. |
 
@@ -117,7 +117,7 @@ NCafe registram um único check próprio, `self`, com a tag `live`, que sempre r
   se comporta como um check de readiness. O gateway não usa nenhum desses clientes, então o `/health` dele verifica só
   `self`.
 - Os dois só existem no ambiente `Development`. Cada programa também mapeia `/healthz`, que sempre responde `OK`. O
-  manifesto do [Berthy](/pt-BR/run/berthy) roda os serviços em `Production` e aponta o health check de cada container
+  manifesto do [Kedgr](/pt-BR/run/kedgr) roda os serviços em `Production` e aponta o health check de cada container
   para `/healthz`.
 
 No Aspire, `cashier-api` e os três workers são verificados em `/alive`, e o `WaitFor` segura `admin-worker` e

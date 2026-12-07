@@ -24,8 +24,8 @@ mostrar como um serviço continua correto quando faz isso:
 - No [Docker Compose](/pt-BR/run/docker), que roda cada parte em um contêiner,
   [`services-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/services-compose.yaml) define
   `deploy: { replicas: 2 }` e expõe as duas cópias nas portas 5030 e 5031.
-- No [Berthy](/pt-BR/run/berthy), que publica o NCafe num servidor, o
-  [`.berthy/berthy.yml`](https://github.com/fredimachado/NCafe/blob/main/.berthy/berthy.yml) define `replicas: 2` no
+- No [Kedgr](/pt-BR/run/kedgr), que publica o NCafe num servidor, o
+  [`.kedgr/kedgr.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.yml) define `replicas: 2` no
   papel `api` do app `barista`.
 
 Só a API roda duas vezes. O `barista-worker`, que monta a lista de comandas e publica o andamento para o Cashier, roda
@@ -169,8 +169,8 @@ gateway.WithEnvironment("Upstream__PooledConnectionLifetime", "00:00:00");
 Assim, cada requisição repassada e cada conexão do hub abre uma conexão nova, e o proxy as distribui entre as duas
 cópias.
 
-No Berthy, o Docker Swarm põe um endereço virtual na frente das duas cópias, e ele também escolhe uma cópia por
-conexão. Por isso o manifesto do Berthy dá ao gateway a mesma configuração.
+No Kedgr, o Docker Swarm põe um endereço virtual na frente das duas cópias, e ele também escolhe uma cópia por
+conexão. Por isso o manifesto do Kedgr dá ao gateway a mesma configuração.
 
 ## Inicialização {#starting-up}
 

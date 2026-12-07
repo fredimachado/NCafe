@@ -1,7 +1,7 @@
-// Screenshots of Berthy's terminal UI for the "Deploy with Berthy" page.
-// Run: node tools/berthy-ui/screenshots.mjs [environment]   → rewrites images/berthy-ui-{apps,logs,server}.png
+// Screenshots of Kedgr's terminal UI for the "Deploy with Kedgr" page.
+// Run: node tools/kedgr-ui/screenshots.mjs [environment]   → rewrites images/kedgr-ui-{apps,logs,server}.png
 //
-// It needs VHS (https://github.com/charmbracelet/vhs) with ttyd and ffmpeg on the PATH, the berthy CLI with a context
+// It needs VHS (https://github.com/charmbracelet/vhs) with ttyd and ffmpeg on the PATH, the kedgr CLI with a context
 // for the environment (dev by default), and every app of that environment running. VHS types into a real terminal, so
 // the pictures show the environment as it is at that moment.
 import { execFileSync } from 'node:child_process';
@@ -12,13 +12,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = join(ROOT, 'images');
-const MANIFEST = join(ROOT, '.berthy');
+const MANIFEST = join(ROOT, '.kedgr');
 const env = process.argv[2] ?? 'dev';
-if (!/^[a-z0-9-]+$/.test(env)) throw new Error(`Usage: node tools/berthy-ui/screenshots.mjs [environment]`);
+if (!/^[a-z0-9-]+$/.test(env)) throw new Error(`Usage: node tools/kedgr-ui/screenshots.mjs [environment]`);
 
 // VHS takes paths with forward slashes on every platform.
 const slash = (p) => p.replaceAll('\\', '/');
-const work = mkdtempSync(join(tmpdir(), 'berthy-ui-'));
+const work = mkdtempSync(join(tmpdir(), 'kedgr-ui-'));
 const shot = (name) => slash(join(work, `${name}.png`));
 
 // About 105 columns by 24 rows: wide enough for the Apps table, narrow enough to stay readable on a book page, and
@@ -38,7 +38,7 @@ Enter
 Type "clear"
 Enter
 Sleep 1s
-Type "berthy ui -e ${env}"
+Type "kedgr ui -e ${env}"
 Enter
 Sleep 7s
 Show
@@ -63,7 +63,7 @@ try {
   execFileSync('vhs', ['screenshots.tape'], { cwd: work, stdio: 'inherit' });
   // A terminal has few colours, so a 256-colour palette without dithering keeps every pixel and halves the file.
   for (const name of ['apps', 'logs', 'server']) {
-    const file = join(OUT, `berthy-ui-${name}.png`);
+    const file = join(OUT, `kedgr-ui-${name}.png`);
     execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(work, `${name}.png`), '-vf',
       'split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=none', file]);
     console.log(`Wrote ${file}`);

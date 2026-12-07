@@ -119,7 +119,7 @@ Here is every place the name goes:
 | Traces | The relay's publish span and the consumer's receive span carry a `message` tag with the whole message as text. |
 | Screens | The Cashier Orders list, the Pickup board, the Barista page and their notices, such as "Couldn't cancel Ana's order". |
 
-Under [Aspire](/run/aspire) and [Berthy](/run/berthy), the logs and traces go to the Aspire dashboard. Under Docker
+Under [Aspire](/run/aspire) and [Kedgr](/run/kedgr), the logs and traces go to the Aspire dashboard. Under Docker
 Compose nothing is exported, and the logs stay in each container's console output. NCafe takes no backups.
 
 `OrderChargeRequested` also stores the payment token the card terminal gave. It is not a card number, but a real

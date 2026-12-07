@@ -97,7 +97,7 @@ quando a fila está cheia:
 
 | `x-overflow` | Quando a fila está cheia | Quorum queues |
 |---|---|---|
-| `drop-head`, o padrão | Descarta a mensagem mais antiga, ou a manda para dead letter se a fila tiver um exchange de dead letter | Suportado |
+| `drop-head`, o padrão | Descarta a mensagem mais antiga, ou a manda para dead letter se a fila tiver uma exchange de dead letters | Suportado |
 | `reject-publish` | Recusa a mensagem mais nova. Com publisher confirms, quem publica recebe uma confirmação negativa, um `basic.nack` | Suportado, mas o limite não é exato |
 | `reject-publish-dlx` | Recusa a mensagem mais nova e a manda para dead letter | Não suportado |
 
@@ -132,7 +132,7 @@ O [prefetch](/pt-BR/concepts/messaging#prefetch) limita quantas mensagens não c
 consumidor de cada vez. É backpressure do consumidor para o broker. O NCafe chama `BasicQosAsync` com um prefetch count
 de 1 no canal de cada consumidor, então uma cópia do Barista segura no máximo uma mensagem por fila, e as outras esperam
 na fila, onde a outra cópia pode pegá-las. Um prefetch maior dá mais vazão quando os handlers são rápidos, com o custo
-de um consumidor ocupado segurar mensagens que outro poderia tratar.
+de um consumidor ocupado acumular mensagens.
 
 ### Escalar os consumidores pela profundidade da fila {#scaling-consumers-on-queue-depth}
 

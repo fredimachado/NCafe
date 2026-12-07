@@ -44,7 +44,7 @@ flowchart LR
 | [`infrastructure-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/infrastructure-compose.yaml) | Arquivo do [Docker Compose](/pt-BR/run/docker) para KurrentDB, RabbitMQ e Redis. |
 | [`services-compose.yaml`](https://github.com/fredimachado/NCafe/blob/main/services-compose.yaml) | Arquivo do Docker Compose para as três APIs, os três workers, o gateway e a web UI. |
 | [`.env-local`](https://github.com/fredimachado/NCafe/blob/main/.env-local) | Connection strings e URLs do gateway para os containers do Compose. |
-| [`.berthy/`](https://github.com/fredimachado/NCafe/tree/main/.berthy) | Os manifestos do [Berthy](/pt-BR/run/berthy) e os arquivos do Compose dos bancos de dados, que publicam o NCafe num servidor. |
+| [`.kedgr/`](https://github.com/fredimachado/NCafe/tree/main/.kedgr) | Os manifestos do [Kedgr](/pt-BR/run/kedgr) e os arquivos do Compose dos bancos de dados, que publicam o NCafe num servidor. |
 | [`Build.ps1`](https://github.com/fredimachado/NCafe/blob/main/Build.ps1), [`build.sh`](https://github.com/fredimachado/NCafe/blob/main/build.sh) | Publicam as APIs, os workers e o gateway em pastas `output/` antes de um build do Compose. |
 | [`.editorconfig`](https://github.com/fredimachado/NCafe/blob/main/.editorconfig) | Estilo de código C# para os editores. |
 | [`.gitignore`](https://github.com/fredimachado/NCafe/blob/main/.gitignore) | Arquivos que o Git ignora, como a saída do build e `node_modules/`. |

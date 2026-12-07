@@ -25,14 +25,14 @@ healthy, the old one keeps running. A
 [blue-green deployment](https://martinfowler.com/bliki/BlueGreenDeployment.html) is a variant: you start a whole second
 set of copies, then switch all traffic at once.
 
-NCafe's server deploys roll. [Berthy](/run/berthy#ship-a-new-version) runs each API, worker, the gateway and the web UI
+NCafe's server deploys roll. [Kedgr](/run/kedgr#ship-a-new-version) runs each API, worker, the gateway and the web UI
 as a Docker Swarm service. A deploy starts the new version beside the old one and moves the traffic once the new one is
-healthy. If it never becomes healthy, Berthy puts the old version back. The data stores are different: replacing the
-container of KurrentDB, RabbitMQ or Redis stops that store until the new container runs, and Berthy asks for
+healthy. If it never becomes healthy, Kedgr puts the old version back. The data stores are different: replacing the
+container of KurrentDB, RabbitMQ or Redis stops that store until the new container runs, and Kedgr asks for
 `--allow-recreate` first. On your own machine, [Docker Compose](/run/docker) and [Aspire](/run/aspire) simply stop and
 start the programs.
 
-Versions mix even outside a deploy. Admin, Cashier and Barista have their own images, versions and workflows, and Berthy
+Versions mix even outside a deploy. Admin, Cashier and Barista have their own images, versions and workflows, and Kedgr
 deploys each app by name. An API and its worker are two apps too. So a new Cashier API can run next to an old Cashier
 worker and an old Barista for as long as you like.
 
@@ -58,7 +58,7 @@ One rule covers most of the table: **deploy the code that reads a new thing befo
 - A new message: deploy the consumer first, so that its queue exists. Then deploy the provider.
 - A new field the web UI shows: deploy the API first, then the web UI.
 
-A full `berthy deploy` with no app name goes the other way for events. It follows `depends_on`, which puts the APIs
+A full `kedgr deploy` with no app name goes the other way for events. It follows `depends_on`, which puts the APIs
 before the workers so that the queues exist. When a change adds an event type, deploy the worker on its own first.
 
 ::: details Deeper: why an old projection loses the event for good
@@ -156,7 +156,7 @@ its upkeep once services live in separate repositories, or teams deploy them on 
 
 ## Where NCafe stands
 
-NCafe already has some of the parts. Berthy rolls each service and rolls back an unhealthy version. Barista runs two
+NCafe already has some of the parts. Kedgr rolls each service and rolls back an unhealthy version. Barista runs two
 copies. Two copies of a worker share a read model safely. Pacts check every message, and the contracts page gives the
 order for a message change.
 
@@ -168,12 +168,12 @@ If NCafe had to stay open, it would add these first:
 
 1. A written deploy order for every change, "readers before writers", checked in review.
 2. A way to run a projection without the relay, so a new read model can be built next to the old one.
-3. A Pact Broker, with `record-deployment` after each Berthy deploy and `can-i-deploy` before it.
+3. A Pact Broker, with `record-deployment` after each Kedgr deploy and `can-i-deploy` before it.
 
 <div class="deeper">
 
 **Go deeper:** [Changing events and messages](/beyond/changing-events) explains how events and messages change shape
-safely, and [Deploy with Berthy](/run/berthy) shows how NCafe ships a new version today.
+safely, and [Deploy with Kedgr](/run/kedgr) shows how NCafe ships a new version today.
 
 </div>
 

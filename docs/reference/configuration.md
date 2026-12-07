@@ -220,7 +220,7 @@ you wrote, the gateway refuses it, because the browser would never send that spe
 | Running the gateway yourself | `http://localhost:5173` | The gateway's launch profile |
 | Docker Compose | `http://localhost:5000` and `http://localhost:5173` | `services-compose.yaml` |
 | Aspire | The `web-ui` endpoint | The AppHost, as `Cors__AllowedOrigins__0` |
-| Berthy | The web UI's public address, such as `https://ncafe-dev.skynet.homes` | The environment's overlay, such as `.berthy/berthy.dev.yml` |
+| Kedgr | The web UI's public address, such as `https://ncafe-dev.skynet.homes` | The environment's overlay, such as `.kedgr/kedgr.dev.yml` |
 
 A wrong value stops the gateway with "Cors:AllowedOrigins must list one or more origins, each scheme://host[:port] with
 no path or trailing slash, for example http://localhost:5173."
@@ -235,7 +235,7 @@ The gateway keeps its connections to the APIs open and reuses them, which is cal
 [connection pool](https://en.wikipedia.org/wiki/Connection_pool). This setting caps how long one connection may be
 reused. Aspire sets it to `00:00:00`, so the gateway opens a new connection for every request. Aspire's own proxy in
 front of the two Barista copies picks a copy per connection, so new connections spread the requests over both copies.
-The Berthy manifest sets it too, because Docker Swarm also picks a copy per connection. Compose and the launch profile
+The Kedgr manifest sets it too, because Docker Swarm also picks a copy per connection. Compose and the launch profile
 leave it unset.
 
 A negative value stops the gateway with "Upstream:PooledConnectionLifetime must be zero or positive, for example
@@ -257,8 +257,8 @@ send `/admin/...`, `/cashier/...` and `/barista/...` to `http://admin-api:8080`,
 | `services:barista-api:http:0` | `http://localhost:5030` | `http://barista:8080` | Set by `WithReference` |
 
 As environment variables they are written `services__admin-api__http__0` and so on. When a setting is missing, the
-gateway asks DNS for the name and uses the port in the route, `8080`. The Berthy manifest sets none of the three and
-relies on that, because Berthy's network already knows the APIs as `admin-api`, `cashier-api` and `barista-api`.
+gateway asks DNS for the name and uses the port in the route, `8080`. The Kedgr manifest sets none of the three and
+relies on that, because Kedgr's network already knows the APIs as `admin-api`, `cashier-api` and `barista-api`.
 
 ## The web UI's config.json
 
@@ -285,7 +285,7 @@ Where the file comes from depends on how you run the web UI:
   [vite.config.ts](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/vite.config.ts).
 - **The Docker image.** A script writes the file each time the container starts, from the variables
   `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`. Compose sets them in `.env-local`, and
-  Berthy in the environment's overlay. If one is missing, the container stops with a message such as "Set
+  Kedgr in the environment's overlay. If one is missing, the container stops with a message such as "Set
   ADMIN_BASE_ADDRESS to the Admin API base address". The script is
   [40-write-config.sh](https://github.com/fredimachado/NCafe/blob/main/src/UI/NCafe.Web/docker-entrypoint.d/40-write-config.sh).
 
@@ -293,10 +293,10 @@ Where the file comes from depends on how you run the web UI:
 
 | Key | Where it is set | Effect |
 |---|---|---|
-| `ASPNETCORE_ENVIRONMENT` | `Development` in every launch profile and in `.env-local`, `Production` in the Berthy manifest | In `Development`, the APIs show Swagger, every program maps `/health` and `/alive`, and `appsettings.Development.json` is read. |
+| `ASPNETCORE_ENVIRONMENT` | `Development` in every launch profile and in `.env-local`, `Production` in the Kedgr manifest | In `Development`, the APIs show Swagger, every program maps `/health` and `/alive`, and `appsettings.Development.json` is read. |
 | `Logging:LogLevel:NCafe.Infrastructure` | `Trace` in every `appsettings.Development.json` | The shared infrastructure logs every step, which helps when you follow a message. |
-| `AllowedHosts` | `*` in every `appsettings.json`. The Berthy overlays set the gateway's to its public hostname (none in `private`), its network name and `localhost`. | ASP.NET Core's [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering). `*` accepts a request for any host name. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Aspire sets it. The Berthy manifest sets it to `http://aspire-dashboard-web:18889`, with the dashboard's key in `OTEL_EXPORTER_OTLP_HEADERS`. | When it is set, each program sends its logs, traces and metrics there. Without it, nothing is sent. [Observability](/concepts/observability) explains this. |
+| `AllowedHosts` | `*` in every `appsettings.json`. The Kedgr overlays set the gateway's to its public hostname (none in `private`), its network name and `localhost`. | ASP.NET Core's [host filtering](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/host-filtering). `*` accepts a request for any host name. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Aspire sets it. The Kedgr manifest sets it to `http://aspire-dashboard-web:18889`, with the dashboard's key in `OTEL_EXPORTER_OTLP_HEADERS`. | When it is set, each program sends its logs, traces and metrics there. Without it, nothing is sent. [Observability](/concepts/observability) explains this. |
 | `PORT` | Aspire sets it for the web UI | The port the Vite dev server listens on. Without it, Vite uses 5173. |
 
 ::: details Deeper: fixed values you cannot configure

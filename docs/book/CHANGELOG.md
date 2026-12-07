@@ -3,6 +3,31 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 2.1.0
+
+Published 8 December 2026.
+
+The tool that deploys NCafe to a server has a new name, Kedgr, and its chapter has a new section.
+
+- The deploy tool is now called Kedgr. The chapter is "Deploy with Kedgr", the manifests are in `.kedgr/`, the command
+  is `kedgr`, and the book asks for Kedgr 2.0.0 or later.
+- A new section in "Deploy with Kedgr", "Generate the manifest from the AppHost", shows `Kedgr.Aspire.Hosting`, a
+  package that writes the manifest from the Aspire AppHost. It covers what the package adds, how to use it, how it
+  compares with a manifest written by hand, and what would change in NCafe.
+- "Deploy with Kedgr" follows Kedgr 2.1.0: a deploy before `ingress apply` no longer fails, `kedgr logs` reads a data
+  store's log by the app's name, the Server tab shows the CPU's temperature, cores and uptime, and `kedgr doctor`
+  warns when a Raspberry Pi cannot enforce memory limits. It also links to the user guide for SSH key login and for
+  copying the encryption key to a Bitwarden vault.
+- "Sagas" no longer calls the hand-over a point of no return: a remake reopens a handed-over order, and a cancel then
+  refunds it.
+- "What to watch in production" and the glossary ask the liveness question the right way round, and name the one
+  RabbitMQ endpoint that serves the per-queue metrics.
+- "Gateway" says which setups run it in `Development`, and no longer says that Kedgr cannot set a variable whose name
+  has a hyphen.
+- Smaller corrections in "Break it yourself", "Backups and high availability" and "Observability".
+- The Brazilian Portuguese book uses the same words as its older chapters for the order book, the boards, the
+  dead-letter queues and reconciliation, and the UI message with `{name}` is quoted as the screen shows it.
+
 ## 2.0.0
 
 Published 6 December 2026.
@@ -36,24 +61,24 @@ Published 5 December 2026.
 
 The books of 1.2.3, under the version their new sections call for:
 
-- "Deploy with Berthy" says that you need a domain of your own on Cloudflare, and "Make the manifests yours" shows
-  what to change. "What Berthy is" explains what the Cloudflare Tunnel gives you.
+- "Deploy with Kedgr" says that you need a domain of your own on Cloudflare, and "Make the manifests yours" shows
+  what to change. "What Kedgr is" explains what the Cloudflare Tunnel gives you.
 - "Deploy without a domain" runs NCafe in a `private` environment, reached through an SSH tunnel.
-- "Look inside" covers `berthy logs` and Berthy's terminal UI, and "Stop and start again" stops every app and keeps
+- "Look inside" covers `kedgr logs` and Kedgr's terminal UI, and "Stop and start again" stops every app and keeps
   the data.
 
 ## 1.2.3
 
 Published 5 December 2026.
 
-- "Deploy with Berthy" says that you need a domain of your own on Cloudflare. A new section, "Make the manifests
+- "Deploy with Kedgr" says that you need a domain of your own on Cloudflare. A new section, "Make the manifests
   yours", shows what to change in the manifests, which name the author's domain, Cloudflare account and server. "What
-  Berthy is" explains what the Cloudflare Tunnel gives you: an HTTPS address on your own subdomain, with no port open
+  Kedgr is" explains what the Cloudflare Tunnel gives you: an HTTPS address on your own subdomain, with no port open
   on the server.
 - A new section, "Deploy without a domain", runs NCafe in a `private` environment with no domain and no Cloudflare
   account. A small proxy puts the web UI, the gateway and the Aspire dashboard on the server's loopback, and an SSH
   tunnel brings them to your machine.
-- "Look inside" has new parts on reading the apps' logs with `berthy logs`, and on Berthy's terminal UI, with pictures
+- "Look inside" has new parts on reading the apps' logs with `kedgr logs`, and on Kedgr's terminal UI, with pictures
   of its tabs.
 - A new section, "Stop and start again", stops every app and keeps the data, and says how to bring them back.
 
@@ -67,17 +92,17 @@ Published 5 December 2026.
 
 Published 5 December 2026.
 
-- "Deploy with Berthy" has a new section, "Remove the environment", that takes an environment off the server and off
-  Cloudflare. It warns that this deletes the data, and says how Berthy can back the data up first.
+- "Deploy with Kedgr" has a new section, "Remove the environment", that takes an environment off the server and off
+  Cloudflare. It warns that this deletes the data, and says how Kedgr can back the data up first.
 - A long command in a code block now wraps between words, so an option such as `--build` no longer ends a line as `--`.
 
 ## 1.2.0
 
 Published 5 December 2026.
 
-- In "Deploy with Berthy", the KurrentDB and RabbitMQ web pages can listen on the server's address on your home network,
+- In "Deploy with Kedgr", the KurrentDB and RabbitMQ web pages can listen on the server's address on your home network,
   as they do in the `dev` environment. The chapter says how to keep them on the server's loopback and reach them
-  through an SSH tunnel instead, and how to read RabbitMQ's password, which Berthy hides.
+  through an SSH tunnel instead, and how to read RabbitMQ's password, which Kedgr hides.
 - The tech stack page now lists MediatR 12.5.0, the last version under the Apache 2.0 license, and says not to
   upgrade it.
 
@@ -85,9 +110,9 @@ Published 5 December 2026.
 
 Published 5 December 2026.
 
-- A new chapter, "Deploy with Berthy", shows how to run NCafe on your own Linux server with Berthy, published on the
+- A new chapter, "Deploy with Kedgr", shows how to run NCafe on your own Linux server with Kedgr, published on the
   internet through a Cloudflare Tunnel.
-- On that server, the Aspire dashboard shows the services' logs, traces and metrics, and Berthy's own. The Observability
+- On that server, the Aspire dashboard shows the services' logs, traces and metrics, and Kedgr's own. The Observability
   and Look inside chapters and the reference pages say how.
 - No more lines missing at page breaks. Version 1.0.0 lost a sentence on English page 240 and lines on Portuguese pages
   102, 127, 246 and 344.

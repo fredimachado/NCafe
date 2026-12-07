@@ -145,7 +145,7 @@ Enquanto uma cobrança está sem resposta, um token novo enviado com **Take paym
 requisição exatamente como foi guardada, porque o gateway só promete a primeira resposta para a mesma chave e o mesmo
 token.
 
-Você pode criar uma com **Use unreachable test card**. O caixa vê "Couldn't take payment from {nome}", o diálogo fecha e
+Você pode criar uma com **Use unreachable test card**. O caixa vê "Couldn't take payment from {name}", o diálogo fecha e
 a linha continua **Unpaid**. Clique em **Take payment** de novo e aperte qualquer botão: o Cashier reenvia a requisição
 guardada, com o token do cartão inalcançável, e desta vez o falso aprova.
 

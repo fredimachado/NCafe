@@ -1,5 +1,5 @@
-# RabbitMQ, the message broker. Berthy deploys this file as the Compose app "rabbitmq".
-# Its durable queues hold messages that no service has handled yet, so berthy.yml marks the app stateful.
+# RabbitMQ, the message broker. Kedgr deploys this file as the Compose app "rabbitmq".
+# Its durable queues hold messages that no service has handled yet, so kedgr.yml marks the app stateful.
 services:
   rabbitmq:
     image: rabbitmq:4.4-management-alpine
@@ -7,12 +7,12 @@ services:
     # RabbitMQ names its node, and the node's data folder, after the host name, so it must never change.
     hostname: rabbitmq
     environment:
-      # The user the services connect as, also in the connection strings in berthy.yml. RabbitMQ creates it on its
+      # The user the services connect as, also in the connection strings in kedgr.yml. RabbitMQ creates it on its
       # first start, when the data volume is empty; a later change of RABBITMQ_PASSWORD does not reach it.
       RABBITMQ_DEFAULT_USER: ncafe
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     ports:
-      # The management UI, on the address berthy.yml or an overlay gives: the server's loopback, or one of its private
+      # The management UI, on the address kedgr.yml or an overlay gives: the server's loopback, or one of its private
       # addresses.
       - "${RABBITMQ_UI_ADDRESS}:${RABBITMQ_UI_PORT}:15672"
     volumes:
@@ -36,8 +36,8 @@ services:
 volumes:
   data:
 
-# The environment's network, which berthy setup created. Berthy writes its name to the Compose .env file.
+# The environment's network, which kedgr setup created. Kedgr writes its name to the Compose .env file.
 networks:
   ncafe:
     external: true
-    name: ${BERTHY_NETWORK}
+    name: ${KEDGR_NETWORK}

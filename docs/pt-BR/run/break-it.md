@@ -52,7 +52,7 @@ relay passa, e a comanda da Ola aparece na página do Barista. Quando testamos, 
 
 **O que isso mostra.** O clique nunca dependeu do broker. O fato foi guardado primeiro, e a mensagem saiu quando foi
 possível. [O outbox](/pt-BR/concepts/outbox) explica o relay, e
-[O RabbitMQ cai](/pt-BR/operations/failures#rabbitmq-is-down) dá o calendário de novas tentativas e o que acontece
+[O RabbitMQ caiu](/pt-BR/operations/failures#rabbitmq-is-down) dá o calendário de novas tentativas e o que acontece
 depois de meia hora.
 
 ## 2. Pare um worker {#_2-stop-a-worker}
@@ -100,12 +100,13 @@ cartões de teste.
 
 **Observe.**
 
-- O Cashier mostra "Couldn't take payment from {nome}", fecha o diálogo e recarrega os pedidos. A linha continua
+- O Cashier mostra "Couldn't take payment from {name}", fecha o diálogo e recarrega os pedidos. A linha continua
   **Unpaid**.
-- Em **Traces**, o trace mais recente aparece marcado como erro. O gateway respondeu 500 porque a API do Cashier
-  falhou, e o círculo vermelho em `POST /orders/pay` é a exceção, que você pode selecionar para ler.
+- Em **Traces**, o trace mais recente aparece marcado como erro. O gateway do próprio NCafe, o programa na frente
+  das APIs, respondeu 500 porque a API do Cashier falhou, e o círculo vermelho em `POST /orders/pay` é a exceção, que
+  você pode selecionar para ler.
 - A gravação no KurrentDB dentro dessa requisição não falhou. O Cashier guardou `OrderChargeRequested` antes de chamar o
-  gateway, então ele sabe que tentou uma cobrança e não tem resposta para ela.
+  gateway de pagamento, então ele sabe que tentou uma cobrança e não tem resposta para ela.
 
 ![Um pagamento que falhou no painel do Aspire: o span do gateway, a chamada que ele encaminhou e a requisição POST /orders/pay da API do Cashier aparecem como erro, e a gravação no KurrentDB dentro da requisição deu certo](/images/aspire-trace-error.png)
 

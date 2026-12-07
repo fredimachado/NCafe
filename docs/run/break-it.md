@@ -94,10 +94,11 @@ reached. [Payment](/services/cashier/payment#the-fake-gateway-and-its-test-cards
 
 - Cashier shows "Couldn't take payment from {name}", closes the dialog and reloads the orders. The row still says
   **Unpaid**.
-- In **Traces**, the newest trace is marked as an error. The gateway answered 500 because the Cashier API failed, and
-  the red circle on `POST /orders/pay` is the exception, which you can select to read.
+- In **Traces**, the newest trace is marked as an error. NCafe's own gateway, the program in front of the APIs,
+  answered 500 because the Cashier API failed, and the red circle on `POST /orders/pay` is the exception, which you
+  can select to read.
 - The append to KurrentDB inside that request did not fail. Cashier stored `OrderChargeRequested` before it called the
-  gateway, so it knows a charge was attempted and has no answer for it.
+  payment gateway, so it knows a charge was attempted and has no answer for it.
 
 ![A failed payment in the Aspire dashboard: the gateway's span, its forwarded call and the Cashier API's POST /orders/pay request are marked as errors, and the append to KurrentDB inside the request succeeded](/images/aspire-trace-error.png)
 

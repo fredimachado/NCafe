@@ -23,13 +23,13 @@ You do not need all five for every way of running NCafe:
 | [With Aspire](/run/aspire), the easiest way | yes | yes | yes | yes | yes |
 | [With Docker Compose](/run/docker) | yes | only for the Vite variant | yes | no | yes |
 | [Each piece yourself](/run/standalone) | yes | yes | yes | no | yes |
-| [On a server, with Berthy](/run/berthy) | no | no | no | no | yes |
+| [On a server, with Kedgr](/run/kedgr) | no | no | no | no | yes |
 
 Docker Compose still needs the .NET SDK because a script publishes the services on your machine before Docker packs
 them into images. It does not need Node.js, because the web UI image installs and builds its packages inside Docker.
 
-Deploying with Berthy needs only Git and the Berthy CLI on your machine. The images come from the repository's
-workflows, and Berthy installs Docker on the server. [Deploy with Berthy](/run/berthy#before-you-start) lists what the
+Deploying with Kedgr needs only Git and the Kedgr CLI on your machine. The images come from the repository's
+workflows, and Kedgr installs Docker on the server. [Deploy with Kedgr](/run/kedgr#before-you-start) lists what the
 server needs.
 
 An editor is optional. Visual Studio, Visual Studio Code and JetBrains Rider all open the solution file `NCafe.slnx`.

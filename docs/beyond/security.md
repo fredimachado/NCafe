@@ -56,7 +56,7 @@ gateway with `curl` or a script, because only browsers apply CORS. Without login
 Services need identities too. NCafe's services never call each other over HTTP, so a service's identity is the user it
 logs in to RabbitMQ, KurrentDB and Redis with.
 
-Today every service logs in as the same user. Under [Berthy](/run/berthy) that is the RabbitMQ user `ncafe` and the one
+Today every service logs in as the same user. Under [Kedgr](/run/kedgr) that is the RabbitMQ user `ncafe` and the one
 `REDIS_PASSWORD`. KurrentDB runs with no users at all. A bug in the Admin worker, or an attacker inside it, could read
 and change every order.
 
@@ -103,7 +103,7 @@ instead of quietly coupling two services.
 ## Encryption on every connection
 
 [TLS](https://en.wikipedia.org/wiki/Transport_Layer_Security) encrypts a connection and proves the server is who it
-says it is. Under Berthy, visitors reach NCafe over HTTPS through a Cloudflare Tunnel. Inside the server, every other
+says it is. Under Kedgr, visitors reach NCafe over HTTPS through a Cloudflare Tunnel. Inside the server, every other
 connection is plain text: KurrentDB runs with `KURRENTDB_INSECURE` and the connection string says `tls=false`, RabbitMQ
 uses `amqp://`, not `amqps://`, and Redis has no TLS. Only the private Docker network protects them.
 
@@ -116,7 +116,7 @@ A **secret** is a value that grants access, such as a password or an API key. NC
 
 - Aspire creates the RabbitMQ and Redis passwords and saves them in the AppHost's user secrets, as
   [Run with Aspire](/run/aspire#data-and-passwords) explains.
-- Berthy generates or asks for them and passes them to the apps as environment variables.
+- Kedgr generates or asks for them and passes them to the apps as environment variables.
 - `infrastructure-compose.yaml` and the `appsettings.json` of each service that uses RabbitMQ contain `myuser` and
   `mypassword`, in the repository. That is fine on your own machine only.
 
@@ -153,7 +153,7 @@ event's metadata, next to the trace ids that the KurrentDB client already writes
 <div class="deeper">
 
 **Go deeper:** [Microservices](/concepts/microservices#the-integration-rule) explains the integration rule, and
-[Deploy with Berthy](/run/berthy) shows how the stores and their passwords are set up on a server.
+[Deploy with Kedgr](/run/kedgr) shows how the stores and their passwords are set up on a server.
 
 </div>
 

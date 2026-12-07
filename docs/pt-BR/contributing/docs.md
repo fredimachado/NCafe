@@ -198,7 +198,7 @@ mesmo, com estas diferenças:
 - Uma captura de tela com menos de 200 pixels por polegada sai menor, mas nunca com menos de 3 polegadas de largura.
   Uma figura que ainda fica abaixo de 200 assim, como a `architecture.png` em
   [Clean Architecture](/pt-BR/concepts/clean-architecture), é ampliada suavemente, o que não acrescenta detalhe. Uma
-  captura escura, como o terminal do Berthy, fica clara, e as partes transparentes de uma figura ficam brancas.
+  captura escura, como o terminal do Kedgr, fica clara, e as partes transparentes de uma figura ficam brancas.
 
 As cores continuam. Escolha na gráfica o miolo colorido, ou o preto e branco, que custa menos e imprime as cores em
 tons de cinza.

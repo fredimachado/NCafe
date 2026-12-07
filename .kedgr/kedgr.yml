@@ -1,21 +1,21 @@
-# NCafe on Berthy: the three data stores and an OpenTelemetry Collector as Compose apps, the services and the Aspire
+# NCafe on Kedgr: the three data stores and an OpenTelemetry Collector as Compose apps, the services and the Aspire
 # dashboard as image apps (Swarm services).
-# This is the base manifest. berthy.dev.yml and berthy.prod.yml add each environment's public addresses, and
-# berthy.private.yml makes an environment with no domain, reached through an SSH tunnel.
+# This is the base manifest. kedgr.dev.yml and kedgr.prod.yml add each environment's public addresses, and
+# kedgr.private.yml makes an environment with no domain, reached through an SSH tunnel.
 # Each environment gets its own network, ncafe-<environment>, where the apps reach each other by name: a Compose
 # service by the alias in its file (eventstore, rabbitmq, redis), an image app's role as <app>-<role>, such as
 # admin-api for the role api of the app admin.
 project: ncafe
-min_version: "1.0.0"
+min_version: "2.0.0"
 
 # The images on ghcr.io are public, so there are no registry credentials.
 
-# Berthy generates these two at setup, and nobody needs to know them: REDIS_PASSWORD for Redis and the services, and
+# Kedgr generates these two at setup, and nobody needs to know them: REDIS_PASSWORD for Redis and the services, and
 # OTLP_API_KEY, which the services send with their telemetry and the Aspire dashboard checks. Where the apps already
-# run, Berthy won't generate a missing one, in case an app holds an old value. For a new one, nothing does:
-# berthy secret generate OTLP_API_KEY -e ENV --replace.
+# run, Kedgr won't generate a missing one, in case an app holds an old value. For a new one, nothing does:
+# kedgr secret generate OTLP_API_KEY -e ENV --replace.
 # RABBITMQ_PASSWORD is not generated, because you log in to RabbitMQ's management UI with it: set it yourself with
-# berthy secret set RABBITMQ_PASSWORD -e ENV. Use letters and digits only, since it goes into a URL as it is.
+# kedgr secret set RABBITMQ_PASSWORD -e ENV. Use letters and digits only, since it goes into a URL as it is.
 secrets:
   REDIS_PASSWORD:
     generate:
@@ -24,8 +24,8 @@ secrets:
     generate:
       format: hex
 
-# Public traffic reaches the web UI, the gateway and the Aspire dashboard through a Cloudflare Tunnel that Berthy
-# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames, and berthy.private.yml removes
+# Public traffic reaches the web UI, the gateway and the Aspire dashboard through a Cloudflare Tunnel that Kedgr
+# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames, and kedgr.private.yml removes
 # the tunnel. account_id is the Cloudflare account of NCafe's author: to deploy your own copy, put your account's ID in
 # its place.
 ingress:
@@ -34,14 +34,14 @@ ingress:
     api_token_secret: CLOUDFLARE_API_TOKEN
     image: cloudflare/cloudflared:2026.11.0
 
-# Berthy's agent sends its metrics (the server's and each container's) and a log record for each start and end of an
+# Kedgr's agent sends its metrics (the server's and each container's) and a log record for each start and end of an
 # operation, such as a deploy, to the otel-collector app, which passes them to the Aspire dashboard. There they show as
-# berthy-agent, next to the services. The agent runs on the server, so it uses the collector's port on the loopback.
+# kedgr-agent, next to the services. The agent runs on the server, so it uses the collector's port on the loopback.
 telemetry:
   otlp_endpoint: http://127.0.0.1:4318
 
 apps:
-  # The data stores. `berthy deploy` without an app deploys them first, then each service after the apps it needs.
+  # The data stores. `kedgr deploy` without an app deploys them first, then each service after the apps it needs.
   eventstore:
     kind: compose
     file: compose/eventstore.yml
@@ -80,14 +80,14 @@ apps:
   # The Aspire dashboard, on its own: the logs, traces and metrics of every .NET service, kept in memory, so a restart
   # empties it. The services send their telemetry to its OTLP/gRPC port, 18889, with OTLP_API_KEY in a header. Its
   # page is public through the tunnel and asks for a login token, which it prints in its log each time it starts:
-  # berthy logs aspire-dashboard -e ENV.
+  # kedgr logs aspire-dashboard -e ENV.
   aspire-dashboard:
     kind: image
     image: mcr.microsoft.com/aspire/dashboard
     roles:
       web:
         port: 18888
-        # The image has no health check, and no shell or wget to run one. So Berthy counts a copy as started once it
+        # The image has no health check, and no shell or wget to run one. So Kedgr counts a copy as started once it
         # has run for 10 seconds, then calls its /health over the network before it records the release.
         health:
           uptime: 10s
@@ -107,7 +107,7 @@ apps:
       template:
         Dashboard__Otlp__PrimaryApiKey: ${OTLP_API_KEY}
 
-  # Passes Berthy's own telemetry (see telemetry below) to the Aspire dashboard, with OTLP_API_KEY.
+  # Passes Kedgr's own telemetry (see telemetry below) to the Aspire dashboard, with OTLP_API_KEY.
   otel-collector:
     kind: compose
     file: compose/otel-collector.yml

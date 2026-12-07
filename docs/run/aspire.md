@@ -136,8 +136,9 @@ database and a message broker. In the dashboard it is one picture: every step, i
 how long. [Look inside](/run/look-inside#follow-one-order-in-a-trace) walks through one, step by step.
 
 Aspire can also publish the same model for a real deployment, for example as a Docker Compose file or to Kubernetes
-or Azure. NCafe does not use that: [Berthy](/run/berthy) deploys it to a home server, and runs the same dashboard there
-on its own.
+or Azure. NCafe does not use that: [Kedgr](/run/kedgr) deploys it to a home server from manifests written by hand, and
+runs the same dashboard there on its own. A package, `Kedgr.Aspire.Hosting`, can write that manifest from the AppHost:
+[Generate the manifest from the AppHost](/run/kedgr#generate-the-manifest-from-the-apphost) shows what would change.
 
 ## Barista runs twice
 

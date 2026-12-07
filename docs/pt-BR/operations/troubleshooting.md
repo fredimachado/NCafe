@@ -22,12 +22,12 @@ pedidos, mas nenhuma bebida sai. Então confira primeiro quais partes estão de 
 
 - Quando você [roda as partes por conta própria](/pt-BR/run/standalone), cada programa registra o log no seu próprio
   terminal.
-- No [Berthy](/pt-BR/run/berthy), liste os apps e leia o log de um deles, ou procure nos logs de todos os serviços no
-  [painel do Aspire](/pt-BR/run/berthy#the-aspire-dashboard):
+- No [Kedgr](/pt-BR/run/kedgr), liste os apps e leia o log de um deles, ou procure nos logs de todos os serviços no
+  [painel do Aspire](/pt-BR/run/kedgr#the-aspire-dashboard):
 
   ```sh
-  berthy ps -e dev
-  berthy logs cashier-worker -e dev --since 10m
+  kedgr ps -e dev
+  kedgr logs cashier-worker -e dev --since 10m
   ```
 
 [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica o que cada parte parada causa no café.
@@ -138,7 +138,7 @@ gateway está fora do ar, cada tela mostra seu próprio erro de carregamento.
   | Standalone | `http://localhost:5173` |
   | Docker Compose | `http://localhost:5000` e `http://localhost:5173` |
   | Aspire | O endpoint `web-ui`, definido pelo AppHost |
-  | Berthy | O endereço público da web UI, definido pelo overlay do ambiente |
+  | Kedgr | O endereço público da web UI, definido pelo overlay do ambiente |
 
   Jeitos comuns de ficar fora da lista:
   - Você abriu a web UI como `http://127.0.0.1:5173`. Para o navegador, essa é uma origem diferente de
@@ -344,7 +344,7 @@ os comandos.
   Timed out after 00:02:00 waiting for the Pact message verifier mutex.
   ```
 
-- **Causa.** Durante um teste de provedor, o PactNet 5.0.1 inicia um pequeno servidor HTTP. Ele escolhe uma porta livre
+- **Causa.** Durante um teste de provedor, o PactNet 5.1.0 inicia um pequeno servidor HTTP. Ele escolhe uma porta livre
   procurando a partir de 49152 e se liga a ela um instante depois. Quando os projetos de teste do Admin, do Barista e do
   Cashier rodam ao mesmo tempo, dois deles podiam escolher a mesma porta. O NCafe evita isso com um
   [mutex](https://learn.microsoft.com/dotnet/standard/threading/mutexes) nomeado, `Global\NCafe.PactMessageVerifier`,

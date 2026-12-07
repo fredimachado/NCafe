@@ -15,7 +15,7 @@ Suba o NCafe de um dos quatro jeitos e abra a interface web:
 | [Aspire](/pt-BR/run/aspire) | O endpoint `web-ui` no painel do Aspire |
 | [Docker Compose](/pt-BR/run/docker) | `http://localhost:5000` |
 | [Cada peça por conta própria](/pt-BR/run/standalone), ou Docker Compose com Vite | `http://localhost:5173` |
-| [Berthy](/pt-BR/run/berthy), num servidor | O endereço público do ambiente, como `https://ncafe-dev.skynet.homes` |
+| [Kedgr](/pt-BR/run/kedgr), num servidor | O endereço público do ambiente, como `https://ncafe-dev.skynet.homes` |
 
 O passeio parte de dados vazios. Se você já brincou antes, [Apague e reconstrua os dados](/pt-BR/operations/reset)
 mostra como começar do zero. A barra lateral à esquerda lista as quatro estações: **Admin**, **Cashier**, **Barista** e
@@ -229,7 +229,7 @@ todos os endpoints e erros.
 
 <div class="deeper">
 
-**Para ir mais fundo:** [Quebre você mesmo](/pt-BR/run/break-it) para partes do NCafe enquanto você usa e mostra como
+**Para ir mais fundo:** [Quebre você mesmo](/pt-BR/run/break-it) interrompe partes do NCafe enquanto você usa e mostra como
 cada falha se resolve.
 
 </div>

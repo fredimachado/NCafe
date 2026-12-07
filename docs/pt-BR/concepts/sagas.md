@@ -62,7 +62,7 @@ Kenneth Salem sobre transações longas em bancos de dados. O [microservices.io]
 descreve o padrão para serviços.
 
 Uma saga abre mão de uma coisa que uma transação promete: os passos não acontecem todos de uma vez. Outros leitores
-podem ver o processo pela metade, por exemplo um pedido registrado mas ainda não pago. Em troca, nenhum passo espera
+podem ver o processo pela metade, por exemplo um pedido feito mas ainda não pago. Em troca, nenhum passo espera
 outro serviço, e cada serviço pode parar sem parar os outros.
 
 Quando um passo posterior falha ou o cliente muda de ideia, a saga não pode desfazer os passos anteriores, porque eles
@@ -72,13 +72,17 @@ O [padrão Compensating Transaction da Microsoft](https://learn.microsoft.com/az
 descreve isso.
 
 O [padrão Saga](https://learn.microsoft.com/azure/architecture/patterns/saga) da Microsoft divide os passos de uma saga
-em três tipos, e o pedido do NCafe tem todos eles:
+em três tipos. O pedido do NCafe tem o primeiro, e a entrega dele chega perto do segundo:
 
 | Tipo | Significado | No NCafe |
 |---|---|---|
-| Compensável | Pode ser compensado depois | Registrar e pagar. Um cancelamento e um reembolso compensam esses passos. |
-| Pivô | O ponto sem volta | A entrega. O Cashier recusa cancelar um pedido entregue com `409 Conflict`. |
-| Repetível | Vem depois do pivô e é seguro repetir até dar certo | Um [remake](/pt-BR/services/cashier/remake), permitido também depois da entrega. |
+| Compensável | Pode ser compensado depois | Fazer o pedido e pagar. Um cancelamento e um reembolso compensam esses passos. |
+| Pivô | O ponto sem volta: depois dele, a saga só anda para a frente | A entrega é o que chega mais perto. O Cashier recusa cancelar um pedido entregue com `409 Conflict`. |
+| Repetível | Vem depois do pivô e é seguro repetir até dar certo | Nenhum. Nada no NCafe precisa acontecer depois da entrega. |
+
+A entrega não é um pivô de verdade. Se o cliente traz a bebida de volta, um [remake](/pt-BR/services/cashier/remake)
+devolve o pedido para Placed, e um cancelamento então devolve o dinheiro.
+[Cancelar depois de um remake](/pt-BR/services/cashier/remake#cancel-after-a-remake) mostra esse caminho.
 
 O artigo de Hohpe usa palavras de café para as mesmas ideias: um **write-off** (dar como perda) joga a bebida fora, um
 **retry** (nova tentativa) faz de novo e uma **compensation** (compensação) devolve o dinheiro.
@@ -93,7 +97,7 @@ guarda. As setas cheias são o caminho normal. As setas pontilhadas são o camin
 ```mermaid
 flowchart TB
   subgraph Cashier
-    P["Registrar<br/>OrderPlaced"]
+    P["Fazer o pedido<br/>OrderPlaced"]
     Pay["Receber pagamento<br/>OrderPaid"]
     C["Pronto<br/>OrderCompleted"]
     H["Entregar<br/>OrderHandedOver"]

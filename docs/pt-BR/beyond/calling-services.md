@@ -81,8 +81,8 @@ exemplo 10 por cento. Quando o orçamento acaba, a chamada falha na hora em vez 
 
 ### Chaves de idempotência tornam as novas tentativas seguras {#idempotency-keys-make-retries-safe}
 
-Repetir uma leitura não faz mal. Repetir uma cobrança faz, a menos que o provedor consiga perceber que o segundo pedido
-é a mesma cobrança. Uma [chave de idempotência](/pt-BR/concepts/idempotency) resolve isso: quem chama manda a mesma
+Repetir uma leitura não faz mal. Repetir uma cobrança faz, a menos que o provedor consiga perceber que a segunda
+requisição é a mesma cobrança. Uma [chave de idempotência](/pt-BR/concepts/idempotency) resolve isso: quem chama manda a mesma
 chave em toda tentativa, e o provedor responde a uma chave repetida com a primeira resposta. O pagamento do NCafe já
 funciona assim. Cada cobrança leva a chave `{orderId}-{attempt}`, como
 [Chaves de idempotência](/pt-BR/services/cashier/payment#idempotency-keys) mostra.
@@ -165,7 +165,7 @@ diálogo **Take payment**. O gateway é o
 que roda dentro da API do Cashier e responde na hora, então nenhuma rede está envolvida. A chamada não tem timeout
 próprio. O endpoint `/orders/pay` também chama `mediator.Send(command)` sem o cancellation token da requisição, então
 nada cancela a chamada se o navegador desistir. Se o gateway lança uma exceção, o Cashier responde 500 e mantém o
-pedido de cobrança armazenado. Nada tenta de novo em segundo plano e nenhum circuito abre: o caixa tenta de novo com
+solicitação de cobrança armazenada. Nada tenta de novo em segundo plano e nenhum circuito abre: o caixa tenta de novo com
 **Take payment**, e a chave de idempotência torna isso seguro. O cartão de teste inacessível, que
 [Quebre você mesmo](/pt-BR/run/break-it) usa, mostra esse caminho.
 [O gateway de pagamento não responde](/pt-BR/operations/failures#the-payment-gateway-cannot-be-reached) descreve o que

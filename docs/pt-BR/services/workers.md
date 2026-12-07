@@ -154,10 +154,10 @@ dois, dos [health checks do ASP.NET Core](https://learn.microsoft.com/aspnet/cor
 
 Os dois só existem quando o programa roda no ambiente `Development`. Os launch profiles e o arquivo `.env-local` do
 Compose definem isso. Como as APIs e o gateway, cada worker também responde `OK` em `/healthz` em qualquer ambiente.
-O [Berthy](/pt-BR/run/berthy) roda os workers em `Production`, então as verificações de saúde dos contêineres dele chamam
+O [Kedgr](/pt-BR/run/kedgr) roda os workers em `Production`, então as verificações de saúde dos contêineres dele chamam
 `/healthz`.
 
-| Worker | Rodando você mesmo | Aspire | Docker Compose | Berthy |
+| Worker | Rodando você mesmo | Aspire | Docker Compose | Kedgr |
 |---|---|---|---|---|
 | `admin-worker` | http://localhost:5015 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada | Porta 8080 dentro do container, saúde por `/healthz` |
 | `cashier-worker` | http://localhost:5025 | Porta no painel, saúde por `/alive` | Porta 8080 dentro do container, não publicada | Porta 8080 dentro do container, saúde por `/healthz` |

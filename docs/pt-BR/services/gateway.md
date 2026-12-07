@@ -73,11 +73,11 @@ Cada forma de rodar o NCafe preenche essas configurações de um jeito:
 | [Aspire](/pt-BR/run/aspire) | O AppHost, o projeto que diz ao Aspire o que subir, referencia as três APIs, e o Aspire passa os endereços delas | Escolhido pelo Aspire |
 | [Docker Compose](/pt-BR/run/docker) | O bloco `environment` do serviço `gateway` em `services-compose.yaml` | `http://cashier:8080` |
 | [Standalone](/pt-BR/run/standalone) | O perfil `NCafe.Gateway` no `launchSettings.json` do gateway | `http://localhost:5020` |
-| [Berthy](/pt-BR/run/berthy) | Nenhuma configuração. O DNS responde, porque o Berthy chama a API do Cashier de `cashier-api` na rede dele | `http://cashier-api:8080` |
+| [Kedgr](/pt-BR/run/kedgr) | Nenhuma configuração. O DNS responde, porque o Kedgr chama a API do Cashier de `cashier-api` na rede dele | `http://cashier-api:8080` |
 
 Variáveis de ambiente escrevem a configuração com `__` no lugar de `:`, como `services__cashier-api__http__0`, porque
-`:` não pode aparecer em nomes de variáveis de ambiente em todas as plataformas. O Berthy só aceita letras, dígitos e
-`_` no nome de uma variável, então não consegue definir essa variável. O DNS não precisa de nenhuma.
+`:` não pode aparecer em nomes de variáveis de ambiente em todas as plataformas. O manifesto do Kedgr não define
+nenhuma variável dessas, porque o DNS não precisa de nenhuma.
 
 ## CORS: quais páginas podem chamar o gateway {#cors-which-pages-may-call-the-gateway}
 
@@ -103,7 +103,7 @@ na 5000 ou em uma porta que o Aspire escolhe, e o gateway roda na porta 5050. An
 | Aspire | O endpoint `web-ui`, qualquer que seja a porta escolhida pelo Aspire | O AppHost passa `Cors__AllowedOrigins__0` |
 | Docker Compose | `http://localhost:5000` e `http://localhost:5173` | `services-compose.yaml` |
 | Standalone | `http://localhost:5173` | O `launchSettings.json` do gateway |
-| Berthy | O endereço público da web UI, como `https://ncafe-dev.skynet.homes` | O overlay do ambiente, como `.berthy/berthy.dev.yml` |
+| Kedgr | O endereço público da web UI, como `https://ncafe-dev.skynet.homes` | O overlay do ambiente, como `.kedgr/kedgr.dev.yml` |
 
 O gateway também remove qualquer cabeçalho `Access-Control-*` que uma API devolva, para que só a política do gateway
 chegue ao navegador. Um comentário no código diz que imagens antigas das APIs ainda podiam enviar cabeçalhos CORS com
@@ -188,8 +188,9 @@ Suba uma cópia do Barista pelo painel e tente de novo.
 | `/alive` | Se o gateway responde | Só em `Development` |
 
 `/health` e `/alive` vêm dos service defaults compartilhados do NCafe, que a página
-[Observabilidade](/pt-BR/concepts/observability) descreve. Todas as formas de rodar o NCafe rodam o gateway em
-`Development`.
+[Observabilidade](/pt-BR/concepts/observability) descreve. O Aspire, o Docker Compose e o perfil de inicialização rodam o
+gateway em `Development`. O manifesto do [Kedgr](/pt-BR/run/kedgr) o roda em `Production`, então lá só o `/healthz`
+responde.
 
 ## Testes {#tests}
 

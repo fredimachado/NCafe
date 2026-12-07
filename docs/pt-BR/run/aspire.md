@@ -141,8 +141,10 @@ em que ordem e por quanto tempo. [Olhe por dentro](/pt-BR/run/look-inside#follow
 trace, passo a passo.
 
 O Aspire também consegue publicar o mesmo modelo para um deploy de verdade, por exemplo como um arquivo do Docker
-Compose, ou no Kubernetes ou no Azure. O NCafe não usa isso: o [Berthy](/pt-BR/run/berthy) faz o deploy num servidor
-caseiro e roda lá o mesmo painel, sozinho.
+Compose, ou no Kubernetes ou no Azure. O NCafe não usa isso: o [Kedgr](/pt-BR/run/kedgr) faz o deploy num servidor
+caseiro, com manifestos escritos à mão, e roda lá o mesmo painel, sozinho. Um pacote, o `Kedgr.Aspire.Hosting`,
+consegue escrever esse manifesto a partir do AppHost:
+[Gere o manifesto a partir do AppHost](/pt-BR/run/kedgr#generate-the-manifest-from-the-apphost) mostra o que mudaria.
 
 ## O Barista roda duas vezes {#barista-runs-twice}
 
