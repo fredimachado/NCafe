@@ -17,7 +17,7 @@ The site and the PDF books are made from the same Markdown pages, in English (`d
 ### Releasing a new version of the book
 
 The book is versioned on its own, separately from the code. Its version and publication date are in
-`docs/book/edition.json`, and are printed on the cover and the copyright page.
+`docs/book/edition.json`. The title page shows the version. The copyright page shows both.
 
 1. Pick the version: raise the last number for corrections, the middle one when pages or sections are added or
    rewritten, the first one when the book's structure changes (parts or the order of chapters). Decide from what

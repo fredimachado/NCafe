@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1448">
+  <!-- Match the left edge of the 1086 × 1448 front illustration. The straight runs cross the variable-width spine. -->
+  <g fill="none" stroke-width="26">
+    <path stroke="#ef380a" d="M0 1090H640a110 110 0 0 0 110-110 210 210 0 0 1 210-210h840"/>
+    <path stroke="#efa609" d="M0 1140H640a160 160 0 0 0 160-160 160 160 0 0 1 160-160h840"/>
+    <path stroke="#064c4a" d="M0 1190H640a210 210 0 0 0 210-210 110 110 0 0 1 110-110h840"/>
+  </g>
+  <g fill="#ffedcc" stroke="#222019" stroke-width="10">
+    <circle cx="220" cy="1090" r="24"/>
+    <circle cx="510" cy="1190" r="24"/>
+    <circle cx="800" cy="980" r="24"/>
+  </g>
+  <g fill="#222019">
+    <circle cx="363" cy="1140" r="14"/>
+    <circle cx="624" cy="1090" r="14"/>
+    <circle cx="960" cy="870" r="14"/>
+  </g>
+</svg>

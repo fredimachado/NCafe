@@ -148,6 +148,8 @@ own Markdown renderer, so code is highlighted the same way as on the site. Chrom
 | `docs/book/book.css` | The print layout: page size, margins, running heads and the look of every block |
 | `docs/book/print.css` | The edition for printing on paper, on top of `book.css`: its page size, bleed and margins |
 | `docs/book/cover.css` | The printed book's cover: back, spine and front on one page |
+| `docs/book/espresso-lines.png` | The front cover illustration for both editions |
+| `docs/book/espresso-lines-back.svg` | The three lines that run across the spine and back of the printed book |
 | `docs/book/locales/` | The text only the book has, per language: title, thanks, preface, part introductions, about the author |
 | `docs/book/author.jpg` | The author's photo, on the last page |
 | `docs/book/edition.json` | The book's version and publication date |
@@ -211,7 +213,7 @@ When you upload the cover, check that its size matches the size the shop asks fo
 
 ### Release a new version {#release-a-new-book-version}
 
-The version printed on the cover and the copyright page comes from `docs/book/edition.json`. Raise the last number for
+The version on the title and copyright pages comes from `docs/book/edition.json`. Raise the last number for
 corrections, the middle one when pages are added or rewritten, and the first one when the structure of the book
 changes.
 

@@ -13,11 +13,15 @@
 }
 
 .wrap {
+  /* The two illustrations use the same scale. The front overlaps the straight ends of the lines on the spine. */
+  --art-height: 9.5in;
   display: flex;
   height: 10.25in;
   overflow: hidden;
-  background: var(--espresso);
-  color: var(--cream);
+  background:
+    url('espresso-lines-back.svg') left center / auto var(--art-height) no-repeat,
+    linear-gradient(#fcf1d9, #feedcc);
+  color: #102c29;
 }
 
 .back,
@@ -29,32 +33,17 @@
   height: 10.25in;
 }
 
-/* The thin line across the top of each cover: cream at 35% over espresso, worked out, so that it is solid. */
-.back::before,
-.front::before {
-  content: '';
-  position: absolute;
-  top: 0.725in;
-  border-top: 1pt solid rgb(114 101 91);
-}
-
 /* ---------- back ---------- */
 
 .back {
-  padding: 1.45in 0.75in 0.875in 0.875in;
-}
-
-.back::before {
-  left: 0.875in;
-  right: 0.75in;
+  padding: 0.75in 0.75in 0.875in 0.875in;
 }
 
 .back-heading {
   text-wrap: balance;
-  margin: 0 0 0.35in;
-  max-width: 5.2in;
-  font: 600 21pt/1.25 var(--sans);
-  color: #fffaf3;
+  margin: 0 0 0.28in;
+  font: 750 22pt/1.12 var(--sans);
+  letter-spacing: -0.025em;
   text-align: left;
   hyphens: none;
 }
@@ -62,8 +51,7 @@
 .back-text p,
 .back-text li {
   font-size: 11.5pt;
-  line-height: 1.6;
-  color: var(--cream);
+  line-height: 1.45;
   text-align: left;
   hyphens: none;
 }
@@ -73,16 +61,16 @@
 }
 
 .back-text ul {
-  margin: 0.05in 0 0.25in;
+  margin: 0.05in 0 0.2in;
 }
 
 .back-text li {
   margin: 0.06in 0;
-  color: #e7c9a3;
+  text-wrap: pretty;
 }
 
 .back-text li::marker {
-  color: var(--brand-light);
+  color: #eb3808;
 }
 
 .back-site {
@@ -92,7 +80,6 @@
   margin: 0;
   font: 500 9.5pt var(--sans);
   letter-spacing: 0.12em;
-  color: #cbb39a;
   text-align: left;
 }
 
@@ -123,16 +110,18 @@
 }
 
 .spine-title {
-  font: 700 26pt/1 var(--sans);
-  letter-spacing: -0.01em;
-  color: #fffaf3;
+  font: 850 32pt/1 var(--sans);
+  letter-spacing: -0.055em;
+}
+
+.spine-title::first-letter {
+  color: #eb3808;
 }
 
 .spine-author {
-  font: 600 10pt/1 var(--sans);
+  font: 750 10pt/1 var(--sans);
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #e7c9a3;
 }
 
 .spine-logo {
@@ -145,11 +134,8 @@
 .front.cover {
   page: auto;
   height: 10.25in;
-  padding: 1.375in 0.975in 0.925in 0.85in;
-  background: none;
-}
-
-.front.cover::before {
-  left: 0.85in;
-  right: 0.975in;
+  padding-top: 0.75in;
+  padding-right: calc(43pt + 0.125in);
+  background-position: center;
+  background-size: 100% var(--art-height);
 }

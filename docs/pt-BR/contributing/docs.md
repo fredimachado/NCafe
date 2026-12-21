@@ -155,6 +155,8 @@ de página que batem com os números impressos.
 | `docs/book/book.css` | O layout de impressão: tamanho da página, margens, cabeçalhos e a aparência de cada bloco |
 | `docs/book/print.css` | A edição para imprimir em papel, por cima do `book.css`: tamanho da página, sangria e margens |
 | `docs/book/cover.css` | A capa do livro impresso: quarta capa, lombada e capa numa página só |
+| `docs/book/espresso-lines.png` | A ilustração da capa das duas edições |
+| `docs/book/espresso-lines-back.svg` | As três linhas que atravessam a lombada e a quarta capa do livro impresso |
 | `docs/book/locales/` | O texto que só o livro tem, por idioma: título, agradecimentos, prefácio, apresentação das partes, sobre o autor |
 | `docs/book/author.jpg` | A foto do autor, na última página |
 | `docs/book/edition.json` | A versão do livro e a data de publicação |
@@ -220,7 +222,7 @@ Ao enviar a capa, confira se o tamanho dela é o tamanho que a gráfica pede.
 
 ### Publique uma nova versão {#release-a-new-book-version}
 
-A versão impressa na capa e na página de créditos vem do `docs/book/edition.json`. Aumente o último número para
+A versão na folha de rosto e na página de créditos vem do `docs/book/edition.json`. Aumente o último número para
 correções, o do meio quando páginas forem acrescentadas ou reescritas, e o primeiro quando a estrutura do livro mudar.
 
 1. Mude `version` e `date` no `docs/book/edition.json`.

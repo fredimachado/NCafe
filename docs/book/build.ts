@@ -387,17 +387,14 @@ ${body}
 // The front cover: the first page of the downloaded book, and the right-hand side of the print edition's cover.
 function frontCover(book: BookLocale) {
   return `
-  <div class="cover-band">
-    <img class="cover-logo" src="/logo.svg" alt="">
-  </div>
-  <div class="cover-text">
-    <p class="cover-title">${book.title}</p>
+  <p class="cover-title">${book.title}</p>
+  <div class="cover-details">
     <p class="cover-subtitle">${book.subtitle}</p>
-    <p class="cover-author">${book.author}</p>
-    <p class="cover-credit">${book.coverCredit}</p>
+    <div class="cover-byline">
+      <p class="cover-author">${book.author}</p>
+      <p class="cover-credit">${book.coverCredit}</p>
+    </div>
   </div>
-  <p class="cover-description">${book.description}</p>
-  <p class="cover-version">${book.words.version} ${edition.version}</p>
 `
 }
 

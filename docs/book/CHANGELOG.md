@@ -3,6 +3,16 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 2.2.1
+
+Published 21 December 2026.
+
+Both languages have a new cover. Three coloured lines rise from a cup of coffee like steam. On the printed book,
+they continue across the spine and curve under the text on the back.
+
+The front cover no longer carries the description or version number. The description is on the half-title page,
+and the version is on the title and copyright pages.
+
 ## 2.2.0
 
 Published 21 December 2026.
