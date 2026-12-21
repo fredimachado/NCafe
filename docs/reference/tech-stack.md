@@ -64,10 +64,12 @@ Under Aspire, the Aspire hosting packages choose the KurrentDB, RabbitMQ and Red
 | `mcr.microsoft.com/dotnet/aspnet` | `11.0-alpine` | The official .NET runtime image, on Alpine Linux. | The base of all seven .NET Dockerfiles. |
 | `node` | `24-alpine` | The official Node.js image. | Builds the web UI inside its Dockerfile. |
 | [nginx](https://nginx.org/en/docs/) | `1.30-alpine` | A small, fast web server. | Serves the built web UI in its Docker image. |
-| [Kedgr](https://kedgr.pages.dev/) | 2.0.0 or later, the `min_version` in `.kedgr/kedgr.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Kedgr](/run/kedgr). |
-| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI, the gateway and the Aspire dashboard when Kedgr deploys NCafe. |
+| [Kedgr](https://kedgr.com/) | 3.3.0 or later, the `min_version` in `.kedgr/kedgr.yml` | A tool that deploys images to your own servers, as Docker Swarm services and Compose apps. | Deploys NCafe to a server. See [Deploy with Kedgr](/run/kedgr). |
+| [`cloudflare/cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) | `2026.11.0` | The connector of a Cloudflare Tunnel. | Brings public traffic to the web UI, the gateway, the Aspire dashboard and the data stores' web pages when Kedgr deploys NCafe. |
 | [Aspire dashboard](https://aspire.dev/dashboard/standalone/) | `mcr.microsoft.com/aspire/dashboard:17.0.0` | The Aspire dashboard on its own, without the AppHost. | Shows the services' telemetry when Kedgr deploys NCafe. |
 | [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) | `otel/opentelemetry-collector:0.159.0` | A program that receives telemetry and passes it on. | Passes Kedgr's own telemetry to the Aspire dashboard. |
+| [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) | Cloudflare's service, set up by Kedgr | Asks for a login before a visitor reaches a hostname. | Guards the Aspire dashboard and the data stores' web pages when Kedgr deploys NCafe. |
+| [Trivy](https://trivy.dev/) | `0.77.0`, the version Kedgr installs | A scanner that finds known vulnerabilities in container images. | Scans the images that run on the server every night, when Kedgr's daily scan is on. |
 
 ## Web UI
 

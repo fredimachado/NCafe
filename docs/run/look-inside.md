@@ -126,9 +126,10 @@ KurrentDB is the event store. It used to be called EventStoreDB, which is why it
 
 - **Docker Compose and standalone runs:** `http://localhost:2113`.
 - **Aspire:** the `eventstore` resource's endpoint on the dashboard.
-- **Kedgr:** `http://192.168.0.186:2113` in `dev`, from any machine on the server's home network, or
+- **Kedgr:** `https://ncafe-kurrentdb-dev.skynet.homes` in `dev`, behind a Cloudflare Access login, or
   `http://localhost:2113` through an SSH tunnel to the server.
-  [Deploy with Kedgr](/run/kedgr#the-kurrentdb-and-rabbitmq-pages) shows both.
+  [Deploy with Kedgr](/run/kedgr#the-kurrentdb-and-rabbitmq-pages) shows both, and how to open it from your home
+  network instead.
 
 KurrentDB 26.1 has two web UIs. The page at the root is the newer embedded UI. The legacy UI, at `/web` on the same
 address, has the **Stream Browser** and **Persistent Subscriptions** tabs this section uses. NCafe turns on AtomPub
@@ -169,7 +170,7 @@ RabbitMQ's management page shows how messages move between services.
 |---|---|---|
 | Docker Compose and standalone runs | `http://localhost:15672` | `myuser` / `mypassword` |
 | Aspire | The `rabbitmq` resource's management endpoint on the dashboard | `guest` and the password Aspire created, see [Data and passwords](/run/aspire#data-and-passwords) |
-| Kedgr | In `dev`, `http://192.168.0.186:15672`. Through an SSH tunnel, `http://localhost:15672`. See [Deploy with Kedgr](/run/kedgr#the-kurrentdb-and-rabbitmq-pages) | `ncafe` and the password you stored in `RABBITMQ_PASSWORD` |
+| Kedgr | In `dev`, `https://ncafe-rabbitmq-dev.skynet.homes`, behind a Cloudflare Access login. Through an SSH tunnel, `http://localhost:15672`. See [Deploy with Kedgr](/run/kedgr#the-kurrentdb-and-rabbitmq-pages) | `ncafe` and the password you stored in `RABBITMQ_PASSWORD` |
 
 **Exchanges.** An exchange is where a publisher sends messages. Each service that publishes has one topic exchange,
 named after it: `admin`, `cashier` and `barista`.

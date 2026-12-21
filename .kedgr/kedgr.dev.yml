@@ -1,26 +1,32 @@
-# The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes and the Aspire
-# dashboard at ncafe-dashboard-dev.skynet.homes.
-# The domain and the server's address below are those of NCafe's author. To deploy your own copy, change them, as
-# "Make the manifests yours" on the "Deploy with Kedgr" page shows.
+# The dev environment: public at ncafe-dev.skynet.homes, with the gateway at ncafe-api-dev.skynet.homes. The Aspire
+# dashboard at ncafe-dashboard-dev.skynet.homes, the KurrentDB UI at ncafe-kurrentdb-dev.skynet.homes and RabbitMQ's
+# management UI at ncafe-rabbitmq-dev.skynet.homes ask for a Cloudflare Access login first (the policy "team" in
+# kedgr.yml).
+# The domain is that of NCafe's author. To deploy your own copy, change it, as "Make the manifests yours" on the
+# "Deploy with Kedgr" page shows.
 apps:
-  # The data stores' web pages listen on the server's address on the home network, so they open from any machine there:
-  # the KurrentDB UI at http://192.168.0.186:2113 and RabbitMQ's at http://192.168.0.186:15672. Put your server's
-  # address in its place, or leave these two settings out to keep the pages on the server's loopback, and reach them
-  # through an SSH tunnel instead.
+  # The data stores' web pages, behind Cloudflare Access. Their ports also stay on the server's loopback, which an SSH
+  # tunnel reaches. To open them from your home network instead, set KURRENTDB_UI_ADDRESS and RABBITMQ_UI_ADDRESS
+  # under env.plain to the server's address there.
   eventstore:
-    env:
-      plain:
-        KURRENTDB_UI_ADDRESS: 192.168.0.186
+    hostnames:
+      - hostname: ncafe-kurrentdb-dev.skynet.homes
+        service: eventstore
+        port: 2113
+        access: team
 
   rabbitmq:
-    env:
-      plain:
-        RABBITMQ_UI_ADDRESS: 192.168.0.186
+    hostnames:
+      - hostname: ncafe-rabbitmq-dev.skynet.homes
+        service: rabbitmq
+        port: 15672
+        access: team
 
   aspire-dashboard:
     roles:
       web:
         hostnames: [ncafe-dashboard-dev.skynet.homes]
+        access: team
 
   gateway:
     roles:

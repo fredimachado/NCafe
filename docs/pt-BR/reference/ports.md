@@ -76,7 +76,7 @@ do AppHost define os endereços do próprio painel. O `aspire run` mostra o link
 | `http` | `http://localhost:15064` | `http://localhost:19224` | `http://localhost:20043` |
 
 No [Kedgr](/pt-BR/run/kedgr), o painel roda como o app `aspire-dashboard`. A página dele escuta na `18888`, que o
-túnel publica, e os serviços mandam OTLP por gRPC para `aspire-dashboard-web:18889`. O agente do Kedgr manda a sua
+túnel publica atrás de um login do Cloudflare Access, e os serviços mandam OTLP por gRPC para `aspire-dashboard-web:18889`. O agente do Kedgr manda a sua
 própria telemetria para o app `otel-collector` no loopback do servidor, porta `4318`.
 
 ## Caminhos que todo serviço responde {#paths-every-service-answers}

@@ -132,9 +132,10 @@ Ele tem uma interface web na porta HTTP dele:
 
 - **Docker Compose e execuções por conta própria:** `http://localhost:2113`.
 - **Aspire:** o endpoint do resource `eventstore` no painel.
-- **Kedgr:** `http://192.168.0.186:2113` em `dev`, de qualquer máquina da rede de casa do servidor, ou
+- **Kedgr:** `https://ncafe-kurrentdb-dev.skynet.homes` em `dev`, atrás de um login do Cloudflare Access, ou
   `http://localhost:2113` por um túnel SSH até o servidor.
-  [Publique com o Kedgr](/pt-BR/run/kedgr#the-kurrentdb-and-rabbitmq-pages) mostra os dois.
+  [Publique com o Kedgr](/pt-BR/run/kedgr#the-kurrentdb-and-rabbitmq-pages) mostra os dois, e como abri-la pela rede
+  de casa.
 
 O KurrentDB 26.1 tem duas interfaces web. A página na raiz é a interface embutida mais nova. A interface antiga, em
 `/web` no mesmo endereço, tem as abas **Stream Browser** e **Persistent Subscriptions** que esta seção usa. O NCafe liga
@@ -176,7 +177,7 @@ A página de gerenciamento do RabbitMQ mostra como as mensagens andam entre os s
 |---|---|---|
 | Docker Compose e execuções por conta própria | `http://localhost:15672` | `myuser` / `mypassword` |
 | Aspire | O endpoint de gerenciamento do resource `rabbitmq` no painel | `guest` e a senha que o Aspire criou, veja [Dados e senhas](/pt-BR/run/aspire#data-and-passwords) |
-| Kedgr | `http://192.168.0.186:15672` em `dev`, ou `http://localhost:15672` por um túnel SSH, veja [Publique com o Kedgr](/pt-BR/run/kedgr#the-kurrentdb-and-rabbitmq-pages) | `ncafe` e a senha que você guardou em `RABBITMQ_PASSWORD` |
+| Kedgr | `https://ncafe-rabbitmq-dev.skynet.homes` em `dev`, atrás de um login do Cloudflare Access, ou `http://localhost:15672` por um túnel SSH, veja [Publique com o Kedgr](/pt-BR/run/kedgr#the-kurrentdb-and-rabbitmq-pages) | `ncafe` e a senha que você guardou em `RABBITMQ_PASSWORD` |
 
 **Exchanges.** Uma exchange é para onde um publicador envia as mensagens. Cada serviço que publica tem uma topic
 exchange com o nome dele: `admin`, `cashier` e `barista`.

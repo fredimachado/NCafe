@@ -75,7 +75,7 @@ sets the dashboard's own addresses. `aspire run` prints the dashboard link with 
 | `http` | `http://localhost:15064` | `http://localhost:19224` | `http://localhost:20043` |
 
 Under [Kedgr](/run/kedgr), the dashboard runs as the app `aspire-dashboard`. Its page listens on `18888`, which the
-tunnel publishes, and the services send OTLP over gRPC to `aspire-dashboard-web:18889`. Kedgr's agent sends its own
+tunnel publishes behind a Cloudflare Access login, and the services send OTLP over gRPC to `aspire-dashboard-web:18889`. Kedgr's agent sends its own
 telemetry to the `otel-collector` app on the server's loopback, port `4318`.
 
 ## Paths every service answers

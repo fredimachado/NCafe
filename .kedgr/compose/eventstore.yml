@@ -9,7 +9,8 @@ services:
       KURRENTDB_RUN_PROJECTIONS: All
       # The standard projections build the $ce- category streams that the workers read.
       KURRENTDB_START_STANDARD_PROJECTIONS: "true"
-      # No TLS and no users. Only the environment's network and the server's loopback reach it.
+      # No TLS and no users. Only the environment's network, the server's loopback and the overlays' hostname, behind
+      # Cloudflare Access, reach it.
       KURRENTDB_INSECURE: "true"
       # Keeps the web UI's stream browser working.
       KURRENTDB_ENABLE_ATOM_PUB_OVER_HTTP: "true"

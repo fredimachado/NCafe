@@ -167,6 +167,13 @@ Um jeito de organizar o código em camadas para que as regras de negócio não d
 técnico dependa das regras de negócio. [Microsoft Learn](https://learn.microsoft.com/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures#clean-architecture).
 Veja [Clean Architecture](/pt-BR/concepts/clean-architecture).
 
+### Cloudflare Access {#cloudflare-access}
+Um serviço da Cloudflare que pede um login antes que um visitante chegue a um hostname. Uma política lista quem pode
+entrar, por exemplo por endereço de email, e a Cloudflare manda um código de uso único para essas pessoas. O Kedgr o
+põe na frente do painel do NCafe e das páginas web dos bancos de dados.
+[Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/). Veja
+[Publique com o Kedgr](/pt-BR/run/kedgr).
+
 ### Cloudflare Tunnel {#cloudflare-tunnel}
 Uma conexão que um programa no seu servidor, o `cloudflared`, abre de dentro para fora até a Cloudflare. Os visitantes
 chegam ao seu site pela Cloudflare e pelo túnel, então o servidor não abre nenhuma porta pública. O Kedgr roda o do
@@ -232,6 +239,11 @@ Criptografar os dados de cada pessoa com uma chave só dela, guardada num armaze
 você apaga a chave, e toda cópia dos dados criptografados fica ilegível sem mexer no log de eventos. O NCafe não
 criptografa o nome do cliente. [Wikipedia](https://en.wikipedia.org/wiki/Crypto-shredding). Veja
 [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data).
+
+### CVE {#cve}
+Common Vulnerabilities and Exposures: a lista pública das falhas de segurança conhecidas em software. Cada entrada tem
+um número, como `CVE-2024-3094`, e diz quais versões ela afeta. [CVE Program](https://www.cve.org/). Veja
+[Segurança num sistema de verdade](/pt-BR/beyond/security#scan-the-running-images-every-day).
 
 ## D {#d}
 
@@ -453,7 +465,7 @@ Veja [APIs HTTP](/pt-BR/concepts/http-apis).
 Uma ferramenta que publica apps nos seus próprios servidores Linux: apps de imagem como serviços do Docker Swarm e
 bancos de dados como apps do Docker Compose, descritos num manifesto no repositório. Os manifestos do NCafe ficam em
 `.kedgr/`. Um pacote, o `Kedgr.Aspire.Hosting`, consegue escrever o manifesto a partir de um AppHost do Aspire.
-[Kedgr](https://kedgr.pages.dev/). Veja [Publique com o Kedgr](/pt-BR/run/kedgr).
+[Kedgr](https://kedgr.com/). Veja [Publique com o Kedgr](/pt-BR/run/kedgr).
 
 ### KurrentDB {#kurrentdb}
 O event store que o NCafe usa. Ele se chamava EventStoreDB, e é por isso que o código ainda diz `EventStore` em nomes de
@@ -1005,6 +1017,12 @@ Veja [Versões e conflitos](/pt-BR/concepts/concurrency).
 ### Vite {#vite}
 A ferramenta que serve a web UI durante o desenvolvimento e empacota o código para produção. [vite.dev](https://vite.dev/guide/).
 Veja [Web UI](/pt-BR/services/web-ui/).
+
+### Varredura de vulnerabilidades (Vulnerability scan) {#vulnerability-scan}
+Uma conferência de uma imagem de contêiner contra a lista de falhas de segurança conhecidas, a lista [CVE](#cve). Uma
+varredura da semana passada pode deixar escapar uma falha publicada depois, então o Kedgr pode examinar as imagens do
+NCafe em execução toda noite com o Trivy. [Trivy](https://trivy.dev/). Veja
+[Segurança num sistema de verdade](/pt-BR/beyond/security#scan-the-running-images-every-day).
 
 ## W {#w}
 
