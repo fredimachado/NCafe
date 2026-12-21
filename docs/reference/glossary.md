@@ -166,6 +166,12 @@ A way to arrange code in layers so that business rules depend on nothing technic
 business rules. [Microsoft Learn](https://learn.microsoft.com/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures#clean-architecture).
 See [Clean Architecture](/concepts/clean-architecture).
 
+### Cloudflare Access
+A Cloudflare service that asks for a login before a visitor reaches a hostname. A policy lists who may enter, for
+example by email address, and Cloudflare emails them a one-time code. Kedgr puts it in front of NCafe's dashboard and
+the data stores' web pages. [Cloudflare docs](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/).
+See [Deploy with Kedgr](/run/kedgr).
+
 ### Cloudflare Tunnel
 A connection that a program on your server, `cloudflared`, opens out to Cloudflare. Visitors reach your site through
 Cloudflare and the tunnel, so the server opens no public port. Kedgr runs NCafe's.
@@ -229,6 +235,11 @@ Encrypting each person's data with a key of their own, kept in a separate store.
 key, and every copy of the encrypted data becomes unreadable without touching the event log. NCafe does not encrypt the
 customer's name. [Wikipedia](https://en.wikipedia.org/wiki/Crypto-shredding). See
 [Personal data in an event log](/beyond/personal-data).
+
+### CVE
+Common Vulnerabilities and Exposures: the public list of known security holes in software. Each entry has a number,
+such as `CVE-2024-3094`, and says which versions it affects. [CVE Program](https://www.cve.org/). See
+[Security in a real system](/beyond/security#scan-the-running-images-every-day).
 
 ## D
 
@@ -443,7 +454,7 @@ HTTP bodies, messages, events and read models are all JSON. [Wikipedia](https://
 ### Kedgr
 A tool that deploys apps to your own Linux servers: image apps as Docker Swarm services and data stores as Docker Compose
 apps, described in a manifest in the repository. NCafe's manifests are in `.kedgr/`. A
-package, `Kedgr.Aspire.Hosting`, can write the manifest from an Aspire AppHost. [Kedgr](https://kedgr.pages.dev/). See
+package, `Kedgr.Aspire.Hosting`, can write the manifest from an Aspire AppHost. [Kedgr](https://kedgr.com/). See
 [Deploy with Kedgr](/run/kedgr).
 
 ### KurrentDB
@@ -974,6 +985,11 @@ See [Versions and conflicts](/concepts/concurrency).
 ### Vite
 The tool that serves the web UI during development and bundles it for production. [vite.dev](https://vite.dev/guide/).
 See [Web UI](/services/web-ui/).
+
+### Vulnerability scan
+A check of a container image against the list of known security holes, the [CVE](#cve) list. A scan from last week
+can miss a hole published since, so Kedgr can scan NCafe's running images every night with Trivy.
+[Trivy](https://trivy.dev/). See [Security in a real system](/beyond/security#scan-the-running-images-every-day).
 
 ## W
 

@@ -1,10 +1,11 @@
 # Publique com o Kedgr
 
 ::: tip Em resumo
-O [Kedgr](https://kedgr.pages.dev/) publica o NCafe no seu próprio servidor Linux e o deixa acessível pela internet.
-Os bancos de dados rodam como apps do Docker Compose, os serviços como serviços do Docker Swarm, e um Cloudflare Tunnel
+O [Kedgr](https://kedgr.com/) publica o NCafe no seu próprio servidor Linux e o deixa acessível pela internet. Os
+bancos de dados rodam como apps do Docker Compose, os serviços como serviços do Docker Swarm, e um Cloudflare Tunnel
 traz o tráfego público para dentro. O painel do Aspire roda ao lado deles e mostra o que os serviços e o próprio Kedgr
-reportam. Os manifestos ficam na pasta `.kedgr/` do repositório. Esta página mostra o que eles descrevem e depois como
+reportam. O Cloudflare Access pede um login antes que alguém abra o painel ou as páginas web dos bancos de dados. Os
+manifestos ficam na pasta `.kedgr/` do repositório. Esta página mostra o que eles descrevem e depois como
 preparar um servidor, publicar, lançar uma nova versão e olhar por dentro. Sem um domínio, o NCafe também roda lá, e
 você o alcança por um túnel SSH. A última seção mostra o `Kedgr.Aspire.Hosting`, um pacote que escreve o manifesto a
 partir do AppHost do Aspire.
@@ -25,7 +26,9 @@ O Kedgr também põe o que publica na internet. Dê um hostname a um app, um sub
 como `ncafe-dev.example.com`, e o Kedgr cria um
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), roda o
 conector dele no servidor e acrescenta a rota e o registro DNS do hostname quando o app fica saudável. O app passa a
-responder por HTTPS nesse endereço, e o servidor não abre nenhuma porta para a internet.
+responder por HTTPS nesse endereço, e o servidor não abre nenhuma porta para a internet. Um hostname também pode pedir
+um login antes, com o [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/):
+a Cloudflare só deixa o visitante entrar depois que ele prova que é dono de um endereço de email de uma lista.
 
 O Kedgr não compila nada. Os workflows do GitHub Actions do NCafe já constroem uma imagem de cada serviço e a enviam
 para o
@@ -46,9 +49,9 @@ e o Kedgr publica essas imagens. Três palavras aparecem em todo comando:
 
 | Arquivo | O que ele guarda |
 |---|---|
-| [`kedgr.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.yml) | O manifesto base: os treze apps, as configurações deles, as verificações de saúde e a ordem, e para onde o Kedgr manda a sua própria telemetria |
-| [`kedgr.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.dev.yml) | O ambiente `dev`: os endereços públicos dele |
-| [`kedgr.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.prod.yml) | Um ambiente `prod` de exemplo: os endereços públicos dele e `protected: true`. Nada é publicado nele. |
+| [`kedgr.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.yml) | O manifesto base: os treze apps, as configurações deles, as verificações de saúde e a ordem, para onde o Kedgr manda a sua própria telemetria, e quem pode entrar pelo Cloudflare Access |
+| [`kedgr.dev.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.dev.yml) | O ambiente `dev`: os endereços públicos dele, e quais deles pedem login |
+| [`kedgr.prod.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.prod.yml) | Um ambiente `prod` de exemplo: o mesmo que o `dev`, com endereços próprios e `protected: true`. Nada é publicado nele. |
 | [`kedgr.private.yml`](https://github.com/fredimachado/NCafe/blob/main/.kedgr/kedgr.private.yml) | O ambiente `private`, sem domínio: sem túnel, com o proxy e os endereços que um túnel SSH dá |
 | [`compose/`](https://github.com/fredimachado/NCafe/tree/main/.kedgr/compose) | Um arquivo Compose para cada banco de dados, `eventstore.yml`, `rabbitmq.yml` e `redis.yml`, o `otel-collector.yml` para o coletor e o `proxy.yml` para o proxy |
 
@@ -66,7 +69,7 @@ os outros fazem, e o `private` acrescenta um proxy:
 | `admin-worker`, `cashier-worker`, `barista-worker` | Imagem | Os três workers, no papel `worker` | Ninguém chama |
 | `gateway` | Imagem | O gateway, no papel `web`. Público. | `gateway-web` |
 | `web-ui` | Imagem | A interface web, no papel `web`. Pública. | `web-ui-web` |
-| `aspire-dashboard` | Imagem | O [painel do Aspire](https://aspire.dev/dashboard/standalone/) sozinho, no papel `web`. Público. | `aspire-dashboard-web` |
+| `aspire-dashboard` | Imagem | O [painel do Aspire](https://aspire.dev/dashboard/standalone/) sozinho, no papel `web`. Público, atrás de um login. | `aspire-dashboard-web` |
 | `otel-collector` | Compose | Um [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) que repassa a telemetria do próprio Kedgr para o painel | Ninguém na rede chama |
 | `proxy` | Compose | Só no `private`: um nginx que põe a interface web, o gateway e o painel no loopback do servidor | Ninguém na rede chama |
 
@@ -81,6 +84,7 @@ flowchart LR
   C --> UI["web-ui"]
   C --> GW["gateway"]
   C --> D["aspire-dashboard"]
+  C -- "páginas web" --> S
   GW --> API["admin-api<br/>cashier-api<br/>barista-api ×2"]
   API --> S[("eventstore<br/>rabbitmq<br/>redis")]
   W["três workers"] --> S
@@ -89,7 +93,8 @@ flowchart LR
 Nada no servidor escuta numa porta pública. O Kedgr roda o `cloudflared`, o conector de um
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), que abre
 a conexão de dentro para fora até a Cloudflare e traz as requisições dos visitantes de volta para a interface web, o
-gateway e o painel.
+gateway, o painel e as páginas web do KurrentDB e do RabbitMQ. A Cloudflare pede um login antes de deixar alguém chegar
+aos três últimos.
 
 A telemetria segue o seu próprio caminho até o painel. Cada serviço .NET manda a sua direto para lá. O agente do Kedgr
 roda no servidor, fora da rede do ambiente, então manda a dele pelo coletor:
@@ -138,28 +143,38 @@ flowchart LR
   requisição pode chegar a qualquer uma das cópias, como no Aspire.
 - **Limites de memória.** Cada serviço .NET e o painel podem usar 512 MB e a interface web 128 MB, para que um serviço
   não deixe os outros sem memória. Num Raspberry Pi, o Docker não consegue aplicar os limites até que o cgroup de
-  memória seja ligado. A partir do Kedgr 2.1.0, o `kedgr doctor` avisa disso com `memory_limit`, e o
+  memória seja ligado. O `kedgr doctor` avisa disso com `memory_limit`, e o
   [guia do usuário do Kedgr](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#step-1-prepare-a-server-and-set-it-up) mostra a correção.
-- **As páginas web dos bancos de dados.** A interface do KurrentDB escuta na porta 2113 e a interface de
-  gerenciamento do RabbitMQ na porta 15672, nos endereços que estão em `KURRENTDB_UI_ADDRESS` e `RABBITMQ_UI_ADDRESS`:
-  o loopback do servidor no `kedgr.yml`, e o endereço dele na rede de casa, `192.168.0.186`, no overlay do `dev`. A
-  porta do KurrentDB também serve o próprio banco, que não tem usuários, então quem chega nela pode ler e mudar
-  qualquer evento. A página do RabbitMQ pede uma senha. Dê a elas só um endereço numa rede em que você confia, ou
-  deixe-as no loopback e use um túnel SSH, como [Olhe por dentro](#look-inside) mostra.
+- **As páginas web dos bancos de dados.** A interface do KurrentDB fica na porta 2113 e a interface de gerenciamento
+  do RabbitMQ na porta 15672. Os overlays do `dev` e do `prod` dão a cada uma um hostname próprio, atrás do Cloudflare
+  Access. No servidor, as duas portas também escutam nos endereços que estão em `KURRENTDB_UI_ADDRESS` e
+  `RABBITMQ_UI_ADDRESS`, o loopback do servidor, que um túnel SSH alcança. A porta do KurrentDB também serve o próprio
+  banco, que não tem usuários, então quem chega nela pode ler e mudar qualquer evento. A página do RabbitMQ também
+  pede uma senha. [Olhe por dentro](#look-inside) mostra os três jeitos de abri-las.
+- **Logins na frente de três apps.** O NCafe não tem login próprio, então o manifesto põe o da Cloudflare na frente do
+  que só quem opera o sistema deve ver: o painel, a interface do KurrentDB e a interface de gerenciamento do RabbitMQ.
+  O `kedgr.yml` define uma política do Access, `team`, uma lista de endereços de email, e os overlays a citam com
+  `access: team` nesses hostnames. O visitante digita o email dele, e a Cloudflare manda um código de uso único para
+  esse endereço, só se ele estiver na lista. O login dura uma semana (`session: 168h`). A interface web e o gateway
+  continuam abertos para todos, para que qualquer pessoa possa experimentar o café.
 :::
 
 ## Os endereços públicos {#the-public-addresses}
 
-| Ambiente | Interface web | Gateway | Painel do Aspire |
+| App | `dev` | `prod` | Login |
 |---|---|---|---|
-| `dev` | `https://ncafe-dev.skynet.homes` | `https://ncafe-api-dev.skynet.homes` | `https://ncafe-dashboard-dev.skynet.homes` |
-| `prod` | `https://ncafe.skynet.homes` | `https://ncafe-api.skynet.homes` | `https://ncafe-dashboard.skynet.homes` |
+| Interface web | `ncafe-dev.skynet.homes` | `ncafe.skynet.homes` | Nenhum |
+| Gateway | `ncafe-api-dev.skynet.homes` | `ncafe-api.skynet.homes` | Nenhum |
+| Painel do Aspire | `ncafe-dashboard-dev.skynet.homes` | `ncafe-dashboard.skynet.homes` | Access, depois o token do painel |
+| Interface do KurrentDB | `ncafe-kurrentdb-dev.skynet.homes` | `ncafe-kurrentdb.skynet.homes` | Access |
+| Interface do RabbitMQ | `ncafe-rabbitmq-dev.skynet.homes` | `ncafe-rabbitmq.skynet.homes` | Access, depois a senha do RabbitMQ |
 
-Só os endereços do `dev` respondem. Os do `prod` são os que o overlay dele publicaria. O `private` não tem nenhum:
-[Publique sem domínio](#deploy-without-a-domain) o alcança por um túnel SSH.
+Cada endereço é `https://` mais o hostname. Só os endereços do `dev` respondem. Os do `prod` são os que o overlay dele
+publicaria. O `private` não tem nenhum: [Publique sem domínio](#deploy-without-a-domain) o alcança por um túnel SSH.
 
-Cada app público tem um hostname, porque um Cloudflare Tunnel manda cada hostname para um serviço. O painel não precisa
-de mais nada. Para a interface web e o gateway, cada overlay define quatro coisas que precisam combinar:
+Cada app público tem um hostname, porque um Cloudflare Tunnel manda cada hostname para um serviço. O painel e as
+páginas dos bancos de dados não precisam de mais nada. Para a interface web e o gateway, cada overlay define quatro
+coisas que precisam combinar:
 
 - Os `hostnames` dos papéis `web` do `web-ui` e do `gateway`.
 - O `Cors__AllowedOrigins__0` do gateway, o endereço da interface web, para que o navegador deixe a página chamar o
@@ -181,33 +196,37 @@ Você precisa de:
   como `root` ou como um usuário com `sudo` que não pede senha. O guia do usuário do Kedgr mostra
   [como preparar os dois](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#log-in-with-a-key-and-sudo-without-a-password). O Kedgr instala o Docker lá se ele
   não existir.
-- **A CLI do Kedgr**, versão 2.0.0 ou mais nova, na sua máquina. Baixe das
-  [releases do Kedgr](https://github.com/fredimachado/kedgr/releases) e confira com `kedgr version`. Algumas coisas
-  nesta página precisam da 2.1.0, na sua máquina e no servidor. A página avisa onde elas aparecem.
+- **A CLI do Kedgr**, versão 3.3.0 ou mais nova, na sua máquina. O [site do Kedgr](https://kedgr.com/) mostra como
+  instalá-la. Confira com `kedgr version`. O setup instala a mesma versão no servidor.
 - **Um domínio seu, na Cloudflare.** Os endereços públicos são hostnames de um domínio que é seu, e a Cloudflare
   precisa cuidar do DNS desse domínio, para que o túnel possa publicá-los. Se você não tem um domínio, compre um em
   qualquer registrador, ou na própria Cloudflare. Depois
   [adicione-o à sua conta da Cloudflare](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/) e, no
   registrador, troque os nameservers dele pelos dois que a Cloudflare der. A Cloudflare chama um domínio na sua conta de
   **zona**.
-- **Um [token de API](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) da Cloudflare**
-  que possa editar os túneis da sua conta e os registros DNS da sua zona.
+- **O Cloudflare Zero Trust, ligado.** O Cloudflare Access faz parte dele. No painel da Cloudflare, abra o
+  **Zero Trust** uma vez e siga os primeiros passos: escolha um **team domain**, como `ncafe.cloudflareaccess.com`, e
+  um plano. O plano gratuito basta. O [guia da Cloudflare](https://developers.cloudflare.com/cloudflare-one/setup/)
+  mostra os passos. O Kedgr cria todo o resto de que o Access precisa.
 
-Você não precisa de .NET, Node.js nem Docker na sua máquina. As imagens são públicas, então o servidor as baixa sem
-senha. Sem um domínio, você não precisa dos dois últimos: [Publique sem domínio](#deploy-without-a-domain) mostra como.
+Não há token de API da Cloudflare para criar à mão: no [Passo 2](#step-2-set-the-secrets), o Kedgr entra na
+Cloudflare pelo seu navegador e cria um. Você não precisa de .NET, Node.js nem Docker na sua máquina. As imagens são
+públicas, então o servidor as baixa sem senha. Sem um domínio, você não precisa dos dois últimos:
+[Publique sem domínio](#deploy-without-a-domain) mostra como.
 
 ## Adapte os manifestos {#make-the-manifests-yours}
 
-Os manifestos em `.kedgr/` publicam a cópia do NCafe do autor. Três coisas neles são do domínio, da conta da
-Cloudflare e do servidor do autor, e uma publicação com elas falha nos seus. Mude-as antes de publicar:
+Os manifestos em `.kedgr/` publicam a cópia do NCafe do autor. Três coisas neles são do autor: o domínio, a conta da
+Cloudflare e a lista de quem pode entrar. Uma publicação com elas falha nos seus, ou deixa você do lado de fora.
+Mude-as antes de publicar:
 
 | O quê | Onde | Mude para |
 |---|---|---|
-| O domínio, `skynet.homes` | Os dois overlays, `kedgr.dev.yml` e `kedgr.prod.yml`: os `hostnames`, o `AllowedHosts` e o `Cors__AllowedOrigins__0` do gateway, e as três configurações `*_BASE_ADDRESS` da interface web | O seu domínio |
+| O domínio, `skynet.homes` | Os dois overlays, `kedgr.dev.yml` e `kedgr.prod.yml`: os cinco `hostnames`, o `AllowedHosts` e o `Cors__AllowedOrigins__0` do gateway, e as três configurações `*_BASE_ADDRESS` da interface web | O seu domínio |
 | A conta da Cloudflare | O `account_id` em `ingress`, no `kedgr.yml` | O ID da sua conta, que a [Cloudflare mostra como achar](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) |
-| O endereço do servidor na rede de casa, `192.168.0.186` | O `KURRENTDB_UI_ADDRESS` e o `RABBITMQ_UI_ADDRESS`, no `kedgr.dev.yml` | O endereço do seu servidor numa rede em que você confia, ou apague as duas configurações para deixar as páginas no loopback do servidor |
+| Quem pode entrar, `you@example.com` | O `emails` da política `team`, em `ingress.cloudflare.access`, no `kedgr.yml` | O seu endereço de email, e os de quem mais deve abrir o painel e as páginas dos bancos de dados |
 
-Cada overlay cita o domínio dez vezes, então troque-o com um comando só. Da pasta raiz do repositório, com o seu domínio
+Cada overlay cita o domínio quinze vezes, então troque-o com um comando só. Da pasta raiz do repositório, com o seu domínio
 no lugar de `example.com`:
 
 ::: code-group
@@ -224,7 +243,8 @@ foreach ($file in '.kedgr/kedgr.dev.yml', '.kedgr/kedgr.prod.yml') {
 :::
 
 Os nomes antes do domínio, como `ncafe-dev` e `ncafe-api-dev`, podem ficar. A publicação cria os registros DNS deles na
-sua zona.
+sua zona. Uma política também pode listar domínios inteiros, como `email_domains: [example.org]`, para deixar entrar
+todo mundo que tem um endereço lá.
 
 ## Passo 1: prepare o servidor {#step-1-set-up-the-server}
 
@@ -242,29 +262,68 @@ criptografia do agente em `~/.kedgr/keys`. Guarde uma segunda cópia dessa chave
 segredos se perdem se o servidor se perder. O repositório do Kedgr tem um script que
 [copia a chave para um cofre do Bitwarden](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md#copy-the-key-to-a-bitwarden-vault).
 
+Ligue também a varredura diária das imagens em execução em busca de falhas de segurança conhecidas. É uma opção só, e
+[Segurança num sistema real](/pt-BR/beyond/security#scan-the-running-images-every-day) explica por que ela importa:
+
+```sh
+kedgr setup -e dev --host ops@10.0.0.5 --enable-trivy
+```
+
+Toda noite às 02:00, no horário do servidor, o Kedgr examina cada imagem em execução com o [Trivy](https://trivy.dev/),
+uma de cada vez e com a menor prioridade. [Olhe por dentro](#see-what-the-scan-found) mostra o que ele encontrou.
+
 O NCafe para por aqui. Para experimentar um segundo ambiente, prepare o `prod` do mesmo jeito com `-e prod`, no mesmo
 servidor ou em outro.
 
 ## Passo 2: defina os segredos {#step-2-set-the-secrets}
 
-O manifesto cita quatro segredos. Num terminal, o setup já se oferece para defini-los, então este passo pode já estar
-feito.
+O manifesto cita quatro segredos. Num terminal, o setup já se oferece para defini-los, e para entrar na Cloudflare,
+então este passo pode já estar feito.
 
 | Segredo | O que é | Quem escolhe |
 |---|---|---|
 | `REDIS_PASSWORD` | A senha do Redis | O Kedgr gera. Ninguém precisa saber. |
 | `OTLP_API_KEY` | A chave que os serviços e o coletor mandam com a telemetria deles, e que o painel confere | O Kedgr gera. Ninguém precisa saber. |
 | `RABBITMQ_PASSWORD` | A senha do usuário `ncafe` do RabbitMQ | Você, porque você entra na interface de gerenciamento do RabbitMQ com ela. Use só letras e dígitos: ela entra numa URL do jeito que está. |
-| `CLOUDFLARE_API_TOKEN` | O token de API da Cloudflare de [Antes de começar](#before-you-start) | Você |
+| `CLOUDFLARE_API_TOKEN` | O token que o Kedgr usa para cuidar do túnel, dos registros DNS e do Access | O Kedgr o cria na Cloudflare quando você entra. Ninguém precisa saber. |
 
-Defina os que faltam. Cada `set` pede o valor num prompt escondido, então ele nunca vai parar no histórico do seu shell:
+Defina os que faltam. O `set` pede o valor num prompt escondido, então ele nunca vai parar no histórico do seu shell:
 
 ```sh
 kedgr secret generate -e dev
 kedgr secret set RABBITMQ_PASSWORD -e dev
-kedgr secret set CLOUDFLARE_API_TOKEN -e dev
+```
+
+Depois deixe o Kedgr criar o token da Cloudflare:
+
+```sh
+kedgr cloudflare login
+kedgr cloudflare connect -e dev --dry-run
+kedgr cloudflare connect -e dev
 kedgr secret list -e dev
 ```
+
+O `cloudflare login` abre o seu navegador na Cloudflare, onde você entra e permite que o Kedgr cuide dos seus túneis e
+do seu DNS. O Kedgr guarda essa sessão no cofre de credenciais do seu sistema, como o Gerenciador de Credenciais do
+Windows ou o Keychain do macOS. Ele nunca a manda para o servidor. O `cloudflare connect` lê o manifesto e usa a
+sessão para criar um token só para este ambiente: ele pode editar os túneis da conta, os registros DNS da zona que tem
+os hostnames, e o Access, porque o manifesto o usa. Da primeira vez, ele pede mais uma vez no navegador as permissões
+do Access. O `--dry-run` mostra as permissões do token antes de criar qualquer coisa. O Kedgr instala o token no
+agente como `CLOUDFLARE_API_TOKEN`, e o `kedgr cloudflare rotate -e dev` o troca depois.
+
+::: details Para ir mais fundo: crie o token da Cloudflare à mão
+Crie um [token de API](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) no painel da
+Cloudflare com quatro permissões: *Cloudflare Tunnel: Edit*, *Access: Apps and Policies: Edit* e *Access:
+Organizations, Identity Providers, and Groups: Edit* na conta, e *DNS: Edit* na sua zona. Depois guarde-o:
+
+```sh
+kedgr secret set CLOUDFLARE_API_TOKEN -e dev
+```
+
+No prompt, o Kedgr mostra um link para o formulário de token da Cloudflare com essas permissões já preenchidas, e
+confere o token antes de guardá-lo. Um token que você mesmo criou é seu para trocar e para apagar:
+[Remova o ambiente](#remove-the-environment) diz quando.
+:::
 
 Onde os apps já rodam, o Kedgr não gera um segredo que falta, caso um app em execução guarde um valor antigo. Para um
 segredo que o manifesto acabou de ganhar, nenhum guarda, então gere-o pelo nome com `--replace`:
@@ -283,29 +342,30 @@ Confira o manifesto, suba o túnel e depois publique tudo:
 kedgr config validate -e dev
 kedgr ingress apply -e dev
 kedgr deploy -e dev --version aspire-dashboard=17.0.0 \
-  --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 \
-  --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 \
-  --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 \
-  --version gateway=0.0.0-alpha.280 --version web-ui=0.0.0-alpha.280
+  --version admin=0.1.1-alpha.157 --version admin-worker=0.1.1-alpha.157 \
+  --version cashier=0.1.1-alpha.140 --version cashier-worker=0.1.1-alpha.140 \
+  --version barista=0.1.1-alpha.156 --version barista-worker=0.1.1-alpha.156 \
+  --version gateway=0.0.0-alpha.289 --version web-ui=0.0.0-alpha.304
 ```
 ```powershell [PowerShell]
 kedgr config validate -e dev
 kedgr ingress apply -e dev
 kedgr deploy -e dev --version aspire-dashboard=17.0.0 `
-  --version admin=0.1.1-alpha.132 --version admin-worker=0.1.1-alpha.132 `
-  --version cashier=0.1.1-alpha.131 --version cashier-worker=0.1.1-alpha.131 `
-  --version barista=0.1.1-alpha.131 --version barista-worker=0.1.1-alpha.131 `
-  --version gateway=0.0.0-alpha.280 --version web-ui=0.0.0-alpha.280
+  --version admin=0.1.1-alpha.157 --version admin-worker=0.1.1-alpha.157 `
+  --version cashier=0.1.1-alpha.140 --version cashier-worker=0.1.1-alpha.140 `
+  --version barista=0.1.1-alpha.156 --version barista-worker=0.1.1-alpha.156 `
+  --version gateway=0.0.0-alpha.289 --version web-ui=0.0.0-alpha.304
 ```
 :::
 
 O `ingress apply` cria o túnel `ncafe-dev` e sobe o conector dele. O `deploy` sem app publica os treze, cada um depois
 dos apps de que ele depende, e espera cada um ficar saudável. Quando um app com hostname fica saudável, o deploy
-acrescenta a rota e o registro DNS dele, então cada um dos três hostnames só entra no ar quando o app dele pode
-responder.
+acrescenta a rota e o registro DNS dele, então cada um dos cinco hostnames só entra no ar quando o app dele pode
+responder. Para os três que ficam atrás de um login, o Kedgr cria primeiro a aplicação do Access e depois a rota, então
+eles nunca ficam abertos, nem por um instante.
 
-A partir do Kedgr 2.1.0, um deploy que roda antes do `ingress apply` não falha mais. Ele publica os apps, não
-publica nenhum hostname e avisa disso, e o próximo `ingress apply` os publica.
+Um deploy que roda antes do `ingress apply` não falha. Ele publica os apps, não publica nenhum hostname e avisa disso,
+e o próximo `ingress apply` os publica.
 
 As versões acima são exemplos. O workflow de cada serviço marca as imagens com uma versão que o
 [MinVer](https://github.com/adamralph/minver) calcula a partir do histórico do Git, e a API e o worker de um serviço
@@ -325,7 +385,8 @@ kedgr ps -e dev
 kedgr ingress status -e dev
 ```
 
-O `ps` lista os apps com as réplicas, a saúde e as versões deles. Depois abra o endereço da interface web, como
+O `ps` lista os apps com as réplicas, a saúde e as versões deles. O `ingress status` lista cada hostname com o destino
+dele e, para os três atrás de um login, a aplicação do Access dele. Depois abra o endereço da interface web, como
 `https://ncafe-dev.skynet.homes`, e siga o [Experimente](/pt-BR/run/try-it). O painel tem o próprio endereço, como
 `https://ncafe-dashboard-dev.skynet.homes`, e [O painel do Aspire](#the-aspire-dashboard) mostra como entrar.
 
@@ -352,11 +413,12 @@ gateway e 18888 para o painel.
 
 Siga os passos acima com `-e private` no lugar de `-e dev`, e com estas mudanças:
 
-- **Adapte os manifestos:** pule. O overlay `private` não cita nenhum domínio, e a conta da Cloudflare sai junto com o
-  túnel.
+- **Antes de começar:** pule o domínio e o Zero Trust.
+- **Adapte os manifestos:** pule. O overlay `private` não cita nenhum domínio, e a conta da Cloudflare e a política do
+  Access saem junto com o túnel.
 - **Passo 1:** num servidor que já roda outro ambiente, como o `dev`, deixe o `--listen` de fora. O setup acrescenta o
   `private` ao lado dele.
-- **Passo 2:** o manifesto cita três segredos. Não há `CLOUDFLARE_API_TOKEN`.
+- **Passo 2:** o manifesto cita três segredos. Não há `CLOUDFLARE_API_TOKEN`, então pule a entrada na Cloudflare.
 - **Passo 3:** pule o `kedgr ingress apply`. O deploy publica catorze apps, o proxy depois dos três que ele serve.
 - **Passo 4:** no lugar dos endereços públicos, abra o túnel SSH, com o seu próprio login SSH e o seu servidor:
 
@@ -391,7 +453,7 @@ portas, pare-o enquanto o túnel estiver aberto.
 Toda porta que o `private` abre no servidor é diferente das do `dev`, então os dois ambientes podem dividir um
 servidor: as páginas dos bancos de dados ficam nas portas 2114 e 15673, e o coletor na 4319. O resto desta página
 funciona do mesmo jeito com `-e private`. Para parar os apps, acrescente o `proxy` aos apps Compose do segundo laço.
-Para remover o ambiente, deixe de fora o `--tunnel` e o token da Cloudflare.
+Para remover o ambiente, deixe de fora o `--tunnel` e tudo o que é da Cloudflare.
 
 ## Lance uma nova versão {#ship-a-new-version}
 
@@ -399,13 +461,25 @@ Quando uma mudança chega à `main`, o workflow de cada serviço que ela toca pu
 de um app pelo nome:
 
 ```sh
-kedgr deploy cashier -e dev --version 0.1.1-alpha.140
-kedgr deploy cashier-worker -e dev --version 0.1.1-alpha.140
+kedgr deploy cashier -e dev --version 0.1.1-alpha.156
+kedgr deploy cashier-worker -e dev --version 0.1.1-alpha.156
 ```
 
 O Kedgr sobe a versão nova ao lado da antiga e passa o tráfego quando a nova fica saudável. Se ela nunca ficar
-saudável, o Kedgr põe a versão antiga de volta sozinho. O `kedgr history cashier -e dev` lista as releases, e o
-`kedgr rollback cashier -e dev` volta para a anterior.
+saudável, o Kedgr põe a versão antiga de volta sozinho. Nas duas cópias do Barista, a atualização para na primeira
+cópia nova que não consegue subir, então as cópias antigas continuam atendendo até a versão antiga voltar. Quando você
+quiser, o `kedgr rollback cashier -e dev` volta para a release anterior.
+
+O `kedgr history cashier -e dev` lista as releases, e as publicações que falharam, cada uma com um motivo de uma linha,
+como `role api: container never became healthy (last check: exit 1)`. Uma publicação que falha mostra o mesmo motivo e
+o comando que mostra o que o Kedgr guardou sobre ela:
+
+```sh
+kedgr diagnostics <operation> -e dev
+```
+
+Para cada cópia nova que falhou, ele mostra o código de saída, se ela ficou sem memória, as últimas verificações de
+saúde e as últimas 200 linhas que ela escreveu, com o valor de cada segredo trocado por `[redacted]`.
 
 Uma mudança num arquivo Compose ou nas configurações de um banco de dados chega ao servidor com
 `kedgr deploy <app> -e dev`. Se ela fosse recriar o contêiner de um banco de dados, o Kedgr recusa até você acrescentar
@@ -416,19 +490,21 @@ sistema de verdade faz para versões antigas e novas conviverem.
 
 ## Olhe por dentro {#look-inside}
 
-O Kedgr mostra os logs dos apps e os números do servidor, na linha de comando ou na interface de terminal dele. O
-painel do Aspire guarda os logs, os traces e as métricas dos serviços. O KurrentDB e o RabbitMQ têm páginas web
+O Kedgr mostra os logs dos apps e os números do servidor, na linha de comando ou na interface de terminal dele, e o que
+a varredura diária encontrou. O painel do Aspire guarda os logs, os traces e as métricas dos serviços. O KurrentDB e o RabbitMQ têm páginas web
 próprias, e o `kedgr exec` roda um comando no contêiner de qualquer app.
 
 ### Leia os logs {#read-the-logs}
 
-O `kedgr logs` mostra as últimas 100 linhas que os contêineres de um app escreveram:
+O `kedgr logs` mostra as últimas 100 linhas que os contêineres de um app escreveram, tanto num app de imagem quanto
+num app Compose:
 
 ```sh
 kedgr logs cashier -e dev
 kedgr logs cashier -e dev --since 10m
 kedgr logs cashier-worker -e dev --follow
 kedgr logs barista -e dev --tail 500 --grep "fail|error"
+kedgr logs rabbitmq -e dev
 ```
 
 Cada linha começa com a hora, em UTC, e a origem dela: o papel e o começo do ID do contêiner. O Barista roda duas
@@ -451,9 +527,6 @@ réplicas, então as linhas dele vêm de duas origens:
 O Kedgr escreve `[redacted]` no lugar de qualquer coisa que pareça o valor de um segredo. Ele não guarda logs: cada
 comando os lê do Docker. Para acompanhar um pedido por vários serviços, use os traces do painel do Aspire.
 
-A partir do Kedgr 2.1.0, os logs dos bancos de dados são lidos do mesmo jeito, pelo nome do app, como em
-`kedgr logs rabbitmq -e dev`.
-
 ### A interface de terminal {#the-terminal-ui}
 
 O `kedgr ui` abre uma visão do ambiente em tela cheia, que se atualiza sozinha:
@@ -462,22 +535,27 @@ O `kedgr ui` abre uma visão do ambiente em tela cheia, que se atualiza sozinha:
 kedgr ui -e dev
 ```
 
+Sem `-e`, ela lista os ambientes que a sua CLI conhece, com a saúde e a última operação de cada um, e abre o que você
+escolher. O `c` volta para essa lista.
+
 Ela tem quatro abas. Aperte de `1` a `4`, ou Tab, para passar de uma para outra, `?` para ver todas as teclas, e `q`
 para sair.
 
-**Apps** lista os apps com o tipo, os papéis, as réplicas (rodando e desejadas), a saúde e a versão. As setas escolhem
-um app, o Enter abre os detalhes dele, como os contêineres e as últimas publicações, e o `l` acompanha os logs dele.
+**Apps** lista os apps com o tipo, os papéis, as réplicas (rodando e desejadas), a saúde e a versão. Quando algumas
+cópias de um app não estão saudáveis, a saúde as conta, como `✖ 1/2 unhealthy` para a API do Barista. As setas
+escolhem um app, o Enter abre os detalhes dele, e o `l` acompanha os logs dele. Os detalhes mostram os contêineres, há
+quanto tempo cada um está no ar, como `up 3h`, as últimas publicações e o que a varredura diária encontrou nele.
 
-![A interface de terminal do Kedgr na aba Apps: os catorze apps de ncafe/dev com o tipo, os papéis, as réplicas, a saúde e a versão](/images/kedgr-ui-apps.png)
+![A interface de terminal do Kedgr na aba Apps: os apps de ncafe/dev com o tipo, os papéis, as réplicas, a saúde e a versão](/images/kedgr-ui-apps.png)
 
 **Logs** pede um app e depois acompanha os logs dele: as últimas 200 linhas, e depois cada linha nova que chega. O `f`
 pausa e retoma, o `p` mostra as linhas de uma réplica por vez, e a `/` busca com uma expressão regular.
 
 ![A interface de terminal do Kedgr na aba Logs, acompanhando a API do Barista: cada linha tem a hora, a origem e a mensagem](/images/kedgr-ui-logs.png)
 
-**Server** mostra a CPU, a memória, os discos, a carga e a rede do servidor, o espaço que o Docker usa, e todos os
-contêineres, do mais ocupado para o menos. A partir do Kedgr 2.1.0 ela também mostra a temperatura da CPU, num
-servidor que tem sensor, o número de núcleos e há quanto tempo o servidor está ligado.
+**Server** mostra a CPU, a memória, os discos, a carga e a rede do servidor, a temperatura da CPU num servidor que tem
+sensor, o número de núcleos, há quanto tempo o servidor está ligado, e o espaço que o Docker usa. Abaixo vêm os
+contêineres, do mais ocupado para o menos, cada um com há quanto tempo roda, a saúde e quantas vezes reiniciou.
 
 ![A interface de terminal do Kedgr na aba Server: medidores de CPU, memória e discos, e depois os contêineres em ordem de CPU](/images/kedgr-ui-server.png)
 
@@ -486,6 +564,26 @@ servidor que tem sensor, o número de núcleos e há quanto tempo o servidor est
 A maioria das teclas só mostra. Duas mudam coisas: o `R` reinicia o app escolhido, e o `b` o volta para uma release
 anterior, que você escolhe numa lista.
 
+### Veja o que a varredura encontrou {#see-what-the-scan-found}
+
+Com a varredura diária ligada ([Passo 1](#step-1-set-up-the-server)), cada app ganha uma verificação com o nome dele e
+do papel, como `vulnerabilities:cashier/api`, ou do serviço Compose, como `vulnerabilities:rabbitmq/rabbitmq`:
+
+```sh
+kedgr checks -e dev
+kedgr checks -e dev --cluster
+```
+
+Uma verificação fica crítica quando uma imagem tem uma vulnerabilidade crítica, mesmo uma que ainda não tem correção.
+Ela avisa quando uma alta tem correção: uma versão mais nova do pacote que a fecha. Senão, ela fica OK. Os detalhes
+dela citam o alerta de cada achado, em geral um número [CVE](https://www.cve.org/), o pacote, a versão instalada e a
+versão que corrige. A interface de terminal mostra o mesmo nos detalhes de um app. O `--cluster` mostra o próprio
+scanner em cada servidor: quando ele rodou pela última vez e quando roda de novo.
+
+Um achado num serviço .NET em geral vem da imagem base ou de um pacote NuGet. Corrija no repositório: passe para a
+imagem base ou o pacote mais novo, deixe o workflow publicar uma imagem nova e publique-a como em
+[Lance uma nova versão](#ship-a-new-version). A varredura da noite seguinte confere a imagem nova.
+
 ### O painel do Aspire {#the-aspire-dashboard}
 
 O painel do Aspire mostra os logs, os traces e as métricas dos serviços, como no Aspire. Ele roda sem o AppHost, então
@@ -493,7 +591,9 @@ não tem as páginas Resources e Console. O agente do Kedgr também aparece, com
 disco e a rede do servidor e de cada contêiner, e um registro de log quando cada operação, como uma publicação, começa e
 termina. Uma publicação fica então na mesma lista que os logs do serviço que ela mudou.
 
-O painel pede um token de login, e mostra um link com ele toda vez que sobe. Leia o link no log dele:
+Dois logins o protegem. Quando você abre o endereço dele, o Cloudflare Access pede primeiro o seu email e, se ele
+estiver na lista do `kedgr.yml`, manda um código para ele. Digite o código, e você fica logado por uma semana. Depois o
+painel pede o próprio token de login, e mostra um link com ele toda vez que sobe. Leia o link no log dele:
 
 ```sh
 kedgr logs aspire-dashboard -e dev --tail 1000 --grep login
@@ -505,14 +605,33 @@ um token novo.
 
 ### As páginas do KurrentDB e do RabbitMQ {#the-kurrentdb-and-rabbitmq-pages}
 
-No `dev`, as páginas web dos bancos de dados ficam abertas para qualquer máquina na rede de casa do servidor. No
-servidor do autor, a interface do KurrentDB fica em `http://192.168.0.186:2113`, e a interface de gerenciamento do
-RabbitMQ em `http://192.168.0.186:15672`, onde você entra como `ncafe` com o `RABBITMQ_PASSWORD`. O overlay do `dev`
-as põe lá com `KURRENTDB_UI_ADDRESS` e `RABBITMQ_UI_ADDRESS`.
+As páginas web dos bancos de dados têm endereços públicos, atrás do mesmo login do Cloudflare Access que o painel. No
+`dev`, a interface do KurrentDB fica em `https://ncafe-kurrentdb-dev.skynet.homes`, e a interface de gerenciamento do
+RabbitMQ em `https://ncafe-rabbitmq-dev.skynet.homes`, onde você depois entra como `ncafe` com o `RABBITMQ_PASSWORD`.
+O overlay dá a cada app Compose uma entrada em `hostnames` que cita o serviço, a porta e a política:
 
-Isso as deixa abertas para todo mundo nessa rede, e a interface do KurrentDB não tem login. Se você preferir que não,
-deixe as duas configurações fora do seu overlay. As páginas então ficam no loopback do servidor, como no `prod`, e um
-túnel SSH a partir da sua máquina chega até elas:
+```yaml
+eventstore:
+  hostnames:
+    - hostname: ncafe-kurrentdb-dev.skynet.homes
+      service: eventstore
+      port: 2113
+      access: team
+```
+
+O login importa mais para o KurrentDB: a interface dele não tem login próprio, e a porta dele também serve o banco,
+sem usuários. Quem passa pelo Access pode ler e mudar qualquer evento, então mantenha a lista curta.
+
+Você também pode deixar as páginas privadas, sem endereço público nenhum. Deixe os `hostnames` delas fora do seu
+overlay e use um dos outros dois caminhos.
+
+**Pela rede de casa.** Defina `KURRENTDB_UI_ADDRESS` e `RABBITMQ_UI_ADDRESS` no `env.plain` dos dois apps, no
+overlay, com o endereço do servidor nessa rede, como `192.168.0.186`. As páginas então abrem de qualquer máquina de lá,
+em `http://192.168.0.186:2113` e `http://192.168.0.186:15672`. Isso as deixa abertas para todo mundo nessa rede, e a
+interface do KurrentDB não tem login, então faça isso só numa rede em que você confia.
+
+**Por um túnel SSH.** Por padrão, as duas portas escutam no loopback do servidor, e um túnel SSH a partir da sua
+máquina chega até elas:
 
 ```sh
 ssh -L 2113:127.0.0.1:2113 -L 15672:127.0.0.1:15672 ops@10.0.0.5
@@ -569,7 +688,7 @@ $stores | ForEach-Object { kedgr remove $_ -e dev --allow-recreate }
 O `kedgr scale` com `--replicas 0` para um app de imagem, e o app mantém a versão que roda. Ele só funciona com apps de
 imagem, então os quatro apps Compose saem do ar com o `kedgr remove`. Sem `--volumes`, o `remove` mantém os volumes
 deles, então o KurrentDB, o RabbitMQ e o Redis mantêm os dados. Ele pede `--allow-recreate` só porque o Kedgr sabe que
-esses três guardam dados. O conector do túnel continua rodando, e os três hostnames mostram uma página de erro da
+esses três guardam dados. O conector do túnel continua rodando, e os cinco hostnames mostram uma página de erro da
 Cloudflare até os apps voltarem.
 
 Para subir de novo, publique tudo, sem versões:
@@ -600,7 +719,7 @@ Depois repita o [Passo 3](#step-3-deploy), com as versões. O RabbitMQ cria o us
 
 ## Remova o ambiente {#remove-the-environment}
 
-Quando você não precisar mais de um ambiente, três passos o tiram do servidor e da Cloudflare.
+Quando você não precisar mais de um ambiente, alguns passos o tiram do servidor e da Cloudflare.
 
 ::: warning Isto apaga os dados
 O `--volumes` apaga os volumes dos apps: todos os eventos do KurrentDB, todas as mensagens do RabbitMQ e tudo o que
@@ -618,21 +737,32 @@ kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel --d
 kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
 ```
 
-Isso remove os treze apps e os volumes deles, as rotas e os registros DNS dos três hostnames públicos, o conector do
-túnel e, por causa do `--tunnel`, o próprio Cloudflare Tunnel. Ficam os segredos, o estado e o histórico do Kedgr, e a
+Isso remove os treze apps e os volumes deles, as rotas e os registros DNS dos cinco hostnames públicos, as aplicações
+do Access deles e a política `team`, e o conector do túnel. Ficam os segredos, o estado e o histórico do Kedgr, e a
 rede compartilhada.
 
-Depois apague os quatro segredos:
+O Cloudflare Tunnel também fica. O token que o Kedgr criou só enxerga a sua zona, então o Kedgr não consegue provar que
+nenhum registro DNS de outra zona ainda aponta para o túnel. Ele renomeia o túnel para `ncafe-dev-<id>-kept-by-kedgr`,
+com o começo do ID do túnel, para que ele se destaque na lista de túneis da Cloudflare. Apague-o lá, no painel da
+Cloudflare, e rode o mesmo `destroy` de novo, para que o Kedgr veja que ele sumiu e o esqueça:
 
 ```sh
+kedgr destroy -e dev --confirm ncafe/dev --volumes --allow-recreate --tunnel
+```
+
+Depois apague o token que o Kedgr criou, na Cloudflare e no agente, e os outros três segredos:
+
+```sh
+kedgr cloudflare disconnect -e dev
 kedgr secret delete REDIS_PASSWORD -e dev
 kedgr secret delete OTLP_API_KEY -e dev
 kedgr secret delete RABBITMQ_PASSWORD -e dev
-kedgr secret delete CLOUDFLARE_API_TOKEN -e dev
 ```
 
-O token de API da Cloudflare continua valendo na Cloudflare. Se nada mais o usa, apague-o na página API Tokens da
-Cloudflare.
+Se você mesmo criou o token da Cloudflare, não há nada para desconectar. O `destroy --tunnel` apaga o túnel quando o
+token deixa o Kedgr ver que nada mais o usa, e o resultado dele diz por que, quando o mantém. Apague o token como os
+outros, com `kedgr secret delete CLOUDFLARE_API_TOKEN -e dev`. Ele continua valendo na Cloudflare, então, se nada mais
+o usa, apague-o também na página API Tokens da Cloudflare.
 
 Por último, tire o ambiente do servidor, junto com o estado dele:
 
@@ -657,7 +787,7 @@ vêm do workflow de cada serviço. Esta seção mostra o que o pacote faz e o qu
 
 ### O que ele acrescenta {#what-it-adds}
 
-O pacote precisa do Aspire 17, que o NCafe usa, e do Kedgr 2.0.0 ou mais novo. Ele ensina o Kedgr a três comandos da
+O pacote precisa do Aspire 17, que o NCafe usa, e da CLI do Kedgr. Ele ensina o Kedgr a três comandos da
 [CLI do Aspire](https://aspire.dev/get-started/install-cli/):
 
 | Comando | O que ele faz |
@@ -713,9 +843,11 @@ overlay do ambiente não existe.
 | Uma referência ao endpoint de outro recurso | O endereço dele na rede do ambiente: `<app>-<role>` para um app de imagem, o nome do app para um app Compose |
 | `WaitFor` | `depends_on` |
 | `WithHttpHealthCheck` ou uma probe de readiness | O `readiness.path` do papel |
+| `PublishAsKedgrApp(configure: app => app.Migrations = …)` | As `migrations` do app de imagem: os comandos que leem, aplicam e desfazem o schema de um banco durante uma publicação |
 
 Algumas chaves nunca são geradas, porque mudam de um ambiente para outro: `protected`, `replicas`, `resources`,
-`hostnames`, `ingress`, `backups`, alertas, jobs, migrações e hooks. Elas vão nos overlays.
+`hostnames`, `ingress`, `backups`, `destinations`, alertas, probes, jobs e hooks. Elas vão nos overlays. O NCafe não
+declararia migrações: os eventos dele não precisam de schema.
 
 O Kedgr se recusa a publicar um papel de imagem sem verificação de saúde. As imagens que o .NET constrói não têm
 nenhuma, e o pacote não escreve nenhuma por conta própria. Você define uma no AppHost, por exemplo:
@@ -775,7 +907,9 @@ cada chave do manifesto, e o `kedgr docs` mostra a referência do manifesto.
 
 ## Saiba mais {#learn-more}
 
-- Kedgr, [site](https://kedgr.pages.dev/) e [guia do usuário](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md)
+- Kedgr, [site](https://kedgr.com/) e [guia do usuário](https://github.com/fredimachado/kedgr/blob/main/docs/user-guide.md)
 - Kedgr, [Kedgr.Aspire.Hosting](https://github.com/fredimachado/kedgr-aspire), o pacote no [NuGet](https://www.nuget.org/packages/Kedgr.Aspire.Hosting)
 - Docker, [Swarm mode overview](https://docs.docker.com/engine/swarm/)
 - Cloudflare, [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/)
+- Cloudflare, [políticas do Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) e [login com PIN de uso único](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+- Aqua Security, [Trivy](https://trivy.dev/)

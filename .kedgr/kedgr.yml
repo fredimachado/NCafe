@@ -6,7 +6,7 @@
 # service by the alias in its file (eventstore, rabbitmq, redis), an image app's role as <app>-<role>, such as
 # admin-api for the role api of the app admin.
 project: ncafe
-min_version: "2.0.0"
+min_version: "3.3.0"
 
 # The images on ghcr.io are public, so there are no registry credentials.
 
@@ -24,15 +24,25 @@ secrets:
     generate:
       format: hex
 
-# Public traffic reaches the web UI, the gateway and the Aspire dashboard through a Cloudflare Tunnel that Kedgr
-# manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames, and kedgr.private.yml removes
-# the tunnel. account_id is the Cloudflare account of NCafe's author: to deploy your own copy, put your account's ID in
-# its place.
+# Public traffic reaches the web UI, the gateway, the Aspire dashboard and the data stores' web pages through a
+# Cloudflare Tunnel that Kedgr manages. The tunnel is named ncafe-<environment>; the overlays name the hostnames, and
+# kedgr.private.yml removes the tunnel. account_id is the Cloudflare account of NCafe's author: to deploy your own copy,
+# put your account's ID in its place. CLOUDFLARE_API_TOKEN is the token Kedgr creates when you sign in with
+# Cloudflare (kedgr cloudflare connect), or one you made by hand.
 ingress:
   cloudflare:
     account_id: e003651d3848c0753fc89927214d5533
     api_token_secret: CLOUDFLARE_API_TOKEN
     image: cloudflare/cloudflared:2026.11.0
+    # Cloudflare Access puts a login in front of the hostnames that name the policy "team": the Aspire dashboard and
+    # the data stores' web pages. Cloudflare emails a one-time code to an address on the list, and the login lasts a
+    # week. The web UI and the gateway stay public. Put your own address in place of the example.
+    access:
+      login: [onetimepin]
+      session: 168h
+      policies:
+        team:
+          emails: [you@example.com]
 
 # Kedgr's agent sends its metrics (the server's and each container's) and a log record for each start and end of an
 # operation, such as a deploy, to the otel-collector app, which passes them to the Aspire dashboard. There they show as
@@ -48,8 +58,9 @@ apps:
     stateful: true
     env:
       plain:
-        # Where the web UI listens: the server's loopback, which only an SSH tunnel reaches. An overlay may give one of
-        # the server's private addresses instead. That port also serves the database itself, which has no users, so
+        # Where the web UI's port listens on the server: its loopback, which an SSH tunnel reaches. The dev and prod
+        # overlays also publish the page through the tunnel, behind Cloudflare Access. An overlay may give one of the
+        # server's private addresses instead. That port also serves the database itself, which has no users, so
         # anyone who reaches it can read and change every event: only use an address on a network you trust. Change the
         # port in an overlay when two environments share a server.
         KURRENTDB_UI_ADDRESS: 127.0.0.1
@@ -61,8 +72,9 @@ apps:
     stateful: true
     env:
       plain:
-        # Where the management UI listens: the server's loopback, which only an SSH tunnel reaches. An overlay may give
-        # one of the server's private addresses instead. The page asks for RABBITMQ_PASSWORD. Change the port in an
+        # Where the management UI's port listens on the server: its loopback, which an SSH tunnel reaches. The dev and
+        # prod overlays also publish the page through the tunnel, behind Cloudflare Access. An overlay may give one of
+        # the server's private addresses instead. The page asks for RABBITMQ_PASSWORD. Change the port in an
         # overlay when two environments share a server.
         RABBITMQ_UI_ADDRESS: 127.0.0.1
         RABBITMQ_UI_PORT: "15672"
