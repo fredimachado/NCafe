@@ -115,7 +115,7 @@ You get most of what boundaries are for, without the network, the copies and the
 is a refactor in one repository. When a module needs to scale or release on its own, you lift it out, and its
 interface becomes its API or its messages. Martin Fowler's
 [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html) makes this case, and
-[Which to start with](/concepts/microservices#which-to-start-with) compares the two and gives the author's advice:
+[Which to start with](/concepts/microservices#which-to-start-with) compares the two and gives my advice:
 start here.
 
 ## Move out with a strangler fig

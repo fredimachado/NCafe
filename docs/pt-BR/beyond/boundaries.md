@@ -118,7 +118,7 @@ Você ganha quase tudo o que as fronteiras oferecem, sem a rede, as cópias e as
 uma refatoração num só repositório. Quando um módulo precisa escalar ou ser publicado sozinho, você o tira de lá, e a
 interface dele vira a sua API ou as suas mensagens. O texto
 [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html), de Martin Fowler, defende esse caminho, e
-[Por qual começar](/pt-BR/concepts/microservices#which-to-start-with) compara os dois e traz o conselho do autor:
+[Por qual começar](/pt-BR/concepts/microservices#which-to-start-with) compara os dois e traz o meu conselho:
 comece por aqui.
 
 ## Saia com um strangler fig {#move-out-with-a-strangler-fig}

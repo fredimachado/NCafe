@@ -68,7 +68,7 @@ Each idea below has its own page under **Concepts**. You do not need to know any
 
 ## What NCafe is not
 
-NCafe is sample code. Its author built it as a sandbox to practice these ideas, and it is written to be read.
+NCafe is sample code. I built it as a sandbox to practice these ideas, and I wrote it to be read.
 
 - **There is no login.** Anyone who can open the pages can use every screen. Authentication is left out on purpose,
   because it would add a lot of code without teaching anything about the ideas above.
@@ -78,8 +78,8 @@ NCafe is sample code. Its author built it as a sandbox to practice these ideas, 
   but its first refund fails. With a third, the first charge fails as if the gateway could not be reached. No real
   money moves.
 - **It is not a model for a new system.** NCafe is split into services from the start because practicing
-  microservices, and the problems they bring, is the point. For a real system, its author recommends starting with a
-  modular monolith and splitting later, only where it pays.
+  microservices, and the problems they bring, is the point. For a real system, I recommend starting with a modular
+  monolith and splitting later, only where it pays.
   [Which to start with](/concepts/microservices#which-to-start-with) weighs the two.
 - **Data can be thrown away.** NCafe does not upgrade old data. When the data format changes, you delete everything
   and start again. [Reset and rebuild data](/operations/reset) shows how.

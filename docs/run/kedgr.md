@@ -36,7 +36,7 @@ and Kedgr deploys those images. Three words come up in every command:
 - The **project** is NCafe, `project: ncafe` in the manifest.
 - An **environment** is one place the project runs. The manifests describe three, `dev`, `prod` and `private`, and
   every command names one, such as `-e dev`. Each environment has its own Docker network, such as `ncafe-dev`, and its
-  own secrets. The author's copy runs in `dev`. `prod` is there to show what a second environment looks like, and
+  own secrets. My copy runs in `dev`. `prod` is there to show what a second environment looks like, and
   `private` runs NCafe without a domain.
 - An **app** is one thing Kedgr runs. An **image app** runs an image as a
   [Docker Swarm service](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), which can replace its
@@ -178,7 +178,7 @@ agree:
 - The web UI's `ADMIN_BASE_ADDRESS`, `CASHIER_BASE_ADDRESS` and `BARISTA_BASE_ADDRESS`, the gateway's address plus
   `/admin`, `/cashier` and `/barista`. The container writes them to `config.json` when it starts.
 
-`skynet.homes` is the domain of NCafe's author, and these pages show it as an example. Your copy needs a domain of your
+`skynet.homes` is my domain, and these pages show it as an example. Your copy needs a domain of your
 own: [Make the manifests yours](#make-the-manifests-yours) shows what to change.
 
 ## Before you start
@@ -210,7 +210,7 @@ server pulls them without a password. Without a domain, you need neither of the 
 
 ## Make the manifests yours
 
-The manifests in `.kedgr/` deploy the author's copy of NCafe. Three things in them belong to the author: the domain,
+The manifests in `.kedgr/` deploy my copy of NCafe. Three things in them are mine: the domain,
 the Cloudflare account, and the list of people who may log in. A deploy with them fails on yours, or locks you out.
 Change them before you deploy:
 

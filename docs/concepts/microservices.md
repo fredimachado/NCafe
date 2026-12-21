@@ -151,14 +151,14 @@ only through their public interfaces or their events. It keeps the boundaries an
 | **Teams** | Fits one team, or a few that release together. | Lets many teams release apart, each owning its services. |
 | **Running it** | One process to monitor, trace and debug. | Distributed tracing, central logs and more infrastructure: the parts NCafe runs with [Aspire](/run/aspire) and [Kedgr](/run/kedgr). |
 
-::: tip The author's recommendation
+::: tip My recommendation
 Start a new system as a modular monolith. Draw the boundaries along the business, as you would for services, and keep
 each module's data its own. Lift a module out into a service only when it needs something a module can't have: to
 scale on its own, to release on its own, or to belong to a team of its own. Many systems never reach that point. The
 ones that do find the lines already drawn, and [Where to split services](/beyond/boundaries) shows how to move them out.
 :::
 
-NCafe ignores that advice on purpose. It was built to practice the ideas of microservices and to run into their
+NCafe ignores that advice on purpose. I built it to practice the ideas of microservices and to run into their
 problems: messages that arrive twice, copies that lag, a service that is down while the others run. A modular monolith
 would hide most of what this book is about. For a real café of this size, one program would be simpler.
 

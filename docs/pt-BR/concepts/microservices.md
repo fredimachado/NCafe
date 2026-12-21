@@ -157,7 +157,7 @@ rede.
 | **Times** | Serve para um time, ou poucos que publicam juntos. | Deixa muitos times publicarem separados, cada um dono dos seus serviços. |
 | **Operar** | Um processo para monitorar, rastrear e depurar. | Tracing distribuído, logs centralizados e mais infraestrutura: as partes que o NCafe roda com o [Aspire](/pt-BR/run/aspire) e o [Kedgr](/pt-BR/run/kedgr). |
 
-::: tip A recomendação do autor
+::: tip A minha recomendação
 Comece um sistema novo como um monolito modular. Trace as fronteiras pelo negócio, como faria com serviços, e mantenha
 os dados de cada módulo só dele. Tire um módulo para um serviço só quando ele precisar de algo que um módulo não pode
 ter: escalar sozinho, ser publicado sozinho ou pertencer a um time só dele. Muitos sistemas nunca chegam a esse ponto.
@@ -165,7 +165,7 @@ Os que chegam encontram as linhas já traçadas, e [Onde dividir os serviços](/
 tirá-los.
 :::
 
-O NCafe ignora esse conselho de propósito. Ele foi feito para praticar as ideias de microsserviços e esbarrar nos
+O NCafe ignora esse conselho de propósito. Eu o fiz para praticar as ideias de microsserviços e esbarrar nos
 problemas deles: mensagens que chegam duas vezes, cópias atrasadas, um serviço fora do ar enquanto os outros rodam. Um
 monolito modular esconderia a maior parte do que este livro trata. Para um café de verdade desse tamanho, um programa
 só seria mais simples.

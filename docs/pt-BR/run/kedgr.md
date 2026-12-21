@@ -38,7 +38,7 @@ e o Kedgr publica essas imagens. Três palavras aparecem em todo comando:
 - O **projeto** é o NCafe, `project: ncafe` no manifesto.
 - Um **ambiente** é um lugar onde o projeto roda. Os manifestos descrevem três, `dev`, `prod` e `private`, e todo
   comando escolhe um, como `-e dev`. Cada ambiente tem a sua própria rede Docker, como `ncafe-dev`, e os seus próprios
-  segredos. A cópia do autor roda no `dev`. O `prod` está lá para mostrar como fica um segundo ambiente, e o `private`
+  segredos. A minha cópia roda no `dev`. O `prod` está lá para mostrar como fica um segundo ambiente, e o `private`
   roda o NCafe sem um domínio.
 - Um **app** é uma coisa que o Kedgr roda. Um **app de imagem** roda uma imagem como um
   [serviço do Docker Swarm](https://docs.docker.com/engine/swarm/how-swarm-mode-works/services/), que consegue trocar os
@@ -184,7 +184,7 @@ coisas que precisam combinar:
 - O `ADMIN_BASE_ADDRESS`, o `CASHIER_BASE_ADDRESS` e o `BARISTA_BASE_ADDRESS` da interface web, o endereço do gateway
   mais `/admin`, `/cashier` e `/barista`. O contêiner os escreve no `config.json` quando sobe.
 
-O `skynet.homes` é o domínio do autor do NCafe, e estas páginas o mostram como exemplo. A sua cópia precisa de um
+O `skynet.homes` é o meu domínio, e estas páginas o mostram como exemplo. A sua cópia precisa de um
 domínio seu: [Adapte os manifestos](#make-the-manifests-yours) mostra o que mudar.
 
 ## Antes de começar {#before-you-start}
@@ -216,7 +216,7 @@ públicas, então o servidor as baixa sem senha. Sem um domínio, você não pre
 
 ## Adapte os manifestos {#make-the-manifests-yours}
 
-Os manifestos em `.kedgr/` publicam a cópia do NCafe do autor. Três coisas neles são do autor: o domínio, a conta da
+Os manifestos em `.kedgr/` publicam a minha cópia do NCafe. Três coisas neles são minhas: o domínio, a conta da
 Cloudflare e a lista de quem pode entrar. Uma publicação com elas falha nos seus, ou deixa você do lado de fora.
 Mude-as antes de publicar:
 
