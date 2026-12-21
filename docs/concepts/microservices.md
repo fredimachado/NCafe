@@ -3,7 +3,7 @@
 ::: tip In short
 A microservice is a small program that does one job, owns its own data, and talks to other services only through
 agreed messages or APIs. NCafe has three: Admin, Cashier and Barista. This page explains why you would split a
-system that way, what it costs, and the rules NCafe follows to keep its services independent.
+system that way, what it costs, which to start with, and the rules NCafe follows to keep its services independent.
 :::
 
 ## One program or many?
@@ -132,8 +132,35 @@ Microservices are not free. NCafe shows the costs as clearly as the benefits:
 - **Failures are partial.** One service can be down while the others run. [When things go wrong](/operations/failures)
   describes what NCafe does about each case.
 
-For a real café of this size, a monolith would be simpler. NCafe is split on purpose so you can see these problems
-and their solutions in a small codebase.
+## Which to start with
+
+Microservices are not the only way to keep boundaries. A
+[modular monolith](/beyond/boundaries#start-with-a-modular-monolith) is one program, deployed as one unit, whose code is
+split into modules along the same business lines as NCafe's services. Each module owns its data and reaches the others
+only through their public interfaces or their events. It keeps the boundaries and drops the network.
+
+| | Modular monolith | Microservices |
+|---|---|---|
+| **Deploying** | One program and one deploy. Every release ships every module. | Each service deploys on its own schedule. More pipelines, versions and contracts to keep in step. |
+| **Calls between parts** | In-process calls: fast, and they never get lost on the way. | Messages or HTTP over a network: slower, and each one can fail, arrive twice or arrive late. |
+| **Data** | One database, a schema for each module. One transaction can cover two modules when you need it. | A store for each service and no shared transaction: [sagas](/concepts/sagas) and data that lags instead. |
+| **Scaling** | More copies of the whole program. | More copies of only the busy service, as NCafe does with Barista. |
+| **Failures** | The program is up or down. One module that leaks memory takes all of them down. | Partial: one service is down while the others run, so every service needs retries, timeouts and dead-letter queues. |
+| **Moving a boundary** | A refactor in one repository, checked by the compiler. | A change to messages and data in several services, released in steps. |
+| **Keeping boundaries** | Up to discipline: only code review or an architecture test stops a module from reading another's tables. | The network enforces them: a service can't read another's data without asking. |
+| **Teams** | Fits one team, or a few that release together. | Lets many teams release apart, each owning its services. |
+| **Running it** | One process to monitor, trace and debug. | Distributed tracing, central logs and more infrastructure: the parts NCafe runs with [Aspire](/run/aspire) and [Kedgr](/run/kedgr). |
+
+::: tip The author's recommendation
+Start a new system as a modular monolith. Draw the boundaries along the business, as you would for services, and keep
+each module's data its own. Lift a module out into a service only when it needs something a module can't have: to
+scale on its own, to release on its own, or to belong to a team of its own. Many systems never reach that point. The
+ones that do find the lines already drawn, and [Where to split services](/beyond/boundaries) shows how to move them out.
+:::
+
+NCafe ignores that advice on purpose. It was built to practice the ideas of microservices and to run into their
+problems: messages that arrive twice, copies that lag, a service that is down while the others run. A modular monolith
+would hide most of what this book is about. For a real café of this size, one program would be simpler.
 
 [Where to split services](/beyond/boundaries) covers how to choose the lines between services, and the signs that
 they were drawn in the wrong place.

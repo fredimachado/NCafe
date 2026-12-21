@@ -81,6 +81,10 @@ O NCafe é código de exemplo. O autor o criou como um sandbox para praticar ess
   embutido no próprio serviço. Ele aprova todos os cartões, menos um cartão de teste que ele recusa de propósito. Um
   segundo cartão de teste é aprovado, mas o primeiro reembolso dele falha. Com um terceiro, a primeira cobrança falha
   como se o gateway estivesse fora de alcance. Nenhum dinheiro de verdade se move.
+- **Ele não é um modelo para um sistema novo.** O NCafe é dividido em serviços desde o início porque praticar
+  microsserviços, e os problemas que eles trazem, é o objetivo. Para um sistema de verdade, o autor recomenda começar
+  com um monolito modular e dividir depois, só onde valer a pena.
+  [Por qual começar](/pt-BR/concepts/microservices#which-to-start-with) compara os dois.
 - **Os dados podem ser descartados.** O NCafe não migra dados antigos. Quando o formato dos dados muda, você apaga tudo
   e começa de novo. [Apague e reconstrua os dados](/pt-BR/operations/reset) mostra como.
 

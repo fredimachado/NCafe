@@ -3,7 +3,8 @@
 ::: tip Em resumo
 Um microsserviço é um programa pequeno que faz um trabalho, é dono dos próprios dados e só conversa com outros
 serviços por mensagens ou APIs combinadas. O NCafe tem três: Admin, Cashier e Barista. Esta página explica por que
-você dividiria um sistema assim, quanto isso custa e as regras que o NCafe segue para manter os serviços independentes.
+você dividiria um sistema assim, quanto isso custa, por qual começar e as regras que o NCafe segue para manter os
+serviços independentes.
 :::
 
 ## Um programa ou vários? {#one-program-or-many}
@@ -136,8 +137,38 @@ Microsserviços não são de graça. O NCafe mostra os custos com a mesma clarez
 - **As falhas são parciais.** Um serviço pode estar fora do ar enquanto os outros rodam.
   [Quando algo dá errado](/pt-BR/operations/failures) descreve o que o NCafe faz em cada caso.
 
-Para um café de verdade desse tamanho, um monolito seria mais simples. O NCafe é dividido de propósito, para você ver
-esses problemas e as soluções deles numa base de código pequena.
+## Por qual começar {#which-to-start-with}
+
+Microsserviços não são o único jeito de manter fronteiras. Um
+[monolito modular](/pt-BR/beyond/boundaries#start-with-a-modular-monolith) é um programa só, publicado como uma
+unidade, cujo código é dividido em módulos pelas mesmas linhas de negócio dos serviços do NCafe. Cada módulo é dono dos
+seus dados e só chega aos outros pela interface pública ou pelos eventos deles. Ele mantém as fronteiras e dispensa a
+rede.
+
+| | Monolito modular | Microsserviços |
+|---|---|---|
+| **Publicar** | Um programa e uma publicação. Cada versão leva todos os módulos. | Cada serviço é publicado no seu próprio ritmo. Mais pipelines, versões e contratos para manter em acordo. |
+| **Chamadas entre as partes** | Chamadas dentro do processo: rápidas, e nunca se perdem no caminho. | Mensagens ou HTTP pela rede: mais lentas, e cada uma pode falhar, chegar duas vezes ou chegar atrasada. |
+| **Dados** | Um banco de dados, um schema para cada módulo. Uma transação pode cobrir dois módulos quando você precisa. | Um armazenamento por serviço e nenhuma transação compartilhada: [sagas](/pt-BR/concepts/sagas) e dados atrasados no lugar. |
+| **Escalar** | Mais cópias do programa inteiro. | Mais cópias só do serviço ocupado, como o NCafe faz com o Barista. |
+| **Falhas** | O programa está no ar ou fora. Um módulo que vaza memória derruba todos. | Parciais: um serviço cai enquanto os outros rodam, então todo serviço precisa de retentativas, timeouts e filas de dead-letter. |
+| **Mover uma fronteira** | Uma refatoração num só repositório, conferida pelo compilador. | Uma mudança em mensagens e dados de vários serviços, publicada em etapas. |
+| **Manter as fronteiras** | Depende de disciplina: só a revisão de código ou um teste de arquitetura impede um módulo de ler as tabelas de outro. | A rede as garante: um serviço não lê os dados de outro sem pedir. |
+| **Times** | Serve para um time, ou poucos que publicam juntos. | Deixa muitos times publicarem separados, cada um dono dos seus serviços. |
+| **Operar** | Um processo para monitorar, rastrear e depurar. | Tracing distribuído, logs centralizados e mais infraestrutura: as partes que o NCafe roda com o [Aspire](/pt-BR/run/aspire) e o [Kedgr](/pt-BR/run/kedgr). |
+
+::: tip A recomendação do autor
+Comece um sistema novo como um monolito modular. Trace as fronteiras pelo negócio, como faria com serviços, e mantenha
+os dados de cada módulo só dele. Tire um módulo para um serviço só quando ele precisar de algo que um módulo não pode
+ter: escalar sozinho, ser publicado sozinho ou pertencer a um time só dele. Muitos sistemas nunca chegam a esse ponto.
+Os que chegam encontram as linhas já traçadas, e [Onde dividir os serviços](/pt-BR/beyond/boundaries) mostra como
+tirá-los.
+:::
+
+O NCafe ignora esse conselho de propósito. Ele foi feito para praticar as ideias de microsserviços e esbarrar nos
+problemas deles: mensagens que chegam duas vezes, cópias atrasadas, um serviço fora do ar enquanto os outros rodam. Um
+monolito modular esconderia a maior parte do que este livro trata. Para um café de verdade desse tamanho, um programa
+só seria mais simples.
 
 [Onde dividir os serviços](/pt-BR/beyond/boundaries) mostra como escolher as linhas entre os serviços e os sinais de
 que elas foram traçadas no lugar errado.

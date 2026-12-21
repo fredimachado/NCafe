@@ -77,6 +77,10 @@ NCafe is sample code. Its author built it as a sandbox to practice these ideas, 
   instead. It approves every card except one test card that it declines on purpose. A second test card is approved,
   but its first refund fails. With a third, the first charge fails as if the gateway could not be reached. No real
   money moves.
+- **It is not a model for a new system.** NCafe is split into services from the start because practicing
+  microservices, and the problems they bring, is the point. For a real system, its author recommends starting with a
+  modular monolith and splitting later, only where it pays.
+  [Which to start with](/concepts/microservices#which-to-start-with) weighs the two.
 - **Data can be thrown away.** NCafe does not upgrade old data. When the data format changes, you delete everything
   and start again. [Reset and rebuild data](/operations/reset) shows how.
 
