@@ -3,6 +3,35 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 2.2.0
+
+Published 21 December 2026.
+
+"Deploy with Kedgr" follows Kedgr 3.3.0, "Security in a real system" explains why the running images need a scan
+every day, and the book says which architecture I recommend starting with.
+
+- The book asks for Kedgr 3.3.0 or later, from [kedgr.com](https://kedgr.com/).
+- "Deploy with Kedgr" signs in to Cloudflare with `kedgr cloudflare login` and `connect`, so Kedgr makes its own
+  token. Making the token by hand moves to a "Deeper" note.
+- Cloudflare Access puts a login in front of the Aspire dashboard and the KurrentDB and RabbitMQ pages, which the
+  tunnel now publishes. The home network and an SSH tunnel stay as private ways in. A table lists each app's
+  addresses and the login it asks for.
+- The deploy chapter covers why a deploy failed (`kedgr history` and `kedgr diagnostics`), an update that stops at
+  the first copy that fails, the terminal UI's environment picker, health counts and new Server columns, and the new
+  steps to remove an environment. The terminal UI pictures are new.
+- A new section, "See what the scan found", reads the results of Kedgr's nightly Trivy scan.
+- "Security in a real system" has a new section, "Scan the running images every day": why an image that was clean
+  when it was built can be vulnerable today, how fast holes are exploited now, what AI agents change, how NCafe does
+  it under Kedgr, and what a real system adds. Alerts for the scan come first in "What NCafe would add first".
+- "Microservices" has a new section, "Which to start with". It compares a modular monolith with microservices point
+  by point, recommends starting with a modular monolith, and says why NCafe is split from the start anyway. "What is
+  NCafe?" and "Where to split services" link to it.
+- Step 3 of the deploy uses image versions that answer the workers' health check. The versions it named before
+  stopped the deploy at `admin-worker`.
+- The glossary has new entries for Cloudflare Access, CVE and Vulnerability scan, and the tech stack lists Cloudflare
+  Access and Trivy.
+- The pages speak in the first person where they used to say "the author".
+
 ## 2.1.0
 
 Published 8 December 2026.
