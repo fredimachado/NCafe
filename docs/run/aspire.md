@@ -177,8 +177,9 @@ Aspire creates the passwords for RabbitMQ and Redis. They are not in the reposit
 | RabbitMQ | `guest` | Random, created by Aspire |
 | Redis | none | Random, created by Aspire |
 
-Aspire saves the passwords it creates in the AppHost's [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets),
-so they stay the same from run to run. To read them, run this from the repository root:
+Aspire saves the passwords it creates in its own [secret store](https://aspire.dev/reference/cli/commands/aspire-secret/), a
+file in your user folder, outside the repository. That way they stay the same from run to run. To read them, run this
+from the repository root:
 
 ```sh
 aspire secret list

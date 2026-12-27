@@ -127,7 +127,7 @@ tráfego. Com **TLS mútuo** (mutual TLS), cada serviço também prova sua próp
 
 Um **segredo** é um valor que dá acesso, como uma senha ou uma chave de API. O NCafe guarda os seus de três jeitos:
 
-- O Aspire cria as senhas do RabbitMQ e do Redis e as salva nos user secrets do AppHost, como explica
+- O Aspire cria as senhas do RabbitMQ e do Redis e as salva num arquivo na sua pasta de usuário, como explica
   [Rode com o Aspire](/pt-BR/run/aspire#data-and-passwords).
 - O Kedgr as gera ou pede e as passa para os apps como variáveis de ambiente. Ele também cria o próprio token da
   Cloudflare, com permissão só para o que o ambiente precisa.
