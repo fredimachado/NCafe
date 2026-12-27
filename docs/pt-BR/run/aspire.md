@@ -183,8 +183,9 @@ O Aspire cria as senhas do RabbitMQ e do Redis. Elas não estão no repositório
 | RabbitMQ | `guest` | Aleatória, criada pelo Aspire |
 | Redis | nenhum | Aleatória, criada pelo Aspire |
 
-O Aspire salva as senhas que cria nos [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) do
-AppHost, então elas continuam as mesmas de uma execução para outra. Para lê-las, rode isto na raiz do repositório:
+O Aspire salva as senhas que cria no [armazém de segredos](https://aspire.dev/reference/cli/commands/aspire-secret/) dele, um
+arquivo na sua pasta de usuário, fora do repositório. Assim, elas continuam as mesmas de uma execução para outra. Para
+lê-las, rode isto na raiz do repositório:
 
 ```sh
 aspire secret list

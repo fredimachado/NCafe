@@ -121,7 +121,7 @@ A real system turns on TLS everywhere, so a program that gets onto the network c
 
 A **secret** is a value that grants access, such as a password or an API key. NCafe keeps them in three ways:
 
-- Aspire creates the RabbitMQ and Redis passwords and saves them in the AppHost's user secrets, as
+- Aspire creates the RabbitMQ and Redis passwords and saves them in a file in your user folder, as
   [Run with Aspire](/run/aspire#data-and-passwords) explains.
 - Kedgr generates or asks for them and passes them to the apps as environment variables. It also creates its own
   Cloudflare token, allowed only what the environment needs.
