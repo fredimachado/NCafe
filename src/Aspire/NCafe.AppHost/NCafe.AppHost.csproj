@@ -14,6 +14,8 @@
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />
     <PackageReference Include="Aspire.Hosting.Redis" />
     <PackageReference Include="CommunityToolkit.Aspire.Hosting.KurrentDB" />
+    <!-- Only here to replace the 18.1.0 that Aspire brings (CVE-2026-142212). Remove it when Aspire asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>
