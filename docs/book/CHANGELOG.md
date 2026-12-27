@@ -3,6 +3,17 @@
 Every version of the PDF books, newest first. The Book workflow uses the section of a version as the notes of its
 GitHub release, so each section starts with `## ` and the version, exactly as in `edition.json`.
 
+## 2.2.2
+
+Published 28 December 2026.
+
+A correction and an addition, in both languages.
+
+- "Run with Aspire" and "Security in a real system" say where Aspire 17 keeps the RabbitMQ and Redis passwords it
+  creates: in its own secret store, a file in your user folder. They used to say the .NET user secrets.
+- "Tech stack" lists YamlDotNet 18.1.2. The AppHost names it to replace the version Aspire brings, which has a known
+  vulnerability.
+
 ## 2.2.1
 
 Published 21 December 2026.
